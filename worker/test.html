@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Rust worker test</title>
+</head>
+<body>
+<h1>Test rustowego workera kompresji obrazów</h1>
+<pre id="out">RUNNING</pre>
+<script type="module">
+const out = document.getElementById('out');
+const log = (line) => { out.textContent += "\n" + line; };
+out.textContent = "RUNNING";
+
+try {
+  // 1) Obraz testowy: gradient + szum, 1600x1200 PNG.
+  const canvas = document.createElement('canvas');
+  canvas.width = 1600;
+  canvas.height = 1200;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 1600, 1200);
+  grad.addColorStop(0, '#12355b');
+  grad.addColorStop(0.5, '#d7263d');
+  grad.addColorStop(1, '#f4d35e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1600, 1200);
+  for (let i = 0; i < 4000; i++) {
+    ctx.fillStyle = `rgba(${Math.random() * 255 | 0},${Math.random() * 255 | 0},${Math.random() * 255 | 0},0.6)`;
+    ctx.fillRect(Math.random() * 1600, Math.random() * 1200, 30, 30);
+  }
+  const pngBlob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  const png = new Uint8Array(await pngBlob.arrayBuffer());
+  log(`oryginał PNG: ${png.length} B`);
+
+  // 2) Worker: glue wasm-bindgen + initSync z bajtów WASM.
+  const glue = await (await fetch('/out/souls_image_worker.js')).text();
+  const wasm = new Uint8Array(await (await fetch('/out/souls_image_worker_bg.wasm')).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < wasm.length; i++) bin += String.fromCharCode(wasm[i]);
+  const handler = `
+    const __wasmBytes = Uint8Array.from(atob('${btoa(bin)}'), (c) => c.charCodeAt(0));
+    initSync(__wasmBytes);
+    self.onmessage = (event) => {
+      const out = compress_image(new Uint8Array(event.data.bytes), event.data.target);
+      self.postMessage({ buffer: out.buffer }, [out.buffer]);
+    };
+  `;
+  const source = glue + handler;
+  const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), { type: 'module' });
+
+  const target = 200_000;
+  const result = await new Promise((resolve, reject) => {
+    worker.onmessage = (event) => resolve(new Uint8Array(event.data.buffer));
+    worker.onerror = (event) => reject(new Error(event.message || 'worker error'));
+    worker.postMessage({ bytes: png.buffer, target, avif: true }, [png.buffer]);
+  });
+
+  const magic = Array.from(result.slice(0, 12)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+  const isWebp = String.fromCharCode(...result.slice(0, 4)) === 'RIFF' && String.fromCharCode(...result.slice(8, 12)) === 'WEBP';
+  const isJpeg = result[0] === 0xff && result[1] === 0xd8;
+  const isAvif = String.fromCharCode(...result.slice(4, 8)) === 'ftyp' && String.fromCharCode(...result.slice(8, 12)) === 'avif';
+  const type = isWebp ? 'image/webp' : isAvif ? 'image/avif' : isJpeg ? 'image/jpeg' : 'nieznany';
+  log(`wynik: ${result.length} B (limit ${target}), typ: ${type}`);
+  log(`magic: ${magic}`);
+
+  // 3) Czy wynik da się zdekodować z powrotem?
+  const bitmap = await createImageBitmap(new Blob([result], { type }));
+  log(`dekoduje się: ${bitmap.width}x${bitmap.height}`);
+
+  const ok = result.length <= target && (isWebp || isAvif || isJpeg) && bitmap.width > 0;
+  log(ok ? 'DONE OK' : 'DONE FAIL');
+} catch (error) {
+  log('DONE ERROR: ' + (error && error.message ? error.message : error));
+}
+</script>
+</body>
+</html>

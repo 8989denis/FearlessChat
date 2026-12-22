@@ -1,0 +1,1191 @@
+//! Model danych aplikacji. Wszystko, co użytkownik widzi, jest lokalne:
+//! tożsamości, kontakty i historia rozmów. Format jest wersjonowany
+//! (`schema`), żeby przyszłe migracje nie zgubiły danych.
+
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
+use chrono::TimeZone;
+
+pub type Id = String;
+
+pub const SCHEMA: u32 = 1;
+
+fn counter() -> u64 {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+pub fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// Krótki, lokalny identyfikator. Nie jest sekretem — to nie klucz kryptograficzny.
+pub fn new_id(prefix: &str) -> Id {
+    format!(
+        "{prefix}-{:x}-{:x}",
+        chrono::Utc::now().timestamp_millis() as u64,
+        counter()
+    )
+}
+
+/// Pseudolosowy seed gradientu awatara (nie jest kluczem).
+pub fn avatar_seed() -> u64 {
+    let t = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0) as u64;
+    t ^ (counter().wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// Motyw interfejsu. Wartości są zapisywane w bazie, a CSS definiuje je
+/// jako klasę `theme-<id>` na korzeniu aplikacji.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Theme {
+    #[default]
+    DeepDark,
+    Midnight,
+    Ocean,
+    Forest,
+    Sunset,
+    Light,
+}
+
+impl Theme {
+    pub const ALL: &'static [Theme] = &[
+        Theme::DeepDark,
+        Theme::Midnight,
+        Theme::Ocean,
+        Theme::Forest,
+        Theme::Sunset,
+        Theme::Light,
+    ];
+
+    pub fn id(&self) -> &'static str {
+        match self {
+            Theme::DeepDark => "deep-dark",
+            Theme::Midnight => "midnight",
+            Theme::Ocean => "ocean",
+            Theme::Forest => "forest",
+            Theme::Sunset => "sunset",
+            Theme::Light => "light",
+        }
+    }
+
+    pub fn name_key(&self) -> &'static str {
+        match self {
+            Theme::DeepDark => "theme-deep-dark",
+            Theme::Midnight => "theme-midnight",
+            Theme::Ocean => "theme-ocean",
+            Theme::Forest => "theme-forest",
+            Theme::Sunset => "theme-sunset",
+            Theme::Light => "theme-light",
+        }
+    }
+}
+
+/// Status dostarczenia wiadomości.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Delivery {
+    Pending,
+    Sent,
+    Failed,
+    /// Tylko lokalna kopia — tryb web bez mixnetu.
+    Local,
+}
+
+/// Usługi, które można włączyć w zakładce Odkrywaj. Włączona usługa zmienia
+/// dolny pasek (własne ikony), a kliknięcie Odkrywaj wraca do huba.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Service {
+    Dating,
+    Social,
+    Blog,
+    News,
+    Auctions,
+    InPost,
+}
+
+impl Service {
+    /// Kolejność w hubie: najpierw codzienne (rozmowy, ludzie, treści),
+    /// potem handel i przesyłki.
+    pub const ALL: &'static [Service] = &[
+        Service::Dating,
+        Service::Social,
+        Service::Blog,
+        Service::News,
+        Service::Auctions,
+        Service::InPost,
+    ];
+
+    pub fn id(&self) -> &'static str {
+        match self {
+            Service::Dating => "dating",
+            Service::Social => "social",
+            Service::Blog => "blog",
+            Service::News => "news",
+            Service::Auctions => "auctions",
+            Service::InPost => "inpost",
+        }
+    }
+
+    pub fn name_key(&self) -> &'static str {
+        match self {
+            Service::Dating => "service-dating",
+            Service::Social => "service-social",
+            Service::Blog => "service-blog",
+            Service::News => "service-news",
+            Service::Auctions => "service-auctions",
+            Service::InPost => "service-inpost",
+        }
+    }
+
+    pub fn desc_key(&self) -> &'static str {
+        match self {
+            Service::Dating => "service-dating-desc",
+            Service::Social => "service-social-desc",
+            Service::Blog => "service-blog-desc",
+            Service::News => "service-news-desc",
+            Service::Auctions => "service-auctions-desc",
+            Service::InPost => "service-inpost-desc",
+        }
+    }
+
+    pub fn glyph(&self) -> &'static str {
+        match self {
+            Service::Dating => "♥",
+            Service::Social => "◉",
+            Service::Blog => "✍",
+            Service::News => "📰",
+            Service::Auctions => "⚖",
+            Service::InPost => "📦",
+        }
+    }
+
+    /// Czy usługa ma już działającą funkcję (reszta to uczciwe „wkrótce”).
+    pub fn ready(&self) -> bool {
+        matches!(
+            self,
+            Service::Dating | Service::Social | Service::Blog | Service::News
+        )
+    }
+
+    /// Własne zakładki usługi w dolnym pasku: (ikona, klucz i18n).
+    pub fn tabs(&self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Service::Dating => &[
+                ("♥", "svc-dating-deck"),
+                ("✧", "svc-dating-liked"),
+                ("◉", "svc-dating-people"),
+                ("ⓘ", "svc-about"),
+            ],
+            Service::Social => &[("◉", "svc-social-feed"), ("ⓘ", "svc-about")],
+            Service::Blog => &[("✍", "svc-blog-posts"), ("ⓘ", "svc-about")],
+            Service::News => &[("📰", "svc-news-feed"), ("ⓘ", "svc-about")],
+            Service::Auctions => &[("⚖", "svc-auctions-screen"), ("ⓘ", "svc-about")],
+            Service::InPost => &[("📦", "svc-inpost-screen"), ("ⓘ", "svc-about")],
+        }
+    }
+}
+
+/// Tożsamość użytkownika w aplikacji.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub struct Identity {
+    pub id: Id,
+    pub name: String,
+    pub surname: String,
+    pub bio: String,
+    pub seed: u64,
+    /// W przyszłości: atestacja od issuera (mObywatel/eIDAS), nie samodzielna flaga.
+    pub verified: bool,
+    pub created_at: i64,
+    /// Publiczny klucz podpisujący MLS — tożsamość kryptograficzna.
+    #[serde(default)]
+    pub mls_key: Vec<u8>,
+    /// Migawka magazynu MLS tej tożsamości (surowe wpisy klucz→wartość).
+    #[serde(default)]
+    pub mls_storage: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Kontakt (osoba w liście czatów).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Contact {
+    pub id: Id,
+    pub identity_id: Id,
+    pub name: String,
+    /// Adres Nym odbiorcy (albo zaproszenie `souls://...`).
+    pub address: String,
+    pub note: String,
+    pub seed: u64,
+    pub verified: bool,
+    pub unread: u32,
+    pub created_at: i64,
+    /// Publiczny klucz MLS rozmówcy,poznany z jego KeyPackage.
+    #[serde(default)]
+    pub mls_peer_key: Vec<u8>,
+    /// Ostatni KeyPackage rozmówcy. Potrzebny, żeby dołączyć go do grupy.
+    #[serde(default)]
+    pub mls_peer_package: Vec<u8>,
+    /// Identyfikator grupy MLS w magazynie aktywnej tożsamości.
+    #[serde(default)]
+    pub mls_group_id: Vec<u8>,
+    /// Czy wysłaliśmy już nasz KeyPackage (hello) i czekamy na odpowiedź.
+    #[serde(default)]
+    pub mls_hello_sent: bool,
+    /// Ostatnie wysłane Welcome — można je wysłać ponownie.
+    #[serde(default)]
+    pub mls_welcome: Vec<u8>,
+    /// Rozmowa ze sobą (notatki) — wiadomości nie opuszczają urządzenia.
+    #[serde(default)]
+    pub is_self: bool,
+    /// Identyfikator tła czatu (pusty = domyślne).
+    #[serde(default)]
+    pub wallpaper: String,
+    /// Rozmowa grupowa (fan-out do członków; każdy odcinek szyfrowany osobno).
+    #[serde(default)]
+    pub is_group: bool,
+    /// Kanał nadawczy (jak w Telegramie): treści widzą subskrybenci.
+    #[serde(default)]
+    pub is_channel: bool,
+    /// Wspólny klucz grupy/kanału - ten sam po obu stronach.
+    #[serde(default)]
+    pub group_key: String,
+    /// Lokalne id kontaktów-członków grupy (do wysyłki Welcome).
+    #[serde(default)]
+    pub members: Vec<Id>,
+    /// Adresy Nym członków grupy - znane każdemu członkowi, by mógł pisać.
+    #[serde(default)]
+    pub member_addresses: Vec<String>,
+    /// Właściciel kanału (id kontaktu nadawcy); pusty = to ja.
+    #[serde(default)]
+    pub owner: String,
+}
+
+/// Załącznik plikowy w wiadomości (małe pliki — mixnet ma ograniczoną przepustowość).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub name: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+impl Attachment {
+    /// Referencja do pliku na dysku: `(rozmiar, hash)` – patrz moduł `media`.
+    /// Duże media nie siedzą w bazie, tylko w katalogu `media/`.
+    pub fn external_ref(&self) -> Option<(u64, &str)> {
+        let data = self.data.as_slice();
+        if data.len() == 6 + 8 + 64 && data.starts_with(crate::media::MEDIA_MAGIC) {
+            let size = u64::from_le_bytes(data[6..14].try_into().ok()?);
+            let hash = std::str::from_utf8(&data[14..]).ok()?;
+            Some((size, hash))
+        } else {
+            None
+        }
+    }
+
+    /// Rzeczywisty rozmiar załącznika (bez wczytywania pliku z dysku).
+    pub fn size_bytes(&self) -> u64 {
+        self.external_ref()
+            .map(|(size, _)| size)
+            .unwrap_or(self.data.len() as u64)
+    }
+
+    pub fn size_label(&self) -> String {
+        format_bytes(self.size_bytes())
+    }
+}
+
+/// Grupa MLS powiązana z kontaktem.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MlsGroup {
+    pub contact_id: Id,
+    pub group_id: Vec<u8>,
+    pub created_at: i64,
+}
+
+/// Zapisane dane wrażliwe tożsamości (nr dowodu, dane karty itp.) - base64.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SensitiveData {
+    pub label: String, // np. "Dowód osobisty", "Karta płatnicza"
+    pub data: Vec<u8>, // base64 encoded
+}
+
+/// Własny kolor akcentu (hex, np. "#ff8800"); pusty = kolor motywu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub struct WalletCard {
+    pub label: String,
+    pub data_base64: String,
+}
+
+/// Wiadomość story (tylko lokalna, wygasa w czasie).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StoryMessage {
+    pub id: Id,
+    pub contact_id: Id,
+    pub body: String,
+    pub ts: i64,
+    /// Czas życia w sekundach (np. 86400 = 24h, 172800 = 48h, 604800 = 7d).
+    pub ttl: u64,
+}
+
+/// Wiadomość czatu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub id: Id,
+    pub identity_id: Id,
+    pub contact_id: Id,
+    pub outgoing: bool,
+    pub body: String,
+    pub ts: i64,
+    pub delivery: Delivery,
+    /// Opcjonalny załącznik plikowy.
+    #[serde(default)]
+    pub attachment: Option<Attachment>,
+    /// Grupa: członkowie, do których już wysłano tę wiadomość.
+    #[serde(default)]
+    pub sent_to: Vec<Id>,
+}
+
+impl Default for ChatMessage {
+    fn default() -> Self {
+        Self {
+            id: new_id("msg"),
+            identity_id: String::new(),
+            contact_id: String::new(),
+            outgoing: false,
+            body: String::new(),
+            ts: now(),
+            delivery: Delivery::Pending,
+            attachment: None,
+            sent_to: Vec::new(),
+        }
+    }
+}
+
+/// Serwer społeczności (jak w Discordzie): nazwa i kanały należące do niego.
+/// Kanały to zwykłe kontakty-grupy/kanały MLS, więc każdy kanał ma własne
+/// szyfrowanie i członków; serwer tylko je porządkuje.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommunityServer {
+    pub id: Id,
+    pub identity_id: Id,
+    pub name: String,
+    pub channels: Vec<Id>,
+    pub created_at: i64,
+}
+
+/// Stan aplikacji.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub schema: u32,
+    pub identities: Vec<Identity>,
+    pub active_identity: Option<Id>,
+    pub contacts: Vec<Contact>,
+    pub messages: Vec<ChatMessage>,
+    /// Adres mixnetu tego urządzenia (nie jest per-tożsamość).
+    pub mixnet_address: Option<String>,
+    /// Polubienia w podglądzie Iskry (tylko lokalnie, oznaczone jako demo).
+    pub liked_demo: Vec<String>,
+    /// Wybrany motyw interfejsu.
+    #[serde(default)]
+    pub theme: Theme,
+    /// Wybrany język (np. "pl-PL"); `None` = język systemowy.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Usługi włączone w hubie Odkrywaj.
+    #[serde(default)]
+    pub enabled_services: Vec<Service>,
+    /// Własny kolor akcentu (hex, np. "#ff8800"); pusty = kolor motywu.
+    #[serde(default)]
+    pub accent: String,
+    /// Zablokowane profile w podglądzie Iskry (nie wracają w talii).
+    #[serde(default)]
+    pub blocked_demo: Vec<String>,
+    /// Historie story (tylko lokalne, po czasie znikają).
+    #[serde(default)]
+    pub story_messages: Vec<StoryMessage>,
+    /// Grupy MLS powiązane z kontaktami.
+    #[serde(default)]
+    pub ml_groups: Vec<MlsGroup>,
+    /// Portfel: zapisane karty płatnicze (zaszyfrowane).
+    #[serde(default)]
+    pub wallet_cards: Vec<WalletCard>,
+    /// Zaszyfrowane dane wrażliwe tożsamości.
+    #[serde(default)]
+    pub sensitive_data: Vec<SensitiveData>,
+    /// Blokuj GIF-y od obcych (ochrona przed atakami przez media).
+    #[serde(default)]
+    pub block_gifs: bool,
+    /// Ogranicz animacje (oszczędzanie baterii).
+    #[serde(default)]
+    pub reduce_motion: bool,
+    /// Kompaktowy układ (więcej treści na ekranie).
+    #[serde(default)]
+    pub compact: bool,
+    /// Skala czcionki w procentach (90, 100, 110, 125).
+    #[serde(default)]
+    pub font_scale: u8,
+    /// Serwery społeczności i ich kanały.
+    #[serde(default)]
+    pub servers: Vec<CommunityServer>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            schema: SCHEMA,
+            identities: Vec::new(),
+            active_identity: None,
+            contacts: Vec::new(),
+            messages: Vec::new(),
+            mixnet_address: None,
+            liked_demo: Vec::new(),
+            theme: Theme::default(),
+            language: None,
+            enabled_services: Vec::new(),
+            accent: String::new(),
+            blocked_demo: Vec::new(),
+            story_messages: Vec::new(),
+            ml_groups: Vec::new(),
+            wallet_cards: Vec::new(),
+            sensitive_data: Vec::new(),
+            block_gifs: false,
+            reduce_motion: false,
+            compact: false,
+            font_scale: 100,
+            servers: Vec::new(),
+        }
+    }
+}
+
+impl State {
+    pub fn active_identity(&self) -> Option<&Identity> {
+        self.active_identity
+            .as_ref()
+            .and_then(|id| self.identities.iter().find(|i| &i.id == id))
+            .or_else(|| self.identities.first())
+    }
+
+    pub fn active_identity_id(&self) -> Option<&Id> {
+        self.active_identity().map(|i| &i.id)
+    }
+
+    pub fn contacts_for(&self, identity_id: &str) -> Vec<&Contact> {
+        let mut list: Vec<&Contact> = self
+            .contacts
+            .iter()
+            .filter(|c| c.identity_id == identity_id)
+            .collect();
+        list.sort_by_key(|c| std::cmp::Reverse(self.last_message_ts(c)));
+        list
+    }
+
+    pub fn contact(&self, id: &str) -> Option<&Contact> {
+        self.contacts.iter().find(|c| c.id == id)
+    }
+
+    pub fn messages_for(&self, contact_id: &str) -> Vec<&ChatMessage> {
+        let mut list: Vec<&ChatMessage> = self
+            .messages
+            .iter()
+            .filter(|m| m.contact_id == contact_id)
+            .collect();
+        list.sort_by_key(|m| m.ts);
+        list
+    }
+
+    pub fn last_message(&self, contact_id: &str) -> Option<&ChatMessage> {
+        self.messages
+            .iter()
+            .filter(|m| m.contact_id == contact_id)
+            .max_by_key(|m| m.ts)
+    }
+
+    fn last_message_ts(&self, contact: &Contact) -> i64 {
+        self.last_message(&contact.id).map(|m| m.ts).unwrap_or(0)
+    }
+
+    pub fn add_identity(&mut self, name: &str) -> Id {
+        let identity = Identity {
+            id: new_id("id"),
+            name: name.trim().to_string(),
+            surname: String::new(),
+            bio: String::new(),
+            seed: avatar_seed(),
+            verified: false,
+            created_at: now(),
+            mls_key: Vec::new(),
+            mls_storage: Vec::new(),
+        };
+        let id = identity.id.clone();
+        self.identities.push(identity);
+        self.active_identity = Some(id.clone());
+        self.ensure_self_contact(&id);
+        id
+    }
+
+    /// Kontakt „tylko ty” (notatki do siebie) dla tożsamości. Wiadomości w nim
+    /// nie opuszczają urządzenia. Tworzony automatycznie, jeśli nie istnieje.
+    pub fn ensure_self_contact(&mut self, identity_id: &str) -> Id {
+        // Stare bazy mogły zapisać notatnik bez flagi `is_self`: rozpoznajemy go
+        // po pustym adresie (grupy i kanały mają własne flagi, więc ich nie ruszamy).
+        if let Some(contact) = self
+            .contacts
+            .iter_mut()
+            .find(|c| {
+                c.identity_id == identity_id
+                    && (c.is_self
+                        || (c.address.is_empty() && !c.is_group && !c.is_channel))
+            })
+        {
+            contact.is_self = true;
+            return contact.id.clone();
+        }
+        let name = self
+            .identities
+            .iter()
+            .find(|i| i.id == identity_id)
+            .map(|i| format!("✎ {}", i.name))
+            .unwrap_or_else(|| "✎".to_string());
+        let contact = Contact {
+            id: new_id("ct"),
+            identity_id: identity_id.to_string(),
+            name,
+            address: String::new(),
+            note: String::new(),
+            seed: avatar_seed(),
+            verified: false,
+            unread: 0,
+            created_at: now(),
+            mls_peer_key: Vec::new(),
+            mls_peer_package: Vec::new(),
+            mls_group_id: Vec::new(),
+            mls_hello_sent: false,
+            mls_welcome: Vec::new(),
+            is_self: true,
+            wallpaper: String::new(),
+            is_group: false,
+            is_channel: false,
+            group_key: String::new(),
+            members: Vec::new(),
+            member_addresses: Vec::new(),
+            owner: String::new(),
+        };
+        let id = contact.id.clone();
+        self.contacts.push(contact);
+        id
+    }
+
+    /// Tworzy lokalną grupę albo kanał nadawczy z wybranymi członkami.
+    /// Wiadomości są rozsyłane do każdego członka osobnym szyfrowanym odcinkiem.
+    pub fn create_group_contact(
+        &mut self,
+        identity_id: &str,
+        name: &str,
+        members: Vec<Id>,
+        member_addresses: Vec<String>,
+        channel: bool,
+    ) -> Id {
+        let contact = Contact {
+            id: new_id("ct"),
+            identity_id: identity_id.to_string(),
+            name: name.trim().to_string(),
+            address: String::new(),
+            note: String::new(),
+            seed: avatar_seed(),
+            verified: false,
+            unread: 0,
+            created_at: now(),
+            mls_peer_key: Vec::new(),
+            mls_peer_package: Vec::new(),
+            mls_group_id: Vec::new(),
+            mls_hello_sent: false,
+            mls_welcome: Vec::new(),
+            is_self: false,
+            wallpaper: String::new(),
+            is_group: !channel,
+            is_channel: channel,
+            group_key: new_id("grp"),
+            members,
+            member_addresses,
+            owner: String::new(),
+        };
+        let id = contact.id.clone();
+        self.contacts.push(contact);
+        id
+    }
+
+    /// Znajduje grupę/kanał po wspólnym kluczu (dla odebranych wiadomości).
+    pub fn group_by_key(&self, identity_id: &str, key: &str) -> Option<&Contact> {
+        self.contacts
+            .iter()
+            .find(|c| c.identity_id == identity_id && c.group_key == key)
+    }
+
+    /// Dodaj wiadomość story z TTL (czas życia w sekundach).
+    /// Story znika po upływie ttl sekund od wysłania.
+    pub fn add_story_message(&mut self, contact_id: &str, body: &str, ttl: u64) -> Id {
+        let story = StoryMessage {
+            id: format!("story-{}", chrono::Utc::now().timestamp_millis()),
+            contact_id: contact_id.to_string(),
+            body: body.trim().to_string(),
+            ts: now(),
+            ttl,
+        };
+        let msg_id = self.add_message(contact_id, contact_id, body, false, Delivery::Sent, None);
+        self.story_messages.push(story);
+        msg_id
+    }
+
+    /// Usuń wygasłe historie story (wywoływane periodycznie).
+    pub fn cleanup_expired_stories(&mut self, now: i64) {
+        self.story_messages.retain(|s| {
+            s.ts + s.ttl as i64 > now
+        });
+    }
+
+
+
+
+
+    /// Czy kontakt należy do grupy MLS.
+    pub fn has_group(&self, contact_id: &str) -> bool {
+        self.ml_groups.iter().any(|g| g.contact_id == contact_id)
+    }
+
+    /// Edytuj tożsamość - zmień nazwisko i bio.
+    pub fn edit_identity(&mut self, id: &str, name: &str, surname: &str, bio: &str) {
+        if let Some(identity) = self.identities.iter_mut().find(|i| i.id == id) {
+            identity.name = name.trim().to_string();
+            identity.surname = surname.trim().to_string();
+            identity.bio = bio.trim().to_string();
+        }
+    }
+
+    /// Dodawaj wrażliwe dane do tożsamości (base64).
+    pub fn add_sensitive_data(&mut self, label: &str, data: Vec<u8>) {
+        self.sensitive_data.push(SensitiveData {
+            label: label.to_string(),
+            data,
+        });
+    }
+
+    /// Usuń wrażliwe dane po etykiecie.
+    pub fn remove_sensitive_data(&mut self, label: &str) {
+        self.sensitive_data.retain(|d| d.label != label);
+    }
+
+
+
+    /// Wiadomości wychodzące, które czekają na ustanowienie E2EE albo wysyłkę.
+    pub fn pending_for(&self, contact_id: &str) -> Vec<&ChatMessage> {
+        self.messages
+            .iter()
+            .filter(|m| m.contact_id == contact_id && m.outgoing && m.delivery == Delivery::Pending)
+            .collect()
+    }
+
+    /// Zmień stan dostarczenia wiadomości.
+    pub fn set_delivery(&mut self, message_id: &str, delivery: Delivery) {
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == message_id) {
+            message.delivery = delivery;
+        }
+    }
+
+    /// Treść wiadomości.
+    pub fn add_message(
+        &mut self,
+        identity_id: &str,
+        contact_id: &str,
+        body: &str,
+        outgoing: bool,
+        delivery: Delivery,
+        ts: Option<i64>,
+    ) -> Id {
+        let message = ChatMessage {
+            id: new_id("msg"),
+            identity_id: identity_id.to_string(),
+            contact_id: contact_id.to_string(),
+            outgoing,
+            body: body.trim().to_string(),
+            ts: ts.unwrap_or_else(now),
+            delivery,
+            attachment: None,
+            sent_to: Vec::new(),
+        };
+        let id = message.id.clone();
+        self.messages.push(message);
+        id
+    }
+
+    /// Tworzy nowy kontakt.
+    pub fn create_contact(
+        &mut self,
+        identity_id: &str,
+        name: &str,
+        address: &str,
+        note: &str,
+    ) -> Result<Id, &'static str> {
+        let address = clean_invite(address);
+        if address.len() < 16 || address.chars().any(char::is_whitespace) {
+            return Err("invalid-address");
+        }
+        if self
+            .contacts
+            .iter()
+            .any(|c| c.identity_id == identity_id && c.address == address)
+        {
+            return Err("duplicate");
+        }
+        let contact = Contact {
+            id: new_id("ct"),
+            identity_id: identity_id.to_string(),
+            name: name.trim().to_string(),
+            address,
+            note: note.trim().to_string(),
+            seed: avatar_seed(),
+            verified: false,
+            unread: 0,
+            created_at: now(),
+            mls_peer_key: Vec::new(),
+            mls_peer_package: Vec::new(),
+            mls_group_id: Vec::new(),
+            mls_hello_sent: false,
+            mls_welcome: Vec::new(),
+            is_self: false,
+            wallpaper: String::new(),
+            is_group: false,
+            is_channel: false,
+            group_key: String::new(),
+            members: Vec::new(),
+            member_addresses: Vec::new(),
+            owner: String::new(),
+        };
+        let id = contact.id.clone();
+        self.contacts.push(contact);
+        Ok(id)
+    }
+
+    /// Odbieranie wiadomości od kontaktu.
+    pub fn receive_from_contact(&mut self, contact_id: &str, text: &str, ts: Option<i64>) -> Id {
+        let identity_id = self
+            .contacts
+            .iter()
+            .find(|c| c.id == contact_id)
+            .map(|c| c.identity_id.clone())
+            .unwrap_or_default();
+        let id = self.add_message(&identity_id, contact_id, text, false, Delivery::Sent, ts);
+        if let Some(c) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+            c.unread = c.unread.saturating_add(1);
+        }
+        id
+    }
+
+    /// Oznacz rozmowę jako przeczytaną./// Oznacz rozmowę jako przeczytaną.
+    pub fn mark_read(&mut self, contact_id: &str) {
+        if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+            contact.unread = 0;
+        }
+    }
+
+    /// Odbieranie załącznika od kontaktu.
+    pub fn receive_attachment_from_contact(
+        &mut self,
+        contact_id: &str,
+        attachment: Attachment,
+        ts: Option<i64>,
+    ) -> Id {
+        let identity_id = self
+            .contacts
+            .iter()
+            .find(|c| c.id == contact_id)
+            .map(|c| c.identity_id.clone())
+            .unwrap_or_default();
+        let name = attachment.name.clone();
+        let id = self.add_file_message(
+            &identity_id,
+            contact_id,
+            &name,
+            false,
+            Delivery::Sent,
+            attachment,
+            ts,
+        );
+        if let Some(c) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+            c.unread = c.unread.saturating_add(1);
+        }
+        id
+    }
+
+    /// Add a file message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_file_message(
+        &mut self,
+        identity_id: &str,
+        contact_id: &str,
+        body: &str,
+        outgoing: bool,
+        delivery: Delivery,
+        attachment: Attachment,
+        ts: Option<i64>,
+    ) -> Id {
+        let message_id = self.add_message(identity_id, contact_id, body, outgoing, delivery, ts);
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == message_id) {
+            message.attachment = Some(attachment);
+        }
+        message_id
+    }
+
+    /// Usuń kontakt i jego historię wiadomości.
+    pub fn remove_contact(&mut self, contact_id: &str) {
+        self.contacts.retain(|c| c.id != contact_id);
+        self.messages.retain(|m| m.contact_id != contact_id);
+    }
+
+    /// Czytelny rozmiar rozmowy: (liczba wiadomości, bajty treści + załączników).
+    pub fn chat_stats(&self, contact_id: &str) -> (usize, u64) {
+        let mut count = 0usize;
+        let mut bytes = 0u64;
+        for message in self.messages.iter().filter(|m| m.contact_id == contact_id) {
+            count += 1;
+            bytes += message.body.len() as u64;
+            if let Some(attachment) = &message.attachment {
+                bytes += attachment.size_bytes();
+                bytes += attachment.name.len() as u64;
+            }
+        }
+        (count, bytes)
+    }
+
+    /// Usuwa tożsamość razem z jej kontaktami, wiadomościami i historiami.
+    /// Jeśli była aktywna, aktywną zostaje pierwsza pozostała.
+    pub fn remove_identity(&mut self, identity_id: &str) {
+        let contact_ids: Vec<Id> = self
+            .contacts
+            .iter()
+            .filter(|c| c.identity_id == identity_id)
+            .map(|c| c.id.clone())
+            .collect();
+        self.contacts.retain(|c| c.identity_id != identity_id);
+        self.messages
+            .retain(|m| !contact_ids.iter().any(|id| id == &m.contact_id));
+        self.story_messages
+            .retain(|s| !contact_ids.iter().any(|id| id == &s.contact_id));
+        self.ml_groups
+            .retain(|g| !contact_ids.iter().any(|id| id == &g.contact_id));
+        self.identities.retain(|i| i.id != identity_id);
+        if self.active_identity.as_deref() == Some(identity_id) {
+            self.active_identity = self.identities.first().map(|i| i.id.clone());
+        }
+    }
+
+    /// Scalenie importu: wybrane kontakty i ich wiadomości dostają nowe id,
+    /// żeby nie nadpisać bieżących danych. Ten sam adres = dołącz do istniejącej
+    /// rozmowy zamiast tworzyć duplikat.
+    pub fn merge_import(&mut self, imported: State, selected: &[Id], target_identity: &str) {
+        for contact in imported.contacts.iter().filter(|c| selected.contains(&c.id)) {
+            if contact.is_self {
+                continue;
+            }
+            let existing = self
+                .contacts
+                .iter()
+                .find(|c| {
+                    c.identity_id == target_identity
+                        && !contact.address.is_empty()
+                        && c.address == contact.address
+                })
+                .map(|c| c.id.clone());
+            let target_id = match existing {
+                Some(id) => id,
+                None => {
+                    let mut fresh = contact.clone();
+                    fresh.id = new_id("ct");
+                    fresh.identity_id = target_identity.to_string();
+                    // Klucze MLS/uruchomienia nie przechodzą między urządzeniami.
+                    fresh.mls_group_id = Vec::new();
+                    fresh.mls_peer_key = Vec::new();
+                    fresh.mls_peer_package = Vec::new();
+                    fresh.mls_welcome = Vec::new();
+                    fresh.mls_hello_sent = false;
+                    let id = fresh.id.clone();
+                    self.contacts.push(fresh);
+                    id
+                }
+            };
+            for message in imported
+                .messages
+                .iter()
+                .filter(|m| m.contact_id == contact.id)
+            {
+                let mut copy = message.clone();
+                copy.id = new_id("msg");
+                copy.contact_id = target_id.clone();
+                copy.identity_id = target_identity.to_string();
+                self.messages.push(copy);
+            }
+        }
+        self.mark_identity_self_contacts(target_identity);
+    }
+
+    fn mark_identity_self_contacts(&mut self, identity_id: &str) {
+        self.ensure_self_contact(identity_id);
+    }
+
+    /// Aktywne (niewygasłe) historie dla kontaktu.
+    pub fn active_stories(&self, contact_id: &str) -> Vec<&StoryMessage> {
+        let cutoff = now();
+        self.story_messages
+            .iter()
+            .filter(|s| s.contact_id == contact_id && s.ts + s.ttl as i64 > cutoff)
+            .collect()
+    }
+
+    /// Tworzy serwer społeczności dla aktywnej tożsamości.
+    pub fn create_server(&mut self, identity_id: &str, name: &str) -> Id {
+        let server = CommunityServer {
+            id: new_id("srv"),
+            identity_id: identity_id.to_string(),
+            name: name.trim().to_string(),
+            channels: Vec::new(),
+            created_at: now(),
+        };
+        let id = server.id.clone();
+        self.servers.push(server);
+        id
+    }
+
+    /// Usuwa serwer; kanały zostają (nie gubimy rozmów), tylko przestają
+    /// należeć do serwera.
+    pub fn remove_server(&mut self, server_id: &str) {
+        self.servers.retain(|s| s.id != server_id);
+    }
+
+    /// Dodaje istniejący kanał do serwera.
+    pub fn add_server_channel(&mut self, server_id: &str, channel_id: &str) {
+        if let Some(server) = self.servers.iter_mut().find(|s| s.id == server_id)
+            && !server.channels.contains(&channel_id.to_string()) {
+                server.channels.push(channel_id.to_string());
+            }
+    }
+
+    /// Usuwa wiadomość (razem z załącznikiem) z historii.
+    pub fn delete_message(&mut self, message_id: &str) {
+        self.messages.retain(|m| m.id != message_id);
+    }
+
+    /// Usuwa jedną historię po identyfikatorze.
+    pub fn remove_story(&mut self, story_id: &str) {
+        self.story_messages.retain(|s| s.id != story_id);
+    }
+}
+
+/// `souls://chat/<adres>` oraz `souls://<adres>` → sam adres.
+pub fn clean_invite(input: &str) -> String {
+    let s = input.trim();
+    let s = s.strip_prefix("souls://chat/").unwrap_or(s);
+    let s = s.strip_prefix("souls://").unwrap_or(s);
+    s.trim().trim_end_matches('/').to_string()
+}
+
+/// Czytelny rozmiar danych (B / KB / MB / GB).
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let value = bytes as f64;
+    if value >= GB {
+        format!("{:.2} GB", value / GB)
+    } else if value >= MB {
+        format!("{:.1} MB", value / MB)
+    } else if value >= KB {
+        format!("{:.1} KB", value / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+pub fn short_address(address: &str) -> String {
+    let a = clean_invite(address);
+    if a.chars().count() <= 14 {
+        return a;
+    }
+    let head: String = a.chars().take(8).collect();
+    let tail: String = a.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{head}…{tail}")
+}
+
+pub fn format_time(ts: i64) -> String {
+    chrono::Local
+        .timestamp_opt(ts, 0)
+        .single()
+        .map(|dt| dt.format("%H:%M").to_string())
+        .unwrap_or_else(|| "--:--".to_string())
+}
+
+pub fn format_day(ts: i64) -> DayLabel {
+    let Some(dt) = chrono::Local.timestamp_opt(ts, 0).single() else {
+        return DayLabel::Date(String::new());
+    };
+    let today = chrono::Local::now().date_naive();
+    let day = dt.date_naive();
+    if day == today {
+        DayLabel::Today
+    } else if (today - day).num_days() == 1 {
+        DayLabel::Yesterday
+    } else {
+        DayLabel::Date(dt.format("%d.%m.%Y").to_string())
+    }
+}
+
+/// Etykieta separatora dnia w historii rozmowy (tłumaczona w warstwie UI).
+pub enum DayLabel {
+    Today,
+    Yesterday,
+    Date(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ADDR: &str = "nymt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+    const ADDR2: &str = "nymt2rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr";
+
+    fn state_with_identity() -> (State, Id) {
+        let mut state = State::default();
+        let id = state.add_identity("Alex");
+        (state, id)
+    }
+
+    #[test]
+    fn invite_is_cleaned() {
+        assert_eq!(clean_invite("souls://chat/abc"), "abc");
+        assert_eq!(clean_invite(" souls://abc/ "), "abc");
+        assert_eq!(clean_invite("abc"), "abc");
+    }
+
+    #[test]
+    fn contact_validation() {
+        let (mut state, id) = state_with_identity();
+        assert_eq!(state.create_contact(&id, "Ola", "short", ""), Err("invalid-address"));
+        assert_eq!(state.create_contact(&id, "Ola", "with space inside address", ""), Err("invalid-address"));
+        assert!(state.create_contact(&id, "Ola", ADDR, "notatka").is_ok());
+        assert_eq!(state.create_contact(&id, "Ola 2", ADDR, ""), Err("duplicate"));
+    }
+
+    #[test]
+    fn messages_are_per_contact() {
+        let (mut state, id) = state_with_identity();
+        let c1 = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        let c2 = state.create_contact(&id, "Kasia", ADDR2, "").unwrap();
+        state.add_message(&id, &c1, "cześć", true, Delivery::Pending, Some(10));
+        state.add_message(&id, &c2, "hej", false, Delivery::Sent, Some(20));
+        assert_eq!(state.messages_for(&c1).len(), 1);
+        assert_eq!(state.messages_for(&c2).len(), 1);
+        assert_eq!(state.last_message(&c1).unwrap().body, "cześć");
+    }
+
+    #[test]
+    fn received_message_increments_unread() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        state.receive_from_contact(&cid, "witaj", Some(5));
+        let contact = state.contact(&cid).unwrap();
+        assert_eq!(contact.unread, 1);
+        state.mark_read(&cid);
+        assert_eq!(state.contact(&cid).unwrap().unread, 0);
+    }
+
+    #[test]
+    fn remove_contact_deletes_history() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        state.add_message(&id, &cid, "x", true, Delivery::Sent, None);
+        state.remove_contact(&cid);
+        assert!(state.contact(&cid).is_none());
+        assert!(state.messages_for(&cid).is_empty());
+    }
+
+    #[test]
+    fn multiple_identities_have_separate_contacts() {
+        let (mut state, first) = state_with_identity();
+        state.create_contact(&first, "Ola", ADDR, "").unwrap();
+        let second = state.add_identity("Praca");
+        assert_eq!(state.active_identity_id(), Some(&second));
+        // nowa tożsamość ma tylko własną rozmowę „ze sobą”
+        assert!(state.contacts_for(&second).iter().all(|c| c.is_self));
+        assert_eq!(
+            state.contacts_for(&first).iter().filter(|c| !c.is_self).count(),
+            1
+        );
+    }
+
+    #[test]
+    fn state_roundtrips_through_binary() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "notatka").unwrap();
+        state.add_message(&id, &cid, "hej", true, Delivery::Sent, Some(1));
+        let bytes = postcard::to_allocvec(&state).unwrap();
+        let back: State = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(back, state);
+    }
+
+    #[test]
+    fn story_message_creation() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        let story_id = state.add_story_message(&cid, "Historia o czymś", 86400);
+        assert!(!story_id.is_empty());
+        // Sprawdź, że historia została dodana do story_messages
+        assert_eq!(state.story_messages.len(), 1);
+        assert_eq!(state.story_messages[0].body, "Historia o czymś");
+        assert_eq!(state.story_messages[0].ttl, 86400);
+    }
+
+    #[test]
+    fn remove_identity_cleans_up() {
+        let (mut state, first) = state_with_identity();
+        let cid = state.create_contact(&first, "Ola", ADDR, "").unwrap();
+        state.add_message(&first, &cid, "x", true, Delivery::Sent, None);
+        let second = state.add_identity("Praca");
+        assert_eq!(state.active_identity_id(), Some(&second));
+
+        // Usunięcie nieaktywnej tożsamości nie zmienia aktywnej.
+        state.remove_identity(&second);
+        assert_eq!(state.identities.len(), 1);
+        assert_eq!(state.active_identity_id(), Some(&first));
+
+        // Usunięcie aktywnej czyści też jej kontakty i wiadomości.
+        state.remove_identity(&first);
+        assert!(state.identities.is_empty());
+        assert!(state.contacts.is_empty());
+        assert!(state.messages.is_empty());
+        assert!(state.active_identity.is_none());
+    }
+
+    #[test]
+    fn import_merges_selected_chats() {
+        let (mut source, sid) = state_with_identity();
+        let c1 = source.create_contact(&sid, "Ola", ADDR, "").unwrap();
+        source.add_message(&sid, &c1, "z eksportu", true, Delivery::Sent, Some(1));
+        let c2 = source.create_contact(&sid, "Kasia", ADDR2, "").unwrap();
+        source.add_message(&sid, &c2, "inna", true, Delivery::Sent, Some(2));
+
+        let (mut target, tid) = state_with_identity();
+        target.merge_import(source, &[c1], &tid);
+        assert_eq!(target.contacts.iter().filter(|c| c.name == "Ola").count(), 1);
+        assert!(target.messages.iter().any(|m| m.body == "z eksportu"));
+        assert!(!target.messages.iter().any(|m| m.body == "inna"));
+    }
+
+    #[test]
+    fn state_expire_stories() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        // Dodaj historię z TTL 1 sekunda
+        state.add_story_message(&cid, "Szybka historia", 1);
+        // Symulacja czasu - wiadomość powinna być jeszcze ważna
+        // (w pełnej wersji wywołano cleanup_expired_stories z now=teraz+2)
+        // Teraz usuniemy wygasłe historie
+        state.cleanup_expired_stories(now() + 2);
+        // Po upływie czasu (2 sekundy po dodaniu przy TTL=1) historia powinna zostać usunięta
+        assert_eq!(state.story_messages.len(), 0);
+    }
+}

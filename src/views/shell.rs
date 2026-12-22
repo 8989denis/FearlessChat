@@ -1,0 +1,304 @@
+use crate::nav::{Navigation, Tab, use_navigation};
+use crate::views::{
+    AddContactModal, Chats, Communities, Contacts, Discover, Me, Navbar, Onboarding,
+};
+use dioxus::prelude::*;
+use dioxus_i18n::prelude::I18n;
+use dioxus_i18n::tid;
+
+/// Korzeń aplikacji po inicjalizacji i18n. Trzyma lokalny stan, nawigację,
+/// motyw i uruchamia sieć. Ekran pierwszego uruchomienia zasłania resztę,
+/// dopóki nie istnieje żadna tożsamość.
+#[component]
+pub fn Shell() -> Element {
+    let mut state = use_context_provider(|| Signal::new(crate::model::State::default()));
+    let mut nav = use_context_provider(Navigation::new);
+    let mut loaded = use_signal(|| false);
+    let mut i18n = use_context::<I18n>();
+
+    // Dane lokalne czytamy dopiero po zamontowaniu: serwer nie ma dostępu do
+    // magazynu urządzenia, a pierwszy render klienta musi zgadzać się z SSR.
+    use_effect(move || {
+        if loaded() || !nav.unlocked() {
+            return;
+        }
+        // Baza zaszyfrowana, a brak klucza w tej sesji? Najpierw ekran blokady.
+        if crate::store::is_encrypted() && !crate::store::has_session() {
+            nav.unlocked.set(false);
+            return;
+        }
+        let mut restored = crate::store::load();
+        // Każda tożsamość ma domyślnie rozmowę ze sobą (notatki, bez sieci).
+        let identity_ids: Vec<String> =
+            restored.identities.iter().map(|i| i.id.clone()).collect();
+        for id in identity_ids {
+            restored.ensure_self_contact(&id);
+        }
+        // Język: zapisany wybór, a jeśli go nie ma — język systemowy.
+        // Dopiero po hydratacji, żeby SSR i pierwszy render klienta były zgodne.
+        let selected = restored
+            .language
+            .as_deref()
+            .and_then(|code| code.parse().ok())
+            .or_else(|| sys_locale::get_locale().and_then(|l| l.parse().ok()));
+        if let Some(language) = selected {
+            i18n.set_language(language);
+        }
+        state.set(restored);
+        loaded.set(true);
+    });
+
+    // Zapis dopiero po odczycie - inaczej pierwszy render nadpisałby zapisane
+    // dane domyślnym stanem. Zapis jest opóźniony (debounce): duży stan z mediami
+    // nie blokuje UI przy każdej drobnej zmianie, a ostatnia zmiana zawsze wygrywa.
+    use_effect(move || {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SAVE_GEN: AtomicU64 = AtomicU64::new(0);
+
+        let mut state = state;
+        // Nie zapisujemy, gdy baza jest zablokowana - inaczej nadpisalibyśmy
+        // zaszyfrowany plik wersją jawną.
+        if !loaded() || !nav.unlocked() {
+            return;
+        }
+        // Zaszyfrowana baza musi być samowystarczalna (media w środku),
+        // a jawna ma zostać mała: duże media trzymamy na dysku obok niej.
+        let encrypted = crate::store::has_session();
+        if !encrypted {
+            crate::media::externalize(&mut state.write());
+        }
+        let mut snapshot = crate::model::State::clone(&state.read());
+        if encrypted {
+            crate::media::inline_all(&mut snapshot);
+        }
+        let generation = SAVE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut eval = document::eval(&format!(
+            "setTimeout(() => dioxus.send('{generation}'), 300);"
+        ));
+        spawn(async move {
+            if let Ok(done) = eval.recv::<String>().await
+                && done == generation.to_string() && SAVE_GEN.load(Ordering::Relaxed) == generation {
+                    crate::store::save(&snapshot);
+                    crate::media::gc(&snapshot);
+                }
+        });
+    });
+
+    // Głęboki link `souls://chat/<adres>` z linii poleceń otwiera modal
+    // dodawania kontaktu z wypełnionym adresem.
+    let pending_invite = use_signal(crate::state::take_startup_invite);
+    let mut pending_invite = pending_invite;
+    let mut invite_open = use_signal(|| pending_invite().is_some());
+
+    // Telefon/przeglądarka: sprzętowy przycisk „wstecz” ma wracać w aplikacji
+    // (zamknąć czat, wrócić do zakładki Czaty), a nie zabijać jej od razu.
+    // WryActivity na Androidzie woła webView.goBack(), więc prowadzimy historię
+    // przeglądarki zgodnie z naszą nawigacją i reagujemy na `popstate`.
+    use_hook(move || {
+        let mut nav = nav;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__soulsHist = window.__soulsHist || { depth: 0, ignore: 0 };
+                window.__soulsSetDepth = window.__soulsSetDepth || ((d) => {
+                    const h = window.__soulsHist;
+                    if (d > h.depth) {
+                        for (let i = h.depth; i < d; i++) history.pushState({ soulsDepth: i + 1 }, '');
+                        h.depth = d;
+                    } else if (d < h.depth) {
+                        h.ignore += 1;
+                        h.depth = d;
+                        history.go(-1);
+                    }
+                });
+                if (!window.__soulsBackBound) {
+                    window.__soulsBackBound = true;
+                    window.addEventListener('popstate', (event) => {
+                        const h = window.__soulsHist;
+                        const state = event.state || {};
+                        h.depth = state.soulsDepth || 0;
+                        if (h.ignore > 0) { h.ignore -= 1; return; }
+                        dioxus.send('back');
+                    });
+                }
+                "#,
+            );
+            while eval.recv::<String>().await.is_ok() {
+                if nav.chat.peek().is_some() {
+                    nav.chat.set(None);
+                } else if *nav.tab.peek() != Tab::Chats {
+                    nav.tab.set(Tab::Chats);
+                }
+            }
+        });
+    });
+
+    // Głębokość historii: otwarty czat = 2, inna zakładka = 1, główny ekran = 0.
+    use_effect(move || {
+        let depth = if nav.chat().is_some() {
+            2
+        } else if nav.tab() != Tab::Chats {
+            1
+        } else {
+            0
+        };
+        let _ = document::eval(&format!(
+            "window.__soulsSetDepth && window.__soulsSetDepth({depth});"
+        ));
+    });
+
+    use_hook(move || crate::state::init_network(state, nav));
+
+    let has_identity = !state().identities.is_empty();
+    let theme = state().theme;
+    let accent = state().accent.clone();
+    let reduce_motion = state().reduce_motion;
+    let compact = state().compact;
+    let font_scale = match state().font_scale {
+        0 => 100,
+        value => value,
+    };
+    let mut root_style = String::new();
+    if !accent.is_empty() {
+        root_style.push_str(&format!("--accent: {accent}; --accent-2: {accent};"));
+    }
+    if font_scale != 100 {
+        root_style.push_str(&format!("zoom: {};", font_scale as f64 / 100.0));
+    }
+    let extra_class = format!(
+        "{}{}",
+        if reduce_motion { " reduce-motion" } else { "" },
+        if compact { " compact" } else { "" }
+    );
+
+    rsx! {
+        div { class: "root theme-{theme.id()}{extra_class}", style: "{root_style}",
+            if !nav.unlocked() {
+                LockScreen {}
+            } else if !has_identity {
+                Onboarding {}
+            } else {
+                div {
+                    class: if nav.is_chat_open() { "app chat-open" } else { "app" },
+                    div { class: "app-main", TabContent {} }
+                    if !nav.is_chat_open() {
+                        Navbar {}
+                    }
+                }
+                if invite_open() {
+                    AddContactModal {
+                        initial_address: pending_invite().unwrap_or_default(),
+                        on_close: move |_| {
+                            invite_open.set(false);
+                            pending_invite.set(None);
+                        },
+                        on_created: move |contact_id: String| {
+                            invite_open.set(false);
+                            pending_invite.set(None);
+                            crate::messaging::ensure_handshake(state, &contact_id);
+                            nav.go(Tab::Chats);
+                            nav.open_chat(contact_id);
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zakładka raz zamontowana zostaje w tle (ukryta), więc przełączanie jest
+/// natychmiastowe - bez budowania widoku od nowa i bez utraty stanu.
+#[component]
+fn TabContent() -> Element {
+    let nav = use_navigation();
+    let current = nav.tab();
+    let mut visited = use_signal(|| vec![current]);
+
+    use_effect(move || {
+        let tab = nav.tab();
+        if !visited().contains(&tab) {
+            visited.write().push(tab);
+        }
+    });
+
+    let all = [
+        Tab::Chats,
+        Tab::Contacts,
+        Tab::Discover,
+        Tab::Communities,
+        Tab::Me,
+    ];
+    rsx! {
+        for tab in all {
+            if visited().contains(&tab) {
+                div {
+                    key: "{tab:?}",
+                    class: if tab == current { "tab-pane" } else { "tab-pane hidden-pane" },
+                    {match tab {
+                        Tab::Chats => rsx! { Chats {} },
+                        Tab::Contacts => rsx! { Contacts {} },
+                        Tab::Discover => rsx! { Discover {} },
+                        Tab::Communities => rsx! { Communities {} },
+                        Tab::Me => rsx! { Me {} },
+                    }}
+                }
+            }
+        }
+    }
+}
+
+
+/// Ekran blokady: prosi o hasło do zaszyfrowanej bazy.
+#[component]
+fn LockScreen() -> Element {
+    let mut nav = use_navigation();
+    let mut password = use_signal(String::new);
+    let mut error = use_signal(|| false);
+
+    let submit = move |evt: FormEvent| {
+        evt.prevent_default();
+        if crate::store::unlock(&password()) {
+            error.set(false);
+            password.set(String::new());
+            nav.unlocked.set(true);
+        } else {
+            error.set(true);
+        }
+    };
+
+    rsx! {
+        div { class: "lock-screen",
+            div { class: "lock-card",
+                div { class: "lock-glyph", "🔒" }
+                h1 { class: "page-title", {tid!("lock-title")} }
+                p { class: "page-sub", {tid!("lock-sub")} }
+                form { class: "form", onsubmit: submit,
+                    div { class: "field",
+                        label { r#for: "lock-password", {tid!("lock-password")} }
+                        input {
+                            id: "lock-password",
+                            class: "input",
+                            r#type: "password",
+                            autocomplete: "current-password",
+                            autofocus: true,
+                            value: "{password}",
+                            oninput: move |e| {
+                                password.set(e.value());
+                                error.set(false);
+                            },
+                        }
+                    }
+                    if error() {
+                        div { class: "error", {tid!("lock-wrong")} }
+                    }
+                    button {
+                        class: "btn btn-primary btn-block",
+                        r#type: "submit",
+                        disabled: password().is_empty(),
+                        {tid!("lock-unlock")}
+                    }
+                }
+            }
+        }
+    }
+}

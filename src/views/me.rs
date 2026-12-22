@@ -1,0 +1,861 @@
+use crate::clipboard::copy_text;
+use crate::components::{Avatar, Modal, NetPill, VerifiedBadge};
+use crate::model::{Identity, State, Theme, format_bytes};
+use crate::nav::use_navigation;
+use crate::state::NET_ADDRESS;
+use crate::views::{ExportModal, ImportModal, WalletCard};
+use dioxus::prelude::*;
+use dioxus_i18n::prelude::I18n;
+use dioxus_i18n::tid;
+
+/// Języki dostępne w `locales/` (nazwa własna, bez tłumaczenia).
+const LANGUAGES: &[(&str, &str)] = &[
+    ("pl-PL", "Polski"),
+    ("en-US", "English"),
+    ("de-DE", "Deutsch"),
+    ("es-ES", "Español"),
+    ("fr-FR", "Français"),
+    ("it-IT", "Italiano"),
+    ("pt-BR", "Português (BR)"),
+    ("ru-RU", "Русский"),
+    ("uk-UA", "Українська"),
+    ("ja-JP", "日本語"),
+    ("zh-CN", "中文（简体）"),
+    ("zh-TW", "中文（繁體）"),
+];
+
+/// Dostępne rozmiary czcionki (procent bazowy). Krok w px, nie suwak z procentami.
+const FONT_STEPS: &[u8] = &[87, 94, 100, 106, 112, 125];
+
+fn font_index(scale: u8) -> usize {
+    let value = if scale == 0 { 100 } else { scale };
+    FONT_STEPS
+        .iter()
+        .position(|v| *v == value)
+        .unwrap_or(2)
+}
+
+/// Sekcje ustawień (zakładka Ja). Pierwsza pokazuje wszystko naraz.
+const SECTIONS: &[&str] = &[
+    "settings-all",
+    "settings-account",
+    "settings-appearance",
+    "settings-language",
+    "settings-privacy",
+    "settings-data",
+];
+
+/// Zakładka Ja = tożsamości i ustawienia w sekcjach: klik w tożsamość edytuje ją,
+/// przytrzymanie przełącza. Motyw, kolor akcentu i język dotyczą całej aplikacji.
+#[component]
+pub fn Me() -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut i18n = use_context::<I18n>();
+
+    let mut section = use_signal(|| 0usize);
+    let mut hold_gen = use_signal(|| 0u32);
+    let mut suppress_click = use_signal(|| false);
+    let mut edit_open = use_signal(|| false);
+    let mut edit_id = use_signal(String::new);
+    let mut edit_name = use_signal(String::new);
+    let mut edit_surname = use_signal(String::new);
+    let mut edit_bio = use_signal(String::new);
+    let mut adding = use_signal(|| false);
+    let mut new_name = use_signal(String::new);
+    let mut confirm_delete = use_signal(|| Option::<String>::None);
+    let mut sens_label = use_signal(String::new);
+    let mut sens_value = use_signal(String::new);
+    let mut sens_saved = use_signal(|| false);
+    let mut nav = use_navigation();
+    let mut db_pw = use_signal(String::new);
+    let mut db_pw2 = use_signal(String::new);
+    let mut db_msg = use_signal(|| Option::<(bool, &'static str)>::None);
+    let mut db_encrypted = use_signal(crate::store::is_encrypted);
+    let mut export_all = use_signal(|| false);
+    let mut import_open = use_signal(|| false);
+
+    let snapshot = state();
+    let Some(identity) = snapshot.active_identity().cloned() else {
+        return rsx! {};
+    };
+    let identities: Vec<Identity> = snapshot.identities.clone();
+    let theme = snapshot.theme;
+    let language = snapshot.language.clone();
+    let accent = snapshot.accent.clone();
+    let font_scale = match snapshot.font_scale {
+        0 => 100,
+        value => value,
+    };
+    let font_idx = font_index(font_scale);
+    let font_px = ((16.0 * font_scale as f32) / 100.0).round() as u32;
+    let accent_value = if accent.is_empty() {
+        "#0084ff".to_string()
+    } else {
+        accent.clone()
+    };
+    let accent_label = if accent.is_empty() {
+        tid!("me-accent-default").to_string()
+    } else {
+        accent.clone()
+    };
+
+    let stats: Vec<(crate::model::Contact, usize, u64)> = snapshot
+        .contacts_for(&identity.id)
+        .into_iter()
+        .map(|contact| {
+            let (count, bytes) = snapshot.chat_stats(&contact.id);
+            (contact.clone(), count, bytes)
+        })
+        .collect();
+    let total_bytes: u64 = stats.iter().map(|(_, _, bytes)| *bytes).sum();
+
+    let live_address = NET_ADDRESS();
+    let address = if !live_address.is_empty() {
+        live_address
+    } else {
+        snapshot.mixnet_address.clone().unwrap_or_default()
+    };
+    let invite = if address.is_empty() {
+        String::new()
+    } else {
+        format!("souls://chat/{address}")
+    };
+
+    // Bezpieczeństwo: liczby liczone z bieżącego stanu, nie zahardkodowane.
+    let peer_contacts: Vec<&crate::model::Contact> =
+        snapshot.contacts.iter().filter(|c| !c.is_self).collect();
+    let ready_count = peer_contacts
+        .iter()
+        .filter(|c| crate::crypto::is_ready(c))
+        .count();
+    let peer_count = peer_contacts.len();
+    let group_count = snapshot.ml_groups.len();
+    let ciphersuite = format!("{:?}", crate::crypto::CIPHERSUITE);
+
+    // 0 = „Wszystko”: pokazuje każdą sekcję po kolei.
+    let show = move |n: usize| section() == 0 || section() == n;
+
+    let add = move |evt: FormEvent| {
+        evt.prevent_default();
+        let value = new_name().trim().to_string();
+        if value.is_empty() {
+            return;
+        }
+        state.write().add_identity(&value);
+        new_name.set(String::new());
+        adding.set(false);
+    };
+
+    let save_edit = move |evt: FormEvent| {
+        evt.prevent_default();
+        let id = edit_id();
+        let name = edit_name().trim().to_string();
+        let surname = edit_surname().trim().to_string();
+        let bio = edit_bio().trim().to_string();
+        if id.is_empty() || name.is_empty() {
+            return;
+        }
+        state.write().edit_identity(&id, &name, &surname, &bio);
+        edit_open.set(false);
+    };
+
+    rsx! {
+        div { class: "page",
+            header { class: "page-head",
+                div {
+                    h1 { class: "page-title", {tid!("me-title")} }
+                    p { class: "page-sub", {tid!("me-settings-sub")} }
+                }
+                NetPill {}
+            }
+
+            div { class: "settings-tabs", role: "tablist",
+                for (index, key) in SECTIONS.iter().enumerate() {
+                    button {
+                        key: "{key}",
+                        class: if section() == index { "settings-tab active" } else { "settings-tab" },
+                        r#type: "button",
+                        role: "tab",
+                        aria_selected: if section() == index { "true" } else { "false" },
+                        onclick: move |_| section.set(index),
+                        {tid!(key)}
+                    }
+                }
+            }
+
+            if section() == 0 {
+                p { class: "hint", {tid!("settings-all-hint")} }
+            }
+
+            // ---------- KONTO ----------
+            if show(1) {
+                if section() == 0 {
+                    h2 { class: "all-head", {tid!("settings-account")} }
+                }
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-identities")} }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| adding.set(true),
+                            "+ " {tid!("me-add-identity")}
+                        }
+                    }
+                    div { class: "identity-list",
+                        for item in identities.clone() {
+                            {
+                                let active = item.id == identity.id;
+                                let id_click = item.id.clone();
+                                let id_edit = item.id.clone();
+                                let id_hold = item.id.clone();
+                                rsx! {
+                                    button {
+                                        key: "{item.id}",
+                                        class: if active { "identity-chip active" } else { "identity-chip" },
+                                        r#type: "button",
+                                        aria_pressed: if active { "true" } else { "false" },
+                                        onpointerdown: move |_| {
+                                            let generation = hold_gen() + 1;
+                                            hold_gen.set(generation);
+                                            suppress_click.set(false);
+                                            let target = id_hold.clone();
+                                            spawn(async move {
+                                                let mut ev = document::eval(
+                                                    "setTimeout(() => dioxus.send('hold'), 500);",
+                                                );
+                                                if ev.recv::<String>().await.is_ok() && hold_gen() == generation {
+                                                    state.write().active_identity = Some(target);
+                                                    suppress_click.set(true);
+                                                }
+                                            });
+                                        },
+                                        onpointerup: move |_| hold_gen.set(hold_gen() + 1),
+                                        onpointerleave: move |_| hold_gen.set(hold_gen() + 1),
+                                        onclick: move |_| {
+                                            if suppress_click() {
+                                                suppress_click.set(false);
+                                                return;
+                                            }
+                                            state.write().active_identity = Some(id_click.clone());
+                                            let identity = state()
+                                                .identities
+                                                .iter()
+                                                .find(|i| i.id == id_edit)
+                                                .cloned()
+                                                .unwrap_or_default();
+                                            edit_id.set(id_edit.clone());
+                                            edit_name.set(identity.name);
+                                            edit_surname.set(identity.surname);
+                                            edit_bio.set(identity.bio);
+                                            edit_open.set(true);
+                                        },
+                                        Avatar { name: item.name.clone(), seed: item.seed, size: "sm".to_string() }
+                                        span { class: "identity-chip-name", "{item.name}" }
+                                        VerifiedBadge { verified: item.verified }
+                                        if active {
+                                            span { class: "identity-chip-check", "✓" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-identities-hint")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-sensitive")} }
+                        span { class: "tag", {tid!("me-sensitive-local")} }
+                    }
+                    p { class: "muted", {tid!("me-sensitive-hint")} }
+                    if snapshot.sensitive_data.is_empty() {
+                        p { class: "hint", {tid!("me-sensitive-empty")} }
+                    } else {
+                        div { class: "list",
+                            for item in snapshot.sensitive_data.clone() {
+                                div { key: "{item.label}", class: "row",
+                                    span { class: "file-glyph", "🔐" }
+                                    div { class: "row-main",
+                                        span { class: "row-name", "{item.label}" }
+                                        span { class: "row-sub", "•••••• ({item.data.len()} B)" }
+                                    }
+                                    button {
+                                        class: "icon-btn danger",
+                                        r#type: "button",
+                                        aria_label: tid!("common-delete"),
+                                        title: tid!("common-delete"),
+                                        onclick: {
+                                            let label = item.label.clone();
+                                            move |_| {
+                                                state.write().remove_sensitive_data(&label);
+                                            }
+                                        },
+                                        "✕"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "form",
+                        div { class: "field-row",
+                            input {
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "40",
+                                placeholder: tid!("me-sensitive-label"),
+                                value: "{sens_label}",
+                                oninput: move |e| sens_label.set(e.value()),
+                            }
+                            input {
+                                class: "input",
+                                r#type: "password",
+                                maxlength: "120",
+                                placeholder: tid!("me-sensitive-value"),
+                                value: "{sens_value}",
+                                oninput: move |e| sens_value.set(e.value()),
+                            }
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            disabled: sens_label().trim().is_empty() || sens_value().is_empty(),
+                            onclick: move |_| {
+                                let label = sens_label().trim().to_string();
+                                let value = sens_value();
+                                if label.is_empty() || value.is_empty() {
+                                    return;
+                                }
+                                state.write().add_sensitive_data(&label, value.into_bytes());
+                                sens_label.set(String::new());
+                                sens_value.set(String::new());
+                                sens_saved.set(true);
+                            },
+                            {tid!("me-sensitive-add")}
+                        }
+                        if sens_saved() {
+                            div { class: "ok-note toast",
+                                span { {tid!("common-saved")} }
+                                button {
+                                    class: "toast-close",
+                                    r#type: "button",
+                                    onclick: move |_| sens_saved.set(false),
+                                    "✕"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- WYGLĄD ----------
+            if show(2) {
+                if section() == 0 {
+                    h2 { class: "all-head", {tid!("settings-appearance")} }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-theme")} }
+                    div { class: "theme-grid",
+                        for item in Theme::ALL.iter().copied() {
+                            button {
+                                key: "{item.id()}",
+                                class: if item == theme { "theme-swatch active" } else { "theme-swatch" },
+                                r#type: "button",
+                                aria_pressed: if item == theme { "true" } else { "false" },
+                                onclick: move |_| state.write().theme = item,
+                                span { class: "theme-preview theme-{item.id()}" }
+                                span { class: "theme-name", {tid!(item.name_key())} }
+                            }
+                        }
+                    }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-accent")} }
+                    p { class: "muted", {tid!("me-accent-hint")} }
+                    div { class: "color-row",
+                        input {
+                            r#type: "color",
+                            class: "color-input",
+                            aria_label: tid!("me-accent"),
+                            value: "{accent_value}",
+                            oninput: move |e| state.write().accent = e.value(),
+                        }
+                        span { class: "color-value", "{accent_label}" }
+                        button {
+                            class: "btn btn-ghost btn-sm",
+                            r#type: "button",
+                            onclick: move |_| state.write().accent = String::new(),
+                            {tid!("me-reset")}
+                        }
+                    }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-font-size")} }
+                    p { class: "muted", {tid!("me-font-size-hint")} }
+                    div { class: "font-stepper",
+                        button {
+                            class: "icon-btn",
+                            r#type: "button",
+                            aria_label: tid!("me-font-smaller"),
+                            disabled: font_idx == 0,
+                            onclick: move |_| {
+                                let index = font_index(state().font_scale).saturating_sub(1);
+                                state.write().font_scale = FONT_STEPS[index];
+                            },
+                            "−"
+                        }
+                        span { class: "font-value", "{font_px} px" }
+                        button {
+                            class: "icon-btn",
+                            r#type: "button",
+                            aria_label: tid!("me-font-bigger"),
+                            disabled: font_idx + 1 >= FONT_STEPS.len(),
+                            onclick: move |_| {
+                                let index = (font_index(state().font_scale) + 1)
+                                    .min(FONT_STEPS.len() - 1);
+                                state.write().font_scale = FONT_STEPS[index];
+                            },
+                            "+"
+                        }
+                    }
+                }
+            }
+
+            // ---------- JĘZYK ----------
+            if show(3) {
+                if section() == 0 {
+                    h2 { class: "all-head", {tid!("settings-language")} }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-language")} }
+                    div { class: "lang-list",
+                        for (code, native) in LANGUAGES.iter().copied() {
+                            button {
+                                key: "{code}",
+                                class: if language.as_deref() == Some(code) { "lang-chip active" } else { "lang-chip" },
+                                r#type: "button",
+                                onclick: move |_| {
+                                    state.write().language = Some(code.to_string());
+                                    if let Ok(id) = code.parse() {
+                                        i18n.set_language(id);
+                                    }
+                                },
+                                "{native}"
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-language-hint")} }
+                }
+            }
+
+            // ---------- PRYWATNOŚĆ ----------
+            if show(4) {
+                if section() == 0 {
+                    h2 { class: "all-head", {tid!("settings-privacy")} }
+                }
+                section { class: "card verify-card",
+                    div { class: "verify-head",
+                        span { class: "info-icon", "✓" }
+                        div {
+                            h2 { {tid!("me-verification-title")} }
+                            span { class: "pill pill-muted", {tid!("me-verification-status")} }
+                        }
+                    }
+                    p { {tid!("me-verification-body")} }
+                }
+
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-controls")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-block-gifs")} }
+                            span { class: "row-sub", {tid!("privacy-block-gifs-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: snapshot.block_gifs,
+                            onchange: move |e: FormEvent| state.write().block_gifs = e.checked(),
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-reduce-motion")} }
+                            span { class: "row-sub", {tid!("privacy-reduce-motion-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: snapshot.reduce_motion,
+                            onchange: move |e: FormEvent| state.write().reduce_motion = e.checked(),
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-compact")} }
+                            span { class: "row-sub", {tid!("privacy-compact-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: snapshot.compact,
+                            onchange: move |e: FormEvent| state.write().compact = e.checked(),
+                        }
+                    }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("db-security")} }
+                        if db_encrypted() {
+                            span { class: "tag tag-ok", {tid!("db-status-encrypted")} }
+                        } else {
+                            span { class: "tag", {tid!("db-status-plain")} }
+                        }
+                    }
+                    p { class: "muted", {tid!("db-security-hint")} }
+                    form {
+                        class: "form",
+                        onsubmit: move |evt: FormEvent| {
+                            evt.prevent_default();
+                            let pw = db_pw();
+                            let pw2 = db_pw2();
+                            if pw.len() < 8 {
+                                db_msg.set(Some((false, "db-too-short")));
+                                return;
+                            }
+                            if pw != pw2 {
+                                db_msg.set(Some((false, "db-mismatch")));
+                                return;
+                            }
+                            let snapshot = state();
+                            if crate::store::set_password(&snapshot, Some(&pw)) {
+                                db_encrypted.set(true);
+                                db_pw.set(String::new());
+                                db_pw2.set(String::new());
+                                db_msg.set(Some((true, "db-saved")));
+                            } else {
+                                db_msg.set(Some((false, "db-failed")));
+                            }
+                        },
+                        div { class: "field-row",
+                            input {
+                                class: "input",
+                                r#type: "password",
+                                autocomplete: "new-password",
+                                placeholder: tid!("db-password"),
+                                value: "{db_pw}",
+                                oninput: move |e| db_pw.set(e.value()),
+                            }
+                            input {
+                                class: "input",
+                                r#type: "password",
+                                autocomplete: "new-password",
+                                placeholder: tid!("db-password-confirm"),
+                                value: "{db_pw2}",
+                                oninput: move |e| db_pw2.set(e.value()),
+                            }
+                        }
+                        if let Some((ok, key)) = db_msg() {
+                            div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
+                        }
+                        div { class: "actions",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "submit",
+                                if db_encrypted() { {tid!("db-change")} } else { {tid!("db-set")} }
+                            }
+                            if db_encrypted() {
+                                button {
+                                    class: "btn btn-ghost btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        let snapshot = state();
+                                        if crate::store::set_password(&snapshot, None) {
+                                            db_encrypted.set(false);
+                                            db_msg.set(Some((true, "db-removed")));
+                                        }
+                                    },
+                                    {tid!("db-remove")}
+                                }
+                                button {
+                                    class: "btn btn-ghost btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        crate::store::lock();
+                                        nav.unlocked.set(false);
+                                    },
+                                    {tid!("db-lock-now")}
+                                }
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("db-warn")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-security")} }
+                        span { class: "tag tag-ok", "E2EE" }
+                    }
+                    div { class: "sec-list",
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-e2ee")} }
+                            span { class: "sec-val", "MLS · {tid!(\"me-security-mls\")}" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-ciphersuite")} }
+                            code { class: "sec-val mono", "{ciphersuite}" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-transport")} }
+                            span { class: "sec-val", "Nym mixnet (Sphinx)" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-groups")} }
+                            span { class: "sec-val", "{ready_count} / {peer_count} · {group_count} MLS" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-local")} }
+                            span { class: "sec-val", {tid!("me-security-local-value")} }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-security-note")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-network")} }
+                        NetPill {}
+                    }
+                    if address.is_empty() {
+                        p { class: "muted", {tid!("me-address-none")} }
+                    } else {
+                        code { class: "address-value small", "{address}" }
+                        div { class: "actions",
+                            button {
+                                class: "btn btn-ghost btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let value = invite.clone();
+                                    move |_| copy_text(&value)
+                                },
+                                {tid!("contacts-copy-address")}
+                            }
+                        }
+                    }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-local-title")} }
+                    p { class: "muted", {tid!("me-local-body")} }
+                }
+            }
+
+            // ---------- DANE ----------
+            if show(5) {
+                if section() == 0 {
+                    h2 { class: "all-head", {tid!("settings-data")} }
+                }
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-stats")} }
+                        span { class: "tag", "{format_bytes(total_bytes)}" }
+                    }
+                    div { class: "stats-list",
+                        for (contact, count, bytes) in stats {
+                            div { key: "{contact.id}", class: "stats-row",
+                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                                div { class: "row-main",
+                                    span { class: "row-name", "{contact.name}" }
+                                    span { class: "row-sub",
+                                        {tid!("me-stats-line", count: count as i64, size: format_bytes(bytes))}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-stats-hint")} }
+                }
+                WalletCard {}
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("transfer-title")} }
+                    }
+                    p { class: "muted", {tid!("transfer-hint")} }
+                    div { class: "actions",
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| export_all.set(true),
+                            {tid!("transfer-export-all")}
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| import_open.set(true),
+                            {tid!("transfer-import")}
+                        }
+                    }
+                }
+                p { class: "hint center", {tid!("me-about")} }
+            }
+
+            if adding() {
+                Modal {
+                    title: tid!("identity-add-title"),
+                    on_close: move |_| adding.set(false),
+                    form { class: "form", onsubmit: add,
+                        div { class: "field",
+                            label { r#for: "identity-name", {tid!("me-name")} }
+                            input {
+                                id: "identity-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                placeholder: tid!("identity-name-ph"),
+                                value: "{new_name}",
+                                oninput: move |e| new_name.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                r#type: "button",
+                                onclick: move |_| adding.set(false),
+                                {tid!("common-cancel")}
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: new_name().trim().is_empty(),
+                                {tid!("identity-create")}
+                            }
+                        }
+                    }
+                }
+            }
+
+            if edit_open() {
+                Modal {
+                    title: tid!("identity-edit-title"),
+                    on_close: move |_| edit_open.set(false),
+                    form { class: "form", onsubmit: save_edit,
+                        div { class: "field",
+                            label { r#for: "edit-name", {tid!("me-name")} }
+                            input {
+                                id: "edit-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                value: "{edit_name}",
+                                oninput: move |e| edit_name.set(e.value()),
+                            }
+                        }
+                        div { class: "field",
+                            label { r#for: "edit-surname", {tid!("me-surname")} }
+                            input {
+                                id: "edit-surname",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "40",
+                                autocomplete: "off",
+                                value: "{edit_surname}",
+                                oninput: move |e| edit_surname.set(e.value()),
+                            }
+                        }
+                        div { class: "field",
+                            label { r#for: "edit-bio", {tid!("me-bio")} }
+                            textarea {
+                                id: "edit-bio",
+                                class: "input textarea",
+                                rows: "3",
+                                maxlength: "280",
+                                placeholder: tid!("me-bio-ph"),
+                                value: "{edit_bio}",
+                                oninput: move |e| edit_bio.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions between",
+                            button {
+                                class: "btn btn-danger btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    confirm_delete.set(Some(edit_id()));
+                                    edit_open.set(false);
+                                },
+                                {tid!("me-identity-delete")}
+                            }
+                            div { class: "actions",
+                                button {
+                                    class: "btn btn-ghost",
+                                    r#type: "button",
+                                    onclick: move |_| edit_open.set(false),
+                                    {tid!("common-cancel")}
+                                }
+                                button {
+                                    class: "btn btn-primary",
+                                    r#type: "submit",
+                                    disabled: edit_name().trim().is_empty(),
+                                    {tid!("common-save")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if export_all() {
+                ExportModal {
+                    contact_id: None,
+                    contact_name: String::new(),
+                    on_close: move |_| export_all.set(false),
+                }
+            }
+
+            if import_open() {
+                ImportModal { on_close: move |_| import_open.set(false) }
+            }
+
+            if let Some(identity_id) = confirm_delete() {
+                {
+                    let name = state
+                        .read()
+                        .identities
+                        .iter()
+                        .find(|i| i.id == identity_id)
+                        .map(|i| i.name.clone())
+                        .unwrap_or_default();
+                    rsx! {
+                        Modal {
+                            title: tid!("me-identity-delete"),
+                            on_close: move |_| confirm_delete.set(None),
+                            p { class: "modal-text",
+                                {tid!("me-identity-delete-confirm", name: name)}
+                            }
+                            div { class: "form-actions",
+                                button {
+                                    class: "btn btn-ghost",
+                                    r#type: "button",
+                                    onclick: move |_| confirm_delete.set(None),
+                                    {tid!("common-cancel")}
+                                }
+                                button {
+                                    class: "btn btn-danger",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        state.write().remove_identity(&identity_id);
+                                        confirm_delete.set(None);
+                                    },
+                                    {tid!("common-delete")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
