@@ -154,9 +154,24 @@ fn my_name(state: &State) -> String {
 
 /// Czy adres w ogóle wygląda na adres Nym? Filtr oczywistych śmieci,
 /// żeby użytkownik nie widział srogiego błędu parsera sieci.
+/// Czy to adres Nym, na który da się wysłać wiadomość?
+///
+/// Adres w tej wersji SDK ma postać `identity.encryption@gateway` – pytamy
+/// o to samo `Recipient`, które potem wysyła wiadomość (a nie własny prefiks).
+/// Na web (bez mixnetu) zostaje łagodny test kształtu.
 fn valid_address(address: &str) -> bool {
     let a = address.trim();
-    a.starts_with("nymt") && a.len() >= 40 && !a.chars().any(char::is_whitespace)
+    if a.is_empty() || a.chars().any(char::is_whitespace) {
+        return false;
+    }
+    #[cfg(feature = "native")]
+    {
+        a.parse::<nym_sdk::mixnet::Recipient>().is_ok()
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        a.len() >= 40 && a.contains('.') && a.contains('@')
+    }
 }
 
 fn contact_target(state: &State, contact_id: &str) -> Option<String> {

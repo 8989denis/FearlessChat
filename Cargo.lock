@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "SoulsChat"
+name = "FearlessChat"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",

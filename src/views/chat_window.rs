@@ -1023,14 +1023,9 @@ pub fn ChatWindow() -> Element {
                                 });
                             },
                         }
-                        button {
+                        label {
                             class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| {
-                                let _ = document::eval(
-                                    "document.getElementById('wall-file-input')?.click();",
-                                );
-                            },
+                            r#for: "wall-file-input",
                             {tid!("wall-pick-file")}
                         }
                         if wall_image || wall_video || wallpaper_raw.starts_with('#') {
@@ -1509,16 +1504,11 @@ fn Composer(
                 }
             }
             if !is_group {
-                button {
+                label {
                     class: "icon-btn",
-                    r#type: "button",
+                    r#for: "file-input",
                     aria_label: tid!("chat-attach"),
                     title: tid!("chat-attach"),
-                    onclick: move |_| {
-                        let _ = document::eval(
-                            "document.getElementById('file-input')?.click();",
-                        );
-                    },
                     svg {
                         view_box: "0 0 24 24",
                         width: "22",
