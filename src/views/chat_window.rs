@@ -1,0 +1,1740 @@
+use crate::components::{Avatar, Markdown, Modal, VerifiedBadge};
+use crate::messaging::{self, is_self_contact};
+use crate::model::{
+    Attachment, ChatMessage, DayLabel, Delivery, State, format_day, format_time,
+};
+use crate::nav::use_navigation;
+use crate::views::ExportModal;
+use crate::network::MAX_TEXT_CHARS;
+use crate::state::NET_LAST_ERROR;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use dioxus::prelude::*;
+use dioxus_i18n::tid;
+use std::collections::HashSet;
+
+/// Mixnet ma małą przepustowość: załączniki na razie tylko małe pliki.
+const MAX_FILE_BYTES: usize = 32 * 1024;
+
+/// Media w dymku pokazujemy do 2 MB zdalnie; w notatniku do siebie znacznie więcej.
+const MAX_INLINE_BYTES: usize = 2_000_000;
+const MAX_SELF_INLINE: usize = 128 * 1024 * 1024;
+
+/// Gotowe tła czatu (id, klucz i18n).
+const WALLPAPERS: &[(&str, &str)] = &[
+    ("", "wall-default"),
+    ("aurora", "wall-aurora"),
+    ("dusk", "wall-dusk"),
+    ("mint", "wall-mint"),
+    ("rose", "wall-rose"),
+    ("amber", "wall-amber"),
+];
+
+const EMOJIS: &[&str] = &[
+    // miny
+    "😀", "😄", "😁", "😅", "😂", "🙂", "😉", "😊", "😍", "😘", "😎", "🤔", "😐", "😴",
+    "😢", "😭", "😡", "🥳", "🤗", "😇", "🤩", "😋", "😜", "🫠", "🥶", "🥵", "😱", "🤯",
+    // gesty
+    "👍", "👎", "👏", "🙏", "💪", "👋", "🤝", "🫶", "👌", "✌️", "🤞", "🖐️",
+    // serca i symbole
+    "❤️", "💜", "💙", "💚", "💛", "🧡", "🤍", "🖤", "💔", "🔥", "✨", "💫", "🎉", "🎂",
+    "☕", "🍕", "🌙", "☀️", "⭐", "🌈", "🌸", "🌹", "🍀",
+    // zwierzęta
+    "🐱", "🐶", "🦊", "🐻", "🐼", "🐸", "🦄", "🐝",
+    // przedmioty
+    "🚀", "📚", "🎵", "🎮", "⚽", "🏀", "🍺", "🍷", "🍫", "💻", "📱", "🔒", "🗝️", "💡",
+    "📸", "🎧", "🛡️", "⚡", "🧿", "🎯",
+];
+
+/// Rodzaj tła czatu zapisanego w `Contact::wallpaper`.
+enum Wall {
+    Preset(String),
+    Color(String),
+    Image(String),
+    Video(String),
+}
+
+fn parse_wallpaper(raw: &str) -> Wall {
+    if let Some(url) = raw.strip_prefix("img:") {
+        Wall::Image(url.to_string())
+    } else if let Some(url) = raw.strip_prefix("vid:") {
+        Wall::Video(url.to_string())
+    } else if raw.starts_with('#') {
+        Wall::Color(raw.to_string())
+    } else {
+        Wall::Preset(raw.to_string())
+    }
+}
+
+/// Uzupełnia typ MIME, gdy systemowy wybór pliku go nie poda (typowe na
+/// desktopie): rozpoznanie po rozszerzeniu. Bez tego zdjęcia z dysku
+/// pokazywały się jako zwykły plik z przyciskiem „Open”.
+fn guess_mime(name: &str, given: String) -> String {
+    // Desktop często podaje "application/octet-stream" – to nie jest informacja.
+    if given.contains('/') && !given.is_empty() && given != "application/octet-stream" {
+        return given;
+    }
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let guessed = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "ogg" | "oga" => "audio/ogg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        _ => "application/octet-stream",
+    };
+    guessed.to_string()
+}
+
+/// Rozpoznaje typ pliku po nagłówku bajtów - niezależnie od systemu i jego zgadywania.
+/// To naprawia .jpg/.png/.gif/.webp na desktopie, gdzie okno wyboru pliku
+/// często nie podaje typu.
+fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        return Some("image/x-icon");
+    }
+    if bytes.starts_with(b"BM") {
+        return Some("image/bmp");
+    }
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        return Some("video/mp4");
+    }
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Some("video/webm");
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        return Some("audio/wav");
+    }
+    if bytes.starts_with(b"ID3") {
+        return Some("audio/mpeg");
+    }
+    if bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0 {
+        return Some("audio/mpeg");
+    }
+    if bytes.starts_with(b"%PDF") {
+        return Some("application/pdf");
+    }
+    None
+}
+
+/// Bajty załącznika. Duży plik z dysku czytamy w osobnym wątku, żeby
+/// przewijanie historii z filmami nie zamrażało UI.
+async fn read_attachment(attachment: Attachment) -> Vec<u8> {
+    if attachment.external_ref().is_none() {
+        return attachment.data;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        tokio::task::spawn_blocking(move || crate::media::resolve(&attachment))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::media::resolve(&attachment)
+    }
+}
+
+/// MIME tylko z bezpiecznych znaków – jest wstawiany do kodu JS jako napis.
+fn safe_mime(mime: &str) -> String {
+    let cleaned: String = mime
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '+' | '-' | '.'))
+        .collect();
+    if cleaned.is_empty() {
+        "application/octet-stream".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Data URL z bajtów załącznika.
+fn data_url(mime: &str, bytes: &[u8]) -> String {
+    let mime = safe_mime(mime);
+    format!("data:{mime};base64,{}", STANDARD.encode(bytes))
+}
+
+/// Otwiera plik w aplikacji systemowej (pobranie przez blob URL).
+fn download_file(attachment: &Attachment) {
+    let b64 = STANDARD.encode(&crate::media::resolve(attachment));
+    let mime = safe_mime(&attachment.mime);
+    let js = format!(
+        r#"
+        (() => {{
+            const bin = atob("{b64}");
+            const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            const blob = new Blob([arr], {{ type: "{mime}" }});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = {name:?};
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(a.href);
+        }})();
+        "#,
+        b64 = b64,
+        mime = mime,
+        name = attachment.name,
+    );
+    let _ = document::eval(&js);
+}
+
+/// Otwarta rozmowa z jednym kontaktem. Wiadomości są per tożsamość i kontakt;
+/// dla kontaktu „ze sobą” nic nie opuszcza urządzenia.
+#[component]
+pub fn ChatWindow() -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
+    let mut wall_error = use_signal(|| false);
+    let mut wallpaper_open = use_signal(|| false);
+    let mut lightbox = use_signal(|| Option::<String>::None);
+    let mut call_open = use_signal(|| Option::<&'static str>::None);
+    let mut call_status = use_signal(|| "idle".to_string());
+    let visible = use_signal(|| 40usize);
+    let mut lightbox_max = use_signal(|| false);
+    let mut zoom = use_signal(|| 1.0f64);
+    let expanded = use_signal(HashSet::<String>::new);
+    let mut members_open = use_signal(|| false);
+    let mut export_open = use_signal(|| false);
+
+    // Cache mediów przyrostowo: każdy załącznik kodowany RAZ, nie przy każdym
+    // renderze. Zmiana tapety, filtra czy powiększenia nie przelicza historii.
+    let media_done = use_signal(HashSet::<String>::new);
+
+    // Wyjście z rozmowy zwalnia blob URL-e - inaczej długi dzień w aplikacji
+    // trzymałby w pamięci wszystkie obejrzane obrazki i filmy.
+    use_drop(|| {
+        let _ = document::eval(
+            "if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; }",
+        );
+    });
+
+    use_effect(move || {
+        let cid = nav.chat().unwrap_or_default();
+        let snapshot = state.read();
+        let self_chat = snapshot
+            .contact(&cid)
+            .map(|c| is_self_contact(&snapshot, c))
+            .unwrap_or(false);
+        let cap = if self_chat { MAX_SELF_INLINE } else { MAX_INLINE_BYTES };
+        // Duże pliki czytamy z dysku dopiero w osobnym wątku (niżej) -
+        // zebranie historii nie blokuje UI nawet przy ogromnych filmach.
+        let media: Vec<(String, String, Attachment)> = snapshot
+            .messages_for(&cid)
+            .into_iter()
+            .filter_map(|message| {
+                let attachment = message.attachment.as_ref()?;
+                if attachment.size_bytes() > cap as u64
+                    || media_done.peek().contains(&message.id)
+                {
+                    return None;
+                }
+                Some((message.id.clone(), attachment.mime.clone(), attachment.clone()))
+            })
+            .collect();
+        let ids: Vec<String> = snapshot
+            .messages_for(&cid)
+            .into_iter()
+            .filter(|m| m.attachment.is_some())
+            .map(|m| m.id.clone())
+            .collect();
+        drop(snapshot);
+
+        let list = ids
+            .iter()
+            .map(|id| format!("\"media-{id}\""))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut done = media_done;
+        spawn(async move {
+            for (id, mime, attachment) in media {
+                let bytes = read_attachment(attachment).await;
+                done.write().insert(id.clone());
+                let mime = safe_mime(&mime);
+                let b64 = STANDARD.encode(&bytes);
+                let js = format!(
+                    r#"
+                    (() => {{
+                        window.__media = window.__media || {{}};
+                        if (!window.__media["media-{id}"]) {{
+                            const bin = atob("{b64}");
+                            const arr = new Uint8Array(bin.length);
+                            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                            window.__media["media-{id}"] = URL.createObjectURL(new Blob([arr], {{ type: "{mime}" }}));
+                        }}
+                    }})();
+                    "#
+                );
+                let _ = document::eval(&js);
+            }
+            // Przypnij źródła (krótkie blob: URL) do elementów, także po re-renderze.
+            let js = format!(
+                "window.__media = window.__media || {{}}; for (const id of [{list}]) {{ const el = document.getElementById(id); if (el && !el.src && window.__media[id]) el.src = window.__media[id]; }}"
+            );
+            let _ = document::eval(&js);
+        });
+    });
+
+    // Przewinięcie historii na górę doczytuje starsze wiadomości (jak w Matrix).
+    use_hook(move || {
+        let mut visible = visible;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                const el = document.getElementById('messages');
+                if (el) el.addEventListener('scroll', () => {
+                    if (el.scrollTop < 60) dioxus.send('top');
+                });
+                "#,
+            );
+            while eval.recv::<String>().await.is_ok() {
+                visible.set(visible() + 40);
+            }
+        });
+    });
+
+    let contact_id = nav.chat().unwrap_or_default();
+    let Some(contact) = state.read().contact(&contact_id).cloned() else {
+        return rsx! {
+            div { class: "page",
+                div { class: "empty",
+                    h2 { {tid!("chat-not-found")} }
+                    button {
+                        class: "btn btn-primary",
+                        r#type: "button",
+                        onclick: move |_| nav.chat.set(None),
+                        {tid!("common-back")}
+                    }
+                }
+            }
+        };
+    };
+
+    let is_self = is_self_contact(&state.read(), &contact);
+    let is_group = contact.is_group || contact.is_channel;
+    let is_channel = contact.is_channel;
+    // W kanale pisze tylko właściciel; subskrybent czyta.
+    let channel_readonly = is_channel && !contact.owner.is_empty();
+    let member_count = contact.members.len();
+    let block_gifs = state.read().block_gifs;
+    let wallpaper_raw = contact.wallpaper.clone();
+    let wall = parse_wallpaper(&wallpaper_raw);
+
+    let (messages_class, messages_style) = match &wall {
+        Wall::Color(color) => ("messages".to_string(), format!("background: {color};")),
+        Wall::Image(url) => (
+            "messages".to_string(),
+            format!(
+                "background-image: url(\"{url}\"); background-size: cover; background-position: center;"
+            ),
+        ),
+        Wall::Video(_) => ("messages wall-video-over".to_string(), String::new()),
+        Wall::Preset(id) if id.is_empty() => {
+            ("messages wall-default".to_string(), String::new())
+        }
+        Wall::Preset(id) => (format!("messages wall-{id}"), String::new()),
+    };
+
+    // Wiadomości czytamy przez referencje - bez kopiowania całego stanu
+    // (z załącznikami) przy każdym renderze.
+    let snapshot = state.read();
+    let messages: Vec<&ChatMessage> = snapshot.messages_for(&contact_id);
+    let total = messages.len();
+    // Jak w Matrix: najnowsze od razu, starsze doczytujemy przyciskiem.
+    let start = total.saturating_sub(visible());
+    let mut items: Vec<(Option<String>, &ChatMessage)> = Vec::new();
+    let mut last_day = String::new();
+    for message in &messages[start..] {
+        let day = match format_day(message.ts) {
+            DayLabel::Today => tid!("day-today").to_string(),
+            DayLabel::Yesterday => tid!("day-yesterday").to_string(),
+            DayLabel::Date(date) => date,
+        };
+        let label = if day != last_day {
+            last_day = day.clone();
+            Some(day)
+        } else {
+            None
+        };
+        items.push((label, message));
+    }
+
+    let is_native = cfg!(feature = "native");
+    let subtitle = if is_self {
+        tid!("chat-self-sub").to_string()
+    } else if is_channel {
+        if channel_readonly {
+            tid!("chat-channel-sub").to_string()
+        } else {
+            tid!("chat-channel-owner-sub").to_string()
+        }
+    } else if is_group {
+        tid!("chat-group-sub", count: member_count as i64).to_string()
+    } else if is_native {
+        tid!("chat-private").to_string()
+    } else {
+        tid!("chat-preview-mode").to_string()
+    };
+
+    let cid = contact_id.clone();
+    let send = Callback::new(move |raw: String| {
+        let text: String = raw
+            .trim()
+            .chars()
+            .take(MAX_TEXT_CHARS)
+            .collect::<String>()
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            return;
+        }
+        // Tylko potrzebne pola - bez kopiowania całego stanu z mediami.
+        let (identity_id, self_chat) = {
+            let snapshot = state.peek();
+            let Some(identity) = snapshot.active_identity() else {
+                return;
+            };
+            let Some(target) = snapshot.contact(&cid) else {
+                return;
+            };
+            (identity.id.clone(), is_self_contact(&snapshot, target))
+        };
+        let delivery = if self_chat { Delivery::Local } else { Delivery::Pending };
+        state
+            .write()
+            .add_message(&identity_id, &cid, &text, true, delivery, None);
+        if !self_chat {
+            // Wyśle od razu (jeśli MLS gotowy) albo po ustanowieniu grupy.
+            messaging::ensure_handshake(state, &cid);
+        }
+    });
+
+    // Po każdej zmianie stanu przewiń listę na dół (nowa wiadomość, otwarcie czatu).
+    use_effect(move || {
+        let _ = state();
+        let _ = nav.chat();
+        let _ = document::eval(
+            "const el = document.getElementById('messages'); if (el) el.scrollTop = el.scrollHeight;",
+        );
+    });
+
+    // Podgląd kamery/mikrofonu: pobierz strumień po otwarciu, zatrzymaj po zamknięciu.
+    use_effect(move || {
+        match call_open() {
+            Some(kind) => {
+                let want_video = kind == "video";
+                let js = format!(
+                    r#"
+                    (async () => {{
+                        try {{
+                            const stream = await navigator.mediaDevices.getUserMedia({{ audio: true, video: {want_video} }});
+                            const v = document.getElementById('call-preview');
+                            if (v) {{ v.srcObject = stream; await v.play().catch(() => {{}}); }}
+                            dioxus.send('ok');
+                        }} catch (e) {{
+                            dioxus.send('err:' + (e && e.message ? e.message : 'unknown'));
+                        }}
+                    }})();
+                    "#
+                );
+                let mut eval = document::eval(&js);
+                spawn(async move {
+                    let mut call_status = call_status;
+                    if let Ok(msg) = eval.recv::<String>().await {
+                        call_status.set(msg);
+                    }
+                });
+            }
+            None => {
+                let _ = document::eval(
+                    "document.getElementById('call-preview')?.srcObject?.getTracks().forEach(t => t.stop());",
+                );
+            }
+        }
+    });
+
+    // Wideo/audio w powiększeniu: data URL bywa czarny w WebView, więc
+    // ustawiamy blob URL (ten sam mechanizm co przy pobieraniu plików).
+    use_effect(move || {
+        let Some(mid) = lightbox() else {
+            return;
+        };
+        let attachment = state
+            .read()
+            .messages
+            .iter()
+            .find(|m| m.id == mid)
+            .and_then(|m| m.attachment.clone());
+        let Some(attachment) = attachment else {
+            return;
+        };
+        let mime = safe_mime(&attachment.mime);
+        if !(mime.starts_with("video/") || mime.starts_with("audio/")) {
+            return;
+        }
+        spawn(async move {
+            let bytes = read_attachment(attachment).await;
+            let b64 = STANDARD.encode(&bytes);
+            let js = format!(
+                r#"
+                (() => {{
+                    const bin = atob("{b64}");
+                    const arr = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                    const url = URL.createObjectURL(new Blob([arr], {{ type: "{mime}" }}));
+                    if (window.__lbUrl) URL.revokeObjectURL(window.__lbUrl);
+                    window.__lbUrl = url;
+                    const el = document.getElementById('lightbox-media');
+                    if (el) {{
+                        el.src = url;
+                        if (window.__mediaTime) {{
+                            el.addEventListener('loadedmetadata', () => {{
+                                try {{ el.currentTime = window.__mediaTime; }} catch (e) {{}}
+                            }}, {{ once: true }});
+                        }}
+                        el.play().catch(() => {{}});
+                    }}
+                }})();
+                "#
+            );
+            let _ = document::eval(&js);
+        });
+    });
+
+    let back = move |_| nav.chat.set(None);
+    let e2ee_ready = self_ready(&state, &contact_id);
+
+    // Ustawianie tła: każdy handler bierze własną kopię id kontaktu i sygnału.
+    let wall_image = matches!(wall, Wall::Image(_));
+    let wall_video = matches!(wall, Wall::Video(_));
+    let wall_video_url = match &wall {
+        Wall::Video(url) => Some(url.clone()),
+        _ => None,
+    };
+
+    rsx! {
+        div { class: "chat-shell",
+            header { class: "chat-head",
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("common-back"),
+                    title: tid!("common-back"),
+                    onclick: back,
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "22",
+                        height: "22",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2.2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M15 5 8 12l7 7" }
+                    }
+                }
+                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                div { class: "chat-head-main",
+                    div { class: "chat-head-name",
+                        span { "{contact.name}" }
+                        VerifiedBadge { verified: contact.verified }
+                    }
+                    div { class: "chat-head-sub", "{subtitle}" }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("transfer-export"),
+                    title: tid!("transfer-export"),
+                    onclick: move |_| export_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M12 4v11m0 0 4-4m-4 4-4-4" }
+                        path { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }
+                    }
+                }
+                if is_group && !channel_readonly {
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        aria_label: tid!("groups-add-member"),
+                        title: tid!("groups-add-member"),
+                        onclick: move |_| members_open.set(true),
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "20",
+                            height: "20",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            path { d: "M15 20c0-3-2.7-5-6-5s-6 2-6 5" }
+                            circle { cx: "9", cy: "7", r: "3.5" }
+                            path { d: "M18 8v6M15 11h6" }
+                        }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("call-audio"),
+                    title: tid!("call-audio"),
+                    onclick: move |_| {
+                        call_status.set("idle".to_string());
+                        call_open.set(Some("audio"));
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("call-video"),
+                    title: tid!("call-video"),
+                    onclick: move |_| {
+                        call_status.set("idle".to_string());
+                        call_open.set(Some("video"));
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        rect { x: "3", y: "6", width: "12", height: "12", rx: "2.5" }
+                        path { d: "m15 10 6-3v10l-6-3" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("chat-wallpaper"),
+                    title: tid!("chat-wallpaper"),
+                    onclick: move |_| wallpaper_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        path { d: "M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1 .8-1.5 2-1.5h1.5A4.5 4.5 0 0 0 21 10.5C21 6.4 17 3 12 3Z" }
+                        circle { cx: "7.5", cy: "10.5", r: "1.2", fill: "currentColor", stroke: "none" }
+                        circle { cx: "10.5", cy: "7", r: "1.2", fill: "currentColor", stroke: "none" }
+                        circle { cx: "15", cy: "7.5", r: "1.2", fill: "currentColor", stroke: "none" }
+                    }
+                }
+            }
+
+            if is_self {
+                div { class: "e2ee-banner ok",
+                    span { class: "e2ee-icon", "✎" }
+                    span { {tid!("chat-self-banner")} }
+                }
+            } else if is_group {
+                div { class: "e2ee-banner ok",
+                    span { class: "e2ee-icon", "🔒" }
+                    span { {tid!("e2ee-group")} }
+                }
+            } else if e2ee_ready {
+                div { class: "e2ee-banner ok",
+                    span { class: "e2ee-icon", "🔒" }
+                    span { {tid!("e2ee-ready")} }
+                }
+            } else {
+                div { class: "e2ee-banner wait",
+                    span { class: "e2ee-icon", "🔓" }
+                    span { class: "e2ee-text", {tid!("e2ee-waiting")} }
+                    button {
+                        class: "btn btn-soft btn-sm",
+                        r#type: "button",
+                        onclick: {
+                            let cid = contact_id.clone();
+                            move |_| messaging::retry(state, &cid)
+                        },
+                        {tid!("e2ee-retry")}
+                    }
+                }
+            }
+
+            if let Some(err) = NET_LAST_ERROR() {
+                div { class: "error small toast", style: "margin: 8px 16px 0;",
+                    span { "{err}" }
+                    button {
+                        class: "toast-close",
+                        r#type: "button",
+                        aria_label: tid!("common-close"),
+                        onclick: move |_| *NET_LAST_ERROR.write() = None,
+                        "✕"
+                    }
+                }
+            }
+            if wall_error() {
+                div { class: "error small toast", style: "margin: 8px 16px 0;",
+                    span { {tid!("chat-wall-too-big")} }
+                    button {
+                        class: "toast-close",
+                        r#type: "button",
+                        aria_label: tid!("common-close"),
+                        onclick: move |_| wall_error.set(false),
+                        "✕"
+                    }
+                }
+            }
+
+            div { class: "messages-wrap",
+                if let Some(url) = wall_video_url.as_ref() {
+                    video {
+                        class: "wall-video",
+                        src: "{url}",
+                        autoplay: true,
+                        muted: true,
+                        loop: true,
+                        playsinline: true,
+                    }
+                }
+                div { class: "{messages_class}", id: "messages", style: "{messages_style}",
+                    if items.is_empty() {
+                        div { class: "chat-empty",
+                            div { class: "empty-glyph small", "✉" }
+                            p { {tid!("chat-empty")} }
+                        }
+                    }
+                    for (day, message) in items {
+                        div {
+                            key: "{message.id}",
+                            if let Some(label) = day {
+                                div { class: "day-sep", span { "{label}" } }
+                            }
+                            div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
+                                div { class: "bubble",
+                                    if let Some(attachment) = &message.attachment {
+                                        {
+                                            let mime = attachment.mime.clone();
+                                            let inline = if is_self {
+                                                attachment.size_bytes() <= MAX_SELF_INLINE as u64
+                                            } else {
+                                                attachment.size_bytes() <= MAX_INLINE_BYTES as u64
+                                            };
+                                            let is_image = mime.starts_with("image/");
+                                            let is_audio = mime.starts_with("audio/");
+                                            let is_video = mime.starts_with("video/");
+                                            let media = is_image || is_audio || is_video;
+                                            let mid = message.id.clone();
+                                            let mid_expand = message.id.clone();
+                                            let mid_toggle = message.id.clone();
+                                            let download_copy = attachment.clone();
+                                            let ext = attachment
+                                                .name
+                                                .rsplit('.')
+                                                .next()
+                                                .unwrap_or("")
+                                                .to_ascii_lowercase();
+                                            let is_text = mime.starts_with("text/")
+                                                || mime.contains("json")
+                                                || matches!(
+                                                    ext.as_str(),
+                                                    "txt" | "md" | "json" | "csv" | "rs" | "toml" | "yaml"
+                                                        | "yml" | "log" | "xml" | "html" | "css" | "js" | "ts"
+                                                        | "py" | "sh" | "ini"
+                                                );
+                                            let text_body = if is_text && attachment.size_bytes() <= 300_000 {
+                                                Some(String::from_utf8_lossy(&crate::media::resolve(attachment)).to_string())
+                                            } else {
+                                                None
+                                            };
+                                            let is_open = expanded().contains(&message.id);
+                                            let sender = if message.outgoing {
+                                                tid!("chats-you-prefix").to_string()
+                                            } else {
+                                                contact.name.clone()
+                                            };
+                                            rsx! {
+                                                if inline && media {
+                                                    div { class: "bubble-media",
+                                                        if is_image {
+                                                            img {
+                                                                id: "media-{message.id}",
+                                                                alt: "{attachment.name}",
+                                                                loading: "lazy",
+                                                                onclick: move |_| lightbox.set(Some(mid.clone())),
+                                                            }
+                                                        } else if is_audio {
+                                                            audio { id: "media-{message.id}", controls: true }
+                                                        } else if is_video {
+                                                            video { id: "media-{message.id}", controls: true, "controlslist": "nofullscreen" }
+                                                        }
+                                                        if !is_image {
+                                                            button {
+                                                                class: "media-expand",
+                                                                r#type: "button",
+                                                                aria_label: tid!("chat-media-expand"),
+                                                                title: tid!("chat-media-expand"),
+                                                                onclick: move |_| {
+                                                                    // Bez podwójnego audio: pauza w dymku + ta sama klatka.
+                                                                    let _ = document::eval(
+                                                                        "const m=document.querySelector('.bubble-media video, .bubble-media audio'); if(m){ window.__mediaTime=m.currentTime||0; m.pause(); }",
+                                                                    );
+                                                                    lightbox.set(Some(mid_expand.clone()));
+                                                                },
+                                                                "⤢"
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    div { class: "file-card",
+                                                        span { class: "file-glyph",
+                                                            if media { "🎞" } else if is_text { "📃" } else { "📄" }
+                                                        }
+                                                        div { class: "file-info",
+                                                            span { class: "file-name", "{attachment.name}" }
+                                                            span { class: "file-size", "{attachment.size_label()} · {mime}" }
+                                                            span { class: "file-meta",
+                                                                {tid!("file-from", name: sender, time: format_time(message.ts))}
+                                                            }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-soft btn-sm",
+                                                            r#type: "button",
+                                                            aria_label: tid!("chat-file-open"),
+                                                            title: tid!("chat-file-open"),
+                                                            onclick: move |_| download_file(&download_copy),
+                                                            "⤓"
+                                                        }
+                                                    }
+                                                    if let Some(body) = text_body {
+                                                        div { class: "text-preview",
+                                                            pre { class: if is_open { "expanded" } else { "" },
+                                                                if is_open { "{body}" } else { "{short_text(&body)}" }
+                                                            }
+                                                            button {
+                                                                class: "btn btn-ghost btn-sm",
+                                                                r#type: "button",
+                                                                onclick: move |_| {
+                                                                    let id = mid_toggle.clone();
+                                                                    let mut set = expanded;
+                                                                    if set().contains(&id) {
+                                                                        set.write().remove(&id);
+                                                                    } else {
+                                                                        set.write().insert(id);
+                                                                    }
+                                                                },
+                                                                if is_open { {tid!("common-collapse")} } else { {tid!("chat-text-expand")} }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        {
+                                            let allow_gifs = !block_gifs || is_self || message.outgoing;
+                                            rsx! { Markdown { text: message.body.clone(), allow_gifs } }
+                                        }
+                                    }
+                                    div { class: "bubble-meta",
+                                        span { "{format_time(message.ts)}" }
+                                        if message.outgoing {
+                                            span {
+                                                class: match message.delivery {
+                                                    Delivery::Failed => "meta-status err",
+                                                    Delivery::Pending => "meta-status wait",
+                                                    _ => "meta-status",
+                                                },
+                                                {match message.delivery {
+                                                    Delivery::Pending => tid!("chat-delivery-pending").to_string(),
+                                                    Delivery::Sent => tid!("chat-delivery-sent").to_string(),
+                                                    Delivery::Failed => tid!("chat-delivery-failed").to_string(),
+                                                    Delivery::Local => tid!("chat-delivery-local").to_string(),
+                                                }}
+                                            }
+                                        }
+                                        {
+                                            let mid = message.id.clone();
+                                            rsx! {
+                                                button {
+                                                    class: "msg-delete",
+                                                    r#type: "button",
+                                                    aria_label: tid!("chat-delete-message"),
+                                                    title: tid!("chat-delete-message"),
+                                                    onclick: move |_| state.write().delete_message(&mid),
+                                                    "✕"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Composer {
+                contact_id: contact_id.clone(),
+                is_group,
+                channel_readonly,
+                is_self,
+                on_send: send,
+            }
+
+            if channel_readonly {
+                p { class: "hint center", {tid!("channel-readonly-note")} }
+            }
+
+            if wallpaper_open() {
+                Modal {
+                    title: tid!("chat-wallpaper"),
+                    on_close: move |_| wallpaper_open.set(false),
+                    div { class: "wall-grid",
+                        for (id, label) in WALLPAPERS.iter().copied() {
+                            button {
+                                key: "{id}",
+                                class: if wallpaper_raw == id { "wall-swatch active" } else { "wall-swatch" },
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    move |_| {
+                                        let cid = nav.chat().unwrap_or_default();
+                                        if let Some(c) = state.write().contacts.iter_mut().find(|c| c.id == cid) {
+                                            c.wallpaper = id.to_string();
+                                        }
+                                    }
+                                },
+                                span { class: if id.is_empty() { "wall-preview wall-default".to_string() } else { format!("wall-preview wall-{id}") } }
+                                span { class: "wall-name", {tid!(label)} }
+                            }
+                        }
+                    }
+                    div { class: "wall-custom",
+                        span { class: "hint", {tid!("wall-custom")} }
+                        input {
+                            r#type: "color",
+                            class: "color-input",
+                            value: if wallpaper_raw.starts_with('#') { wallpaper_raw.clone() } else { "#0b0b0e".to_string() },
+                            oninput: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let cid = nav.chat().unwrap_or_default();
+                                    if let Some(c) = state.write().contacts.iter_mut().find(|c| c.id == cid) {
+                                        c.wallpaper = e.value();
+                                    }
+                                }
+                            },
+                        }
+                        span { class: "color-value", "{wallpaper_raw}" }
+                    }
+                    div { class: "wall-custom",
+                        span { class: "hint", {tid!("wall-media")} }
+                        input {
+                            id: "wall-file-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            style: "display: none;",
+                            onchange: move |evt: FormEvent| {
+                                let files = evt.files();
+                                let cid = nav.chat().unwrap_or_default();
+                                spawn(async move {
+                                    let mut state = state;
+                                    for file in files {
+                                        if let Ok(bytes) = file.read_bytes().await {
+                                            let mut mime = sniff_mime(&bytes)
+                                                .map(str::to_string)
+                                                .unwrap_or_else(|| {
+                                                    guess_mime(
+                                                        &file.name(),
+                                                        file.content_type().unwrap_or_default(),
+                                                    )
+                                                });
+                                            let mut bytes = bytes.to_vec();
+                                            // Duży obraz tła zmniejszamy - inaczej każdy render
+                                            // i każdy zapis bazy dźwiga megabajty.
+                                            if mime.starts_with("image/")
+                                                && mime != "image/gif"
+                                                && bytes.len() > 700_000
+                                                && let Some((small, small_mime)) =
+                                                    resize_image(bytes.clone(), &mime, 700_000).await
+                                                {
+                                                    bytes = small;
+                                                    mime = small_mime;
+                                                }
+                                            let value = if mime.starts_with("video/") {
+                                                format!("vid:{}", data_url(&mime, &bytes))
+                                            } else {
+                                                format!("img:{}", data_url(&mime, &bytes))
+                                            };
+                                            if let Some(c) = state
+                                                .write()
+                                                .contacts
+                                                .iter_mut()
+                                                .find(|c| c.id == cid)
+                                            {
+                                                c.wallpaper = value;
+                                            }
+                                        }
+                                    }
+                                });
+                            },
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| {
+                                let _ = document::eval(
+                                    "document.getElementById('wall-file-input')?.click();",
+                                );
+                            },
+                            {tid!("wall-pick-file")}
+                        }
+                        if wall_image || wall_video || wallpaper_raw.starts_with('#') {
+                            button {
+                                class: "btn btn-ghost btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    move |_| {
+                                        let cid = nav.chat().unwrap_or_default();
+                                        if let Some(c) = state
+                                            .write()
+                                            .contacts
+                                            .iter_mut()
+                                            .find(|c| c.id == cid)
+                                        {
+                                            c.wallpaper = String::new();
+                                        }
+                                    }
+                                },
+                                {tid!("wall-clear")}
+                            }
+                        }
+                    }
+                }
+            }
+
+            if export_open() {
+                ExportModal {
+                    contact_id: Some(contact_id.clone()),
+                    contact_name: contact.name.clone(),
+                    on_close: move |_| export_open.set(false),
+                }
+            }
+
+            if members_open() {
+                AddMemberModal {
+                    group_id: contact_id.clone(),
+                    existing: contact.member_addresses.clone(),
+                    on_close: move |_| members_open.set(false),
+                }
+            }
+
+            if call_open().is_some() {
+                {
+                    let kind = call_open().unwrap_or("audio");
+                    let is_video = kind == "video";
+                    let status = call_status();
+                    rsx! {
+                        Modal {
+                            title: if is_video { tid!("call-video") } else { tid!("call-audio") },
+                            on_close: move |_| call_open.set(None),
+                            div { class: "call-box",
+                                video {
+                                    id: "call-preview",
+                                    class: if is_video { "call-preview" } else { "call-preview hidden" },
+                                    autoplay: true,
+                                    muted: true,
+                                    playsinline: true,
+                                }
+                                if !is_video {
+                                    div { class: "call-audio-glyph", "🎙" }
+                                }
+                                p { class: "muted",
+                                    if status == "ok" {
+                                        {tid!("call-preview-ok")}
+                                    } else if let Some(err) = status.strip_prefix("err:") {
+                                        {tid!("call-preview-err", error: err.to_string())}
+                                    } else {
+                                        {tid!("call-preview-wait")}
+                                    }
+                                }
+                                p { class: "hint", {tid!("call-note")} }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(mid) = lightbox() {
+                {
+                    let attachment = state
+                        .read()
+                        .messages
+                        .iter()
+                        .find(|m| m.id == mid)
+                        .and_then(|m| m.attachment.clone());
+                    match attachment {
+                        Some(attachment) => {
+                            let mime = attachment.mime.clone();
+                            let url = data_url(&mime, &crate::media::resolve(&attachment));
+                            let name = attachment.name.clone();
+                            rsx! {
+                                Modal {
+                                    title: name,
+                                    on_close: move |_| {
+                                        lightbox_max.set(false);
+                                        zoom.set(1.0);
+                                        lightbox.set(None);
+                                    },
+                                    div { class: if lightbox_max() { "lightbox lightbox-max" } else { "lightbox" },
+                                        div { class: "lightbox-actions",
+                                            button {
+                                                class: "icon-btn",
+                                                r#type: "button",
+                                                aria_label: tid!("chat-media-expand"),
+                                                title: tid!("chat-media-expand"),
+                                                onclick: move |_| lightbox_max.set(!lightbox_max()),
+                                                if lightbox_max() { "⤡" } else { "⤢" }
+                                            }
+                                            button {
+                                                class: "icon-btn",
+                                                r#type: "button",
+                                                aria_label: tid!("common-close"),
+                                                title: tid!("common-close"),
+                                                onclick: move |_| {
+                                                    lightbox_max.set(false);
+                                                    zoom.set(1.0);
+                                                    lightbox.set(None);
+                                                },
+                                                "✕"
+                                            }
+                                        }
+                                        if mime.starts_with("image/") {
+                                            img {
+                                                id: "lightbox-media",
+                                                class: "lightbox-media",
+                                                style: "transform: scale({zoom()});",
+                                                src: "{url}",
+                                                alt: "{attachment.name}",
+                                            }
+                                        } else if mime.starts_with("video/") {
+                                            video {
+                                                id: "lightbox-media",
+                                                class: "lightbox-media",
+                                                style: "transform: scale({zoom()});",
+                                                controls: true,
+                                                playsinline: true,
+                                            }
+                                        } else if mime.starts_with("audio/") {
+                                            audio { id: "lightbox-media", controls: true }
+                                        }
+                                        div { class: "lightbox-tools",
+                                            button {
+                                                class: "icon-btn",
+                                                r#type: "button",
+                                                aria_label: tid!("chat-zoom-in"),
+                                                title: tid!("chat-zoom-in"),
+                                                onclick: move |_| zoom.set((zoom() * 1.25).min(6.0)),
+                                                "+"
+                                            }
+                                            button {
+                                                class: "icon-btn",
+                                                r#type: "button",
+                                                aria_label: tid!("chat-zoom-out"),
+                                                title: tid!("chat-zoom-out"),
+                                                onclick: move |_| zoom.set((zoom() / 1.25).max(0.5)),
+                                                "−"
+                                            }
+                                            button {
+                                                class: "icon-btn",
+                                                r#type: "button",
+                                                aria_label: tid!("chat-zoom-reset"),
+                                                title: tid!("chat-zoom-reset"),
+                                                onclick: move |_| zoom.set(1.0),
+                                                "⟲"
+                                            }
+                                            if !mime.starts_with("audio/") {
+                                                {
+                                                    let save_name = attachment.name.clone();
+                                                    let kind = if mime.starts_with("video/") { "video" } else { "image" };
+                                                    rsx! {
+                                                        button {
+                                                            class: "icon-btn",
+                                                            r#type: "button",
+                                                            aria_label: tid!("chat-media-save"),
+                                                            title: tid!("chat-media-save"),
+                                                            onclick: move |_| save_media(kind, &save_name),
+                                                            "⤓"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        None => rsx! {},
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zapisuje i (jeśli trzeba) wysyła wiadomość z plikiem.
+fn send_file_message(
+    mut state: Signal<State>,
+    contact_id: &str,
+    bytes: Vec<u8>,
+    name: String,
+    mime: String,
+) {
+    let snapshot = state();
+    let Some(identity_id) = snapshot.active_identity_id().cloned() else {
+        return;
+    };
+    let self_chat = snapshot
+        .contact(contact_id)
+        .map(|c| is_self_contact(&snapshot, c))
+        .unwrap_or(false);
+    let delivery = if self_chat { Delivery::Local } else { Delivery::Pending };
+    let attachment = Attachment {
+        name: name.clone(),
+        mime,
+        data: bytes,
+    };
+    state.write().add_file_message(
+        &identity_id,
+        contact_id,
+        &name,
+        true,
+        delivery,
+        attachment,
+        None,
+    );
+    if !self_chat {
+        messaging::ensure_handshake(state, contact_id);
+    }
+}
+
+/// Czy kontakt ma gotową grupę MLS (bez czytania stanu w pętli renderu).
+fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
+    let snapshot = state.peek();
+    snapshot
+        .contact(contact_id)
+        .map(crate::crypto::is_ready)
+        .unwrap_or(false)
+}
+
+
+/// Kod Web Workera: kompresja obrazu poza wątkiem UI.
+/// (Pełny Rust/WASM worker wymaga osobnego bundla - patrz docs/CODE_MAP.md.)
+const IMAGE_WORKER_JS: &str = r#"
+self.onmessage = async (event) => {
+  const { dataUrl, target } = event.data;
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const bitmap = await createImageBitmap(blob);
+    let scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+    let quality = 0.82;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const width = Math.max(48, Math.round(bitmap.width * scale));
+      const height = Math.max(48, Math.round(bitmap.height * scale));
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+      let out;
+      try {
+        out = await canvas.convertToBlob({ type: 'image/webp', quality });
+        if (out.type !== 'image/webp') out = null;
+      } catch (e) { out = null; }
+      if (!out) out = await canvas.convertToBlob({ type: 'image/jpeg', quality });
+      if (out.size <= target) {
+        const buffer = await out.arrayBuffer();
+        self.postMessage({ ok: true, buffer, type: out.type }, [buffer]);
+        return;
+      }
+      if (quality > 0.55) {
+        quality -= 0.1;
+      } else {
+        const ratio = Math.sqrt(target / out.size) * 0.92;
+        scale = Math.max(0.05, scale * Math.max(0.45, Math.min(0.9, ratio)));
+        quality = 0.7;
+      }
+    }
+    self.postMessage({ ok: false });
+  } catch (error) {
+    self.postMessage({ ok: false });
+  }
+};
+"#;
+
+/// Glue wasm-bindgen + moduł WASM rustowego workera (kompresja obrazów).
+const WORKER_GLUE_JS: &str = include_str!("../../worker/out/souls_image_worker.js");
+const WORKER_WASM: &[u8] = include_bytes!("../../worker/out/souls_image_worker_bg.wasm");
+
+/// Typ obrazu po nagłówku bajtów (worker zwraca WebP, AVIF albo JPEG).
+fn image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && &bytes[8..12] == b"avif" {
+        "image/avif"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else {
+        "image/jpeg"
+    }
+}
+
+/// Zmniejsza obraz w rustowym Web Workerze (WASM) tak, by zmieścił się w
+/// limicie. Gdy worker zawiedzie, wracamy do workera JS z OffscreenCanvas,
+/// żeby użytkownik nigdy nie został bez podglądu.
+async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> Option<(Vec<u8>, String)> {
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let encoded = STANDARD.encode(&bytes);
+    let glue_b64 = STANDARD.encode(WORKER_GLUE_JS);
+    let wasm_b64 = STANDARD.encode(WORKER_WASM);
+    // AVIF dekoduje Chromium (web, Android, Windows) i nowe WebKit;
+    // starszy WebKitGTK na Linuksie może go nie znać, więc tam zostaje JPEG/WebP.
+    let allow_avif = !cfg!(target_os = "linux");
+    let js = format!(
+        r#"
+        (() => {{
+            if (!window.__rustImageWorker) {{
+                const glue = atob("{glue_b64}");
+                const wasmB64 = "{wasm_b64}";
+                const handler = "\nconst __wasmBytes = Uint8Array.from(atob('" + wasmB64 + "'), (c) => c.charCodeAt(0));\ninitSync(__wasmBytes);\nself.onmessage = (event) => {{ const out = compress_image(new Uint8Array(event.data.bytes), event.data.target, event.data.avif); self.postMessage({{ buffer: out.buffer }}, [out.buffer]); }};\n";
+                const source = glue + handler;
+                window.__rustImageWorker = new Worker(
+                    URL.createObjectURL(new Blob([source], {{ type: 'text/javascript' }})),
+                    {{ type: 'module' }}
+                );
+            }}
+            const worker = window.__rustImageWorker;
+            worker.onmessage = (event) => {{
+                if (!event.data || !event.data.buffer || event.data.buffer.byteLength === 0) {{
+                    dioxus.send('');
+                    return;
+                }}
+                const reader = new FileReader();
+                reader.onload = () => dioxus.send(reader.result);
+                reader.readAsDataURL(new Blob([event.data.buffer]));
+            }};
+            worker.onerror = () => dioxus.send('');
+            const bin = atob("{encoded}");
+            const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            worker.postMessage({{ bytes: arr.buffer, target: {target}, avif: {allow_avif} }}, [arr.buffer]);
+        }})();
+        "#
+    );
+    let mut eval = document::eval(&js);
+    let out = eval.recv::<String>().await.ok()?;
+    if out.is_empty() {
+        return resize_image_fallback(bytes, mime, target).await;
+    }
+    let data = out.split(',').nth(1)?;
+    let result = STANDARD.decode(data).ok()?;
+    Some((result.clone(), image_mime(&result).to_string()))
+}
+
+/// Awaryjnie: kompresja w JS workerze (OffscreenCanvas), gdy Rust zawiedzie.
+async fn resize_image_fallback(bytes: Vec<u8>, mime: &str, target: usize) -> Option<(Vec<u8>, String)> {
+    let encoded = STANDARD.encode(&bytes);
+    let mime = safe_mime(mime);
+    let source_b64 = STANDARD.encode(IMAGE_WORKER_JS);
+    let js = format!(
+        r#"
+        (() => {{
+            window.__resizeWorker = window.__resizeWorker || new Worker(
+                URL.createObjectURL(new Blob([atob("{source_b64}")], {{ type: 'text/javascript' }}))
+            );
+            const worker = window.__resizeWorker;
+            worker.onmessage = (event) => {{
+                if (!event.data || !event.data.ok) {{ dioxus.send(''); return; }}
+                const reader = new FileReader();
+                reader.onload = () => dioxus.send(reader.result);
+                reader.readAsDataURL(new Blob([event.data.buffer], {{ type: event.data.type || 'image/jpeg' }}));
+            }};
+            worker.postMessage({{ dataUrl: 'data:{mime};base64,{encoded}', target: {target} }});
+        }})();
+        "#
+    );
+    let mut eval = document::eval(&js);
+    let out = eval.recv::<String>().await.ok()?;
+    let mime = out
+        .strip_prefix("data:")
+        .and_then(|rest| rest.split(';').next())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    let data = out.split(',').nth(1)?;
+    Some((STANDARD.decode(data).ok()?, mime))
+}
+
+
+/// Kompozytor wiadomości. Ma własny stan (tekst, emoji, błąd pliku), więc
+/// pisanie nie przerysowuje całej historii rozmowy - to realna oszczędność.
+#[component]
+fn Composer(
+    contact_id: String,
+    is_group: bool,
+    channel_readonly: bool,
+    is_self: bool,
+    on_send: EventHandler<String>,
+) -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut draft = use_signal(String::new);
+    let mut emoji_open = use_signal(|| false);
+    let mut file_error = use_signal(|| false);
+    let can_send = !draft().trim().is_empty();
+
+    rsx! {
+        if emoji_open() {
+            div { class: "emoji-panel",
+                for emoji in EMOJIS {
+                    button {
+                        key: "{emoji}",
+                        class: "emoji-btn",
+                        r#type: "button",
+                        onclick: move |_| {
+                            draft.write().push_str(emoji);
+                        },
+                        "{emoji}"
+                    }
+                }
+            }
+        }
+
+        if file_error() {
+            div { class: "error small toast", style: "margin: 8px 16px 0;",
+                span { {tid!("chat-file-too-big")} }
+                button {
+                    class: "toast-close",
+                    r#type: "button",
+                    aria_label: tid!("common-close"),
+                    onclick: move |_| file_error.set(false),
+                    "✕"
+                }
+            }
+        }
+
+        div { class: "composer",
+            input {
+                id: "chat-input",
+                class: "input",
+                r#type: "text",
+                disabled: channel_readonly,
+                placeholder: if channel_readonly { tid!("channel-readonly") } else { tid!("chat-placeholder") },
+                autocomplete: "off",
+                maxlength: "{MAX_TEXT_CHARS}",
+                value: "{draft}",
+                oninput: move |e| draft.set(e.value()),
+                onkeydown: move |e| {
+                    if e.key() == Key::Enter {
+                        e.prevent_default();
+                        if can_send {
+                            on_send.call(draft());
+                            draft.set(String::new());
+                        }
+                    }
+                },
+            }
+            button {
+                class: "icon-btn",
+                r#type: "button",
+                aria_label: tid!("chat-emoji"),
+                title: tid!("chat-emoji"),
+                onclick: move |_| emoji_open.set(!emoji_open()),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    circle { cx: "12", cy: "12", r: "9" }
+                    path { d: "M8.5 14.5a4.5 4.5 0 0 0 7 0" }
+                    circle { cx: "9", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
+                    circle { cx: "15", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
+                }
+            }
+            if !is_group {
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("chat-attach"),
+                    title: tid!("chat-attach"),
+                    onclick: move |_| {
+                        let _ = document::eval(
+                            "document.getElementById('file-input')?.click();",
+                        );
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "22",
+                        height: "22",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 6" }
+                    }
+                }
+                input {
+                    id: "file-input",
+                    r#type: "file",
+                    style: "display: none;",
+                    onchange: {
+                        let cid = contact_id.clone();
+                        move |evt: FormEvent| {
+                            let files = evt.files();
+                            let cid = cid.clone();
+                            spawn(async move {
+                                let mut file_error = file_error;
+                                for file in files {
+                                    let name = file.name();
+                                    let declared = guess_mime(&name, file.content_type().unwrap_or_default());
+                                    if let Ok(bytes) = file.read_bytes().await {
+                                        // Typ rozpoznany po zawartości wygrywa z systemowym.
+                                        let mime = sniff_mime(&bytes)
+                                            .map(str::to_string)
+                                            .unwrap_or(declared);
+                                        let is_image = mime.starts_with("image/");
+                                        let is_gif = mime == "image/gif";
+                                        // Notatnik do siebie: nic nie idzie do mixnetu -> bez limitu.
+                                        if is_self || bytes.len() <= MAX_FILE_BYTES {
+                                            send_file_message(state, &cid, bytes.to_vec(), name, mime);
+                                        } else if is_image && !is_gif {
+                                            // Zdjęcie za duże: zmniejsz, zamiast odrzucać.
+                                            match resize_image(bytes.to_vec(), &mime, MAX_FILE_BYTES - 2_000).await {
+                                                Some((small, small_mime)) => send_file_message(
+                                                    state,
+                                                    &cid,
+                                                    small,
+                                                    name,
+                                                    small_mime,
+                                                ),
+                                                None => file_error.set(true),
+                                            }
+                                        } else {
+                                            file_error.set(true);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    },
+                }
+            }
+            button {
+                class: "btn btn-primary send-btn",
+                r#type: "button",
+                aria_label: tid!("chat-send"),
+                title: tid!("chat-send"),
+                disabled: !can_send || channel_readonly,
+                onclick: move |_| {
+                    on_send.call(draft());
+                    draft.set(String::new());
+                },
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "20",
+                    height: "20",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2.2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M4 12 20 4l-8 16-2.5-6.5L4 12Z" }
+                }
+                span { class: "sr-only", {tid!("chat-send")} }
+            }
+        }
+    }
+}
+
+
+/// Skrót tekstu do podglądu w dymku (pierwsze 500 znaków).
+fn short_text(text: &str) -> String {
+    let mut out: String = text.chars().take(500).collect();
+    if text.chars().count() > 500 {
+        out.push('…');
+    }
+    out
+}
+
+/// Zapisuje bieżącą klatkę wideo (canvas) albo obraz z podglądu.
+fn save_media(kind: &str, name: &str) {
+    let js = if kind == "video" {
+        format!(
+            r#"
+            (() => {{
+                const v = document.getElementById('lightbox-media');
+                if (!v || !v.videoWidth) return;
+                const c = document.createElement('canvas');
+                c.width = v.videoWidth;
+                c.height = v.videoHeight;
+                c.getContext('2d').drawImage(v, 0, 0);
+                const a = document.createElement('a');
+                a.href = c.toDataURL('image/png');
+                a.download = {name:?} + '.png';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+            }})();
+            "#
+        )
+    } else {
+        format!(
+            r#"
+            (() => {{
+                const el = document.getElementById('lightbox-media');
+                if (!el || !el.src) return;
+                const a = document.createElement('a');
+                a.href = el.src;
+                a.download = {name:?};
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+            }})();
+            "#
+        )
+    };
+    let _ = document::eval(&js);
+}
+
+
+/// Wybór osób do dodania do istniejącej grupy MLS.
+#[component]
+fn AddMemberModal(
+    group_id: String,
+    existing: Vec<String>,
+    on_close: EventHandler<()>,
+) -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut selected = use_signal(Vec::<String>::new);
+
+    let snapshot = state();
+    let candidates: Vec<crate::model::Contact> = snapshot
+        .active_identity()
+        .map(|identity| {
+            snapshot
+                .contacts_for(&identity.id)
+                .into_iter()
+                .filter(|c| {
+                    !c.is_self
+                        && !c.is_group
+                        && !c.is_channel
+                        && crate::crypto::is_ready(c)
+                        && !existing.contains(&c.address)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+
+    rsx! {
+        Modal {
+            title: tid!("groups-add-member"),
+            on_close: move |_| on_close.call(()),
+            if candidates.is_empty() {
+                p { class: "hint", {tid!("groups-no-contacts")} }
+            }
+            div { class: "member-list",
+                for contact in candidates {
+                    {
+                        let cid = contact.id.clone();
+                        rsx! {
+                            label { key: "{contact.id}", class: "check-row",
+                                input {
+                                    r#type: "checkbox",
+                                    checked: selected().contains(&contact.id),
+                                    onchange: move |e: FormEvent| {
+                                        if e.checked() {
+                                            if !selected().contains(&cid) {
+                                                selected.write().push(cid.clone());
+                                            }
+                                        } else {
+                                            selected.write().retain(|x| x != &cid);
+                                        }
+                                    },
+                                }
+                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                                span { "{contact.name}" }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "form-actions",
+                button {
+                    class: "btn btn-ghost",
+                    r#type: "button",
+                    onclick: move |_| on_close.call(()),
+                    {tid!("common-cancel")}
+                }
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: selected().is_empty(),
+                    onclick: move |_| {
+                        crate::messaging::add_group_members(state, &group_id, selected());
+                        on_close.call(());
+                    },
+                    {tid!("groups-add")}
+                }
+            }
+        }
+    }
+}

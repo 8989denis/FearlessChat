@@ -1,0 +1,614 @@
+use crate::components::{Avatar, Modal, VerifiedBadge};
+use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
+use std::collections::HashMap;
+use crate::nav::use_navigation;
+use crate::views::{AddContactModal, ChatWindow};
+use dioxus::prelude::*;
+use dioxus_i18n::tid;
+
+/// Czasy życia historii (sekundy, klucz i18n).
+const STORY_TTLS: &[(u64, &str)] = &[
+    (900, "story-ttl-15m"),
+    (3600, "story-ttl-1h"),
+    (21600, "story-ttl-6h"),
+    (86_400, "story-ttl-24h"),
+    (172_800, "story-ttl-48h"),
+    (604_800, "story-ttl-7d"),
+];
+
+/// Ile czasu zostało do wygaśnięcia, po ludzku.
+fn time_left(secs: i64) -> String {
+    if secs <= 0 {
+        tid!("story-expired").to_string()
+    } else if secs < 3600 {
+        format!("{} min", (secs / 60).max(1))
+    } else if secs < 86_400 {
+        format!("{} h", secs / 3600)
+    } else {
+        format!("{} d", secs / 86_400)
+    }
+}
+
+/// Lekki podgląd ostatniej wiadomości - bez kopiowania załączników.
+#[derive(Clone, PartialEq)]
+struct LastPreview {
+    ts: i64,
+    text: String,
+    time: String,
+    failed: bool,
+}
+
+#[component]
+fn ChatRow(
+    contact: Contact,
+    last: Option<LastPreview>,
+    mls: bool,
+    on_open: EventHandler<String>,
+) -> Element {
+    let id = contact.id.clone();
+    let unread = contact.unread;
+    let is_group = contact.is_group;
+    let is_channel = contact.is_channel;
+    let members = contact.members.len();
+    let preview = last
+        .as_ref()
+        .map(|p| p.text.clone())
+        .unwrap_or_else(|| tid!("chat-empty").to_string());
+    let time = last.as_ref().map(|p| p.time.clone()).unwrap_or_default();
+    let dim = last.as_ref().map(|p| p.failed).unwrap_or(true);
+
+    rsx! {
+        div {
+            class: "row chat-row",
+            role: "button",
+            tabindex: "0",
+            onclick: move |_| on_open.call(id.clone()),
+            onkeydown: {
+                let id = contact.id.clone();
+                move |e: KeyboardEvent| {
+                    if e.key() == Key::Enter || e.key() == Key::Character(" ".into()) {
+                        on_open.call(id.clone());
+                    }
+                }
+            },
+            Avatar { name: contact.name.clone(), seed: contact.seed, size: "md".to_string() }
+            div { class: "row-main",
+                div { class: "row-top",
+                    span { class: "row-name", "{contact.name}" }
+                    VerifiedBadge { verified: contact.verified }
+                    if contact.is_self {
+                        span { class: "tag", "{tid!(\"chats-self-tag\")}" }
+                    }
+                    if is_channel {
+                        span { class: "tag tag-ok", "{tid!(\"chats-channel-tag\")}" }
+                    } else if is_group {
+                        span { class: "tag", "{tid!(\"chats-group-tag\")} {members}" }
+                    } else if mls {
+                        span { class: "tag tag-e2ee", "E2EE" }
+                    }
+                    span { class: "row-time", "{time}" }
+                }
+                div { class: "row-bottom",
+                    span { class: if dim { "row-preview dim" } else { "row-preview" }, "{preview}" }
+                    if unread > 0 {
+                        span { class: "unread", "{ unread }" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sekcja listy rozmów z nagłówkiem (np. „Notatki”, „Osoby”).
+/// `latest` to raz policzona mapa ostatnich wiadomości (zamiast skanu per wiersz).
+#[component]
+fn ChatSection(
+    title: String,
+    contacts: Vec<Contact>,
+    latest: HashMap<String, LastPreview>,
+    mls_ids: Vec<String>,
+) -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
+    rsx! {
+        div { class: "list-section-title", "{title}" }
+        div { class: "list",
+            for contact in contacts {
+                ChatRow {
+                    key: "{contact.id}",
+                    last: latest.get(&contact.id).cloned(),
+                    mls: mls_ids.contains(&contact.id),
+                    contact: contact.clone(),
+                    on_open: move |id: String| {
+                        state.write().mark_read(&id);
+                        nav.open_chat(id);
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// Pasek historii: własne story z wyborem czasu życia (min/godz/dni).
+#[component]
+fn StoriesBar(self_contact: Option<Contact>) -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut composer_open = use_signal(|| false);
+    let mut viewer = use_signal(|| Option::<String>::None);
+    let mut draft = use_signal(String::new);
+    let mut ttl = use_signal(|| 86_400u64);
+
+    // Usuwanie wygasłych historii tylko wtedy, gdy faktycznie coś wygasło
+    // (każdy zapis stanu to zapis całej bazy).
+    use_effect(move || {
+        let expired = state
+            .read()
+            .story_messages
+            .iter()
+            .any(|s| s.ts + s.ttl as i64 <= now());
+        if expired {
+            state.write().cleanup_expired_stories(now());
+        }
+    });
+
+    let Some(self_contact) = self_contact else {
+        return rsx! {};
+    };
+    let self_id = self_contact.id.clone();
+    let stories: Vec<StoryMessage> = state()
+        .active_stories(&self_id)
+        .into_iter()
+        .cloned()
+        .collect();
+
+    let viewer_story = viewer()
+        .and_then(|id| stories.iter().find(|s| s.id == id).cloned());
+
+    rsx! {
+        div { class: "stories",
+            button {
+                class: "story",
+                r#type: "button",
+                onclick: move |_| composer_open.set(true),
+                div { class: if stories.is_empty() { "story-ring add" } else { "story-ring" },
+                    div { class: "story-inner", "+" }
+                }
+                span { class: "story-name", {tid!("story-yours")} }
+            }
+            for story in stories.iter() {
+                {
+                    let sid = story.id.clone();
+                    rsx! {
+                        button {
+                            key: "{story.id}",
+                            class: "story",
+                            r#type: "button",
+                            onclick: move |_| viewer.set(Some(sid.clone())),
+                            div { class: "story-ring",
+                                div { class: "story-inner", "✎" }
+                            }
+                            span { class: "story-name", {time_left(story.ts + story.ttl as i64 - now())} }
+                        }
+                    }
+                }
+            }
+        }
+
+        if composer_open() {
+            Modal {
+                title: tid!("story-new-title"),
+                on_close: move |_| composer_open.set(false),
+                div { class: "form",
+                    div { class: "field",
+                        label { r#for: "story-body", {tid!("story-body")} }
+                        textarea {
+                            id: "story-body",
+                            class: "input textarea",
+                            rows: "3",
+                            maxlength: "500",
+                            placeholder: tid!("story-body-ph"),
+                            value: "{draft}",
+                            oninput: move |e| draft.set(e.value()),
+                        }
+                    }
+                    div { class: "field",
+                        span { class: "eyebrow", {tid!("story-ttl")} }
+                        select {
+                            class: "input select",
+                            value: "{ttl()}",
+                            onchange: move |e| ttl.set(e.value().parse().unwrap_or(86_400)),
+                            for (seconds, key) in STORY_TTLS.iter().copied() {
+                                option { key: "{key}", value: "{seconds}", {tid!(key)} }
+                            }
+                        }
+                    }
+                    div { class: "form-actions",
+                        button {
+                            class: "btn btn-ghost",
+                            r#type: "button",
+                            onclick: move |_| composer_open.set(false),
+                            {tid!("common-cancel")}
+                        }
+                        button {
+                            class: "btn btn-primary",
+                            r#type: "button",
+                            disabled: draft().trim().is_empty(),
+                            onclick: move |_| {
+                                let body = draft().trim().to_string();
+                                if body.is_empty() {
+                                    return;
+                                }
+                                state.write().add_story_message(&self_id, &body, ttl());
+                                draft.set(String::new());
+                                composer_open.set(false);
+                            },
+                            {tid!("story-publish")}
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(story) = viewer_story {
+            Modal {
+                title: tid!("story-yours"),
+                on_close: move |_| viewer.set(None),
+                div { class: "story-view",
+                    p { class: "story-view-body", "{story.body}" }
+                    p { class: "hint",
+                        {tid!("story-expires-in", time: time_left(story.ts + story.ttl as i64 - now()))}
+                    }
+                }
+                div { class: "form-actions",
+                    button {
+                        class: "btn btn-danger",
+                        r#type: "button",
+                        onclick: move |_| {
+                            state.write().remove_story(&story.id);
+                            viewer.set(None);
+                        },
+                        {tid!("common-delete")}
+                    }
+                    button {
+                        class: "btn btn-ghost",
+                        r#type: "button",
+                        onclick: move |_| viewer.set(None),
+                        {tid!("common-close")}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zakładka Czaty: lista rozmów aktywnej tożsamości albo otwarty czat.
+#[component]
+pub fn Chats() -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
+    let mut adding = use_signal(|| false);
+    let mut filter = use_signal(|| 0usize);
+    let mut creating = use_signal(|| Option::<bool>::None);
+
+    if let Some(chat_id) = nav.chat()
+        && state().contact(&chat_id).is_some() {
+            return rsx! { ChatWindow {} };
+        }
+
+    // Czytamy przez referencje: bez kopiowania całego stanu z mediami.
+    let snapshot = state.read();
+    let identity = snapshot.active_identity().map(|i| i.id.clone());
+    let contacts: Vec<Contact> = match identity.as_ref() {
+        Some(identity_id) => snapshot
+            .contacts_for(identity_id)
+            .into_iter()
+            .cloned()
+            .collect(),
+        None => Vec::new(),
+    };
+    let self_contact = contacts.iter().find(|c| c.is_self).cloned();
+
+    // Ostatnia wiadomość na kontakt liczona raz (O(n)) i bez załączników.
+    let mut latest: HashMap<String, LastPreview> = HashMap::new();
+    for message in &snapshot.messages {
+        let newer = latest
+            .get(&message.contact_id)
+            .map(|current| message.ts >= current.ts)
+            .unwrap_or(true);
+        if newer {
+            let text = if message.outgoing {
+                format!("{} {}", tid!("chats-you-prefix"), message.body)
+            } else {
+                message.body.clone()
+            };
+            latest.insert(
+                message.contact_id.clone(),
+                LastPreview {
+                    ts: message.ts,
+                    text,
+                    time: format_time(message.ts),
+                    failed: matches!(message.delivery, Delivery::Failed),
+                },
+            );
+        }
+    }
+
+    let filtered: Vec<Contact> = match filter() {
+        1 => contacts.iter().filter(|c| c.unread > 0).cloned().collect(),
+        2 => contacts
+            .iter()
+            .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+            .cloned()
+            .collect(),
+        3 => contacts
+            .iter()
+            .filter(|c| c.is_group || c.is_channel)
+            .cloned()
+            .collect(),
+        4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),
+        _ => contacts.clone(),
+    };
+    let notes: Vec<Contact> = filtered.iter().filter(|c| c.is_self).cloned().collect();
+    let channels: Vec<Contact> = filtered.iter().filter(|c| c.is_channel).cloned().collect();
+    let groups: Vec<Contact> = filtered
+        .iter()
+        .filter(|c| c.is_group && !c.is_channel)
+        .cloned()
+        .collect();
+    let people: Vec<Contact> = filtered
+        .iter()
+        .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+        .cloned()
+        .collect();
+    let mls_ids: Vec<String> = contacts
+        .iter()
+        .filter(|c| snapshot.has_group(&c.id))
+        .map(|c| c.id.clone())
+        .collect();
+
+    rsx! {
+        div { class: "page",
+            header { class: "page-head",
+                div {
+                    h1 { class: "page-title", {tid!("chats-title")} }
+                    p { class: "page-sub", {tid!("onboarding-badge")} }
+                }
+                div { class: "page-actions", crate::components::NetPill {} }
+            }
+
+            StoriesBar { self_contact }
+
+            div { class: "chat-filters",
+                button {
+                    class: if filter() == 0 { "filter-chip active" } else { "filter-chip" },
+                    r#type: "button",
+                    onclick: move |_| filter.set(0),
+                    {tid!("chats-filter-all")}
+                }
+                button {
+                    class: if filter() == 1 { "filter-chip active" } else { "filter-chip" },
+                    r#type: "button",
+                    onclick: move |_| filter.set(1),
+                    {tid!("chats-filter-unread")}
+                }
+                button {
+                    class: if filter() == 2 { "filter-chip active" } else { "filter-chip" },
+                    r#type: "button",
+                    onclick: move |_| filter.set(2),
+                    {tid!("chats-filter-people")}
+                }
+                button {
+                    class: if filter() == 3 { "filter-chip active" } else { "filter-chip" },
+                    r#type: "button",
+                    onclick: move |_| filter.set(3),
+                    {tid!("chats-filter-groups")}
+                }
+                button {
+                    class: if filter() == 4 { "filter-chip active" } else { "filter-chip" },
+                    r#type: "button",
+                    onclick: move |_| filter.set(4),
+                    {tid!("chats-filter-channels")}
+                }
+            }
+
+            if contacts.is_empty() {
+                div { class: "empty",
+                    div { class: "empty-glyph", "✦" }
+                    h2 { {tid!("chats-empty-title")} }
+                    p { {tid!("chats-empty-body")} }
+                    button {
+                        class: "btn btn-primary",
+                        r#type: "button",
+                        onclick: move |_| adding.set(true),
+                        {tid!("chats-add")}
+                    }
+                }
+            } else if notes.is_empty() && people.is_empty() && groups.is_empty() && channels.is_empty() {
+                div { class: "empty",
+                    div { class: "empty-glyph", "✧" }
+                    p { {tid!("chats-filter-empty")} }
+                }
+            } else {
+                if !notes.is_empty() {
+                    ChatSection { title: tid!("chats-section-notes").to_string(), contacts: notes, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                }
+                if !channels.is_empty() {
+                    ChatSection { title: tid!("chats-section-channels").to_string(), contacts: channels, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                }
+                if !groups.is_empty() {
+                    ChatSection { title: tid!("chats-section-groups").to_string(), contacts: groups, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                }
+                if !people.is_empty() {
+                    ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                }
+                div { class: "list-foot",
+                    div { class: "list-foot-row",
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| creating.set(Some(false)),
+                            "+ " {tid!("groups-new")}
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| creating.set(Some(true)),
+                            "+ " {tid!("channels-new")}
+                        }
+                    }
+                    button {
+                        class: "btn btn-ghost btn-block",
+                        r#type: "button",
+                        onclick: move |_| adding.set(true),
+                        "+ " {tid!("chats-add")}
+                    }
+                }
+            }
+
+            if let Some(channel) = creating() {
+                GroupCreateModal {
+                    channel,
+                    on_close: move |_| creating.set(None),
+                    on_created: move |group_id: String| {
+                        creating.set(None);
+                        nav.go(crate::nav::Tab::Chats);
+                        nav.open_chat(group_id);
+                    },
+                }
+            }
+
+            if adding() {
+                AddContactModal {
+                    on_close: move |_| adding.set(false),
+                    on_created: move |contact_id: String| {
+                        adding.set(false);
+                        crate::messaging::ensure_handshake(state, &contact_id);
+                        nav.go(crate::nav::Tab::Chats);
+                        nav.open_chat(contact_id);
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// Tworzenie grupy albo kanału nadawczego: nazwa + wybór członków.
+#[component]
+fn GroupCreateModal(
+    channel: bool,
+    on_close: EventHandler<()>,
+    on_created: EventHandler<String>,
+) -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut name = use_signal(String::new);
+    let mut selected = use_signal(Vec::<String>::new);
+
+    let snapshot = state();
+    let candidates: Vec<Contact> = snapshot
+        .active_identity()
+        .map(|identity| {
+            snapshot
+                .contacts_for(&identity.id)
+                .into_iter()
+                .filter(|c| {
+                    !c.is_self && !c.is_group && !c.is_channel && crate::crypto::is_ready(c)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let create = move |evt: FormEvent| {
+        evt.prevent_default();
+        let Some(identity) = state().active_identity().cloned() else {
+            return;
+        };
+        let title = name().trim().to_string();
+        if title.is_empty() {
+            return;
+        }
+        let members = selected();
+        let addresses: Vec<String> = {
+            let snapshot = state();
+            members
+                .iter()
+                .filter_map(|id| snapshot.contact(id).map(|c| c.address.clone()))
+                .collect()
+        };
+        let id = state
+            .write()
+            .create_group_contact(&identity.id, &title, members, addresses, channel);
+        // Wspólny klucz MLS: Welcome do wszystkich + informacja o składzie.
+        crate::messaging::start_group(state, &id);
+        on_created.call(id);
+    };
+
+    rsx! {
+        Modal {
+            title: if channel { tid!("channels-new") } else { tid!("groups-new") },
+            on_close: move |_| on_close.call(()),
+            form { class: "form", onsubmit: create,
+                div { class: "field",
+                    label { r#for: "group-name", {tid!("groups-name")} }
+                    input {
+                        id: "group-name",
+                        class: "input",
+                        r#type: "text",
+                        maxlength: "60",
+                        autocomplete: "off",
+                        value: "{name}",
+                        oninput: move |e| name.set(e.value()),
+                    }
+                }
+                div { class: "field",
+                    span { class: "eyebrow",
+                        if channel { {tid!("channels-subscribers")} } else { {tid!("groups-members")} }
+                    }
+                    if candidates.is_empty() {
+                        p { class: "hint", {tid!("groups-no-contacts")} }
+                    }
+                    div { class: "member-list",
+                        for contact in candidates {
+                            {
+                                let cid = contact.id.clone();
+                                rsx! {
+                                    label { key: "{contact.id}", class: "check-row",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: selected().contains(&contact.id),
+                                            onchange: move |e: FormEvent| {
+                                                if e.checked() {
+                                                    if !selected().contains(&cid) {
+                                                        selected.write().push(cid.clone());
+                                                    }
+                                                } else {
+                                                    selected.write().retain(|x| x != &cid);
+                                                }
+                                            },
+                                        }
+                                        Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                                        span { "{contact.name}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "form-actions",
+                    button {
+                        class: "btn btn-ghost",
+                        r#type: "button",
+                        onclick: move |_| on_close.call(()),
+                        {tid!("common-cancel")}
+                    }
+                    button {
+                        class: "btn btn-primary",
+                        r#type: "submit",
+                        disabled: name().trim().is_empty(),
+                        if channel { {tid!("channels-create")} } else { {tid!("groups-create")} }
+                    }
+                }
+            }
+        }
+    }
+}

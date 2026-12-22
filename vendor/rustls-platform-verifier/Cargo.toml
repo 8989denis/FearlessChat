@@ -1,0 +1,12 @@
+[package]
+name = "rustls-platform-verifier"
+version = "0.7.1"
+edition = "2021"
+description = "Lokalny zamiennik weryfikatora TLS używający korzeni Mozilli (webpki-roots)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# Te same wymagania wobec rustls, co oryginalny crate (feature unification).
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+webpki-roots = "0.26"

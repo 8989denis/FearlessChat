@@ -1,0 +1,116 @@
+use assets_embed::{APP_CSS, FAVICON_BYTES};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use dioxus::prelude::*;
+use dioxus_i18n::prelude::*;
+use include_dir::{include_dir, Dir};
+use views::Shell;
+
+mod assets_embed;
+mod clipboard;
+mod components;
+mod crypto;
+mod media;
+mod messaging;
+mod model;
+mod nav;
+mod network;
+mod state;
+mod store;
+mod views;
+
+static LOCALES: Dir = include_dir!("$CARGO_MANIFEST_DIR/locales");
+
+/// Nazwa aplikacji – jedno źródło prawdy z `Cargo.toml`. Zmiana nazwy projektu
+/// to zmiana `[package] name` (plus katalogu danych w `store.rs` – tam migracja).
+pub const APP_NAME: &str = env!("CARGO_PKG_NAME");
+
+/// Rejestruje schemat `souls://` w systemie (Linux), żeby zaproszenia
+/// z QR/kodu otwierały aplikację.
+#[cfg(target_os = "linux")]
+fn register_souls_scheme() {
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let exec_path = std::env::var_os("APPIMAGE")
+        .or_else(|| std::env::current_exe().ok().map(Into::into));
+    let Some(exec_path) = exec_path else {
+        return;
+    };
+
+    let apps_dir = std::path::PathBuf::from(home).join(".local/share/applications");
+    if std::fs::create_dir_all(&apps_dir).is_err() {
+        return;
+    }
+
+    let desktop_path = apps_dir.join("souls.desktop");
+    let content = format!(
+        "[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec=\"{}\" %u\nIcon=souls\nCategories=Network;InstantMessaging;\nMimeType=x-scheme-handler/souls;\nTerminal=false\n",
+        exec_path.to_string_lossy()
+    );
+
+    if std::fs::write(&desktop_path, content).is_ok() {
+        let _ = std::process::Command::new("xdg-mime")
+            .args(["default", "souls.desktop", "x-scheme-handler/souls"])
+            .status();
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(&apps_dir)
+            .status();
+    }
+}
+
+/// Panika trafia do logu razem z lokalizacją i backtracem - bez tego na
+/// Androidzie widać tylko „capacity overflow” bez miejsca.
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_default();
+        eprintln!("{APP_NAME} panic at {location}: {info}");
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }));
+}
+
+fn main() {
+    install_panic_hook();
+    #[cfg(target_os = "linux")]
+    register_souls_scheme();
+
+    // Głęboki link z linii poleceń jest przechwytywany przed startem UI.
+    // Na Androidzie NIE czytamy std::env::args(): proces aplikacji dziedziczy
+    // śmieciowe argc/argv po zygocie i budowa Vec potrafi wybuchnąć paniką
+    // „capacity overflow”. Deep linki na telefonie przychodzą intentem.
+    #[cfg(not(target_os = "android"))]
+    if let Some(link) = std::env::args().find(|arg| arg.starts_with("souls://")) {
+        state::set_startup_invite(link);
+    }
+
+    dioxus::launch(App);
+}
+
+#[component]
+fn App() -> Element {
+    let favicon_href = format!("data:image/x-icon;base64,{}", STANDARD.encode(FAVICON_BYTES));
+
+    use_init_i18n(|| {
+        let mut config = I18nConfig::new("en-US".parse().unwrap())
+            .with_fallback("en-US".parse().unwrap());
+
+        // `include_dir` zwraca pliki w dowolnej kolejności — ładujemy wszystkie
+        // i pozwalamy dioxus-i18n wybrać najlepszy wariant językowy.
+        for file in LOCALES.files() {
+            if let (Some(stem), Some(content)) = (file.path().file_stem(), file.contents_utf8())
+                && let Ok(lang) = stem.to_string_lossy().parse() {
+                    config = config.with_locale((lang, content));
+                }
+        }
+
+        config
+    });
+
+    rsx! {
+        document::Link { rel: "icon", href: "{favicon_href}" }
+        style { {APP_CSS} }
+        Shell {}
+    }
+}

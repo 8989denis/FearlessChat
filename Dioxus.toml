@@ -1,0 +1,74 @@
+[application]
+
+[web.app]
+
+# HTML title tag content
+title = "FearlessChat"
+
+# include `assets` in web platform
+[web.resource]
+
+# Additional CSS style files
+style = []
+
+# Additional JavaScript files
+script = []
+
+[web.resource.dev]
+
+# Javascript code file
+# serve: [dev-server] only
+script = []
+
+[bundle]
+identifier = "com.securesouls"
+publisher = "Denis Kontek"
+version = "0.2.0"
+copyright = "Copyright 2026 Denis Kontek"
+category = "Communication"
+short_description = "FearlessChat - prywatny komunikator"
+long_description = "FearlessChat - prywatny komunikator zbudowany w Rust i Dioxus."
+homepage = "https://securesouls.com"
+license = "AGPL-3.0-or-later"
+
+icon = [
+  "assets/favicon.ico",
+  "assets/icons/32x32.png",
+  "assets/icons/128x128.png",
+  "assets/icons/256x256.png",
+  "assets/icons/512x512.png",
+]
+
+[bundle.windows]
+icon_path = "assets/favicon.ico"
+tsp = true
+digest_algorithm = "sha-256"
+allow_downgrades = false
+
+resources = [
+  "assets/WebView2Loader.dll",
+]
+
+[bundle.windows.webview_install_mode.EmbedBootstrapper]
+silent = true
+
+[bundle.android]
+jks_file = "../../../.config/soulschat/keystore/soulschat-release.jks"
+jks_password = "123456"
+key_alias = "soulschat"
+key_password = "123456"
+keystore = "../../../.config/soulschat/keystore/soulschat-release.jks"
+keystore_password = "123456"
+
+# Uprawnienia platform (tylko to, czego naprawdę używamy). Kamera i mikrofon
+# są potrzebne do rozmów – Android pyta o zgodę dopiero w momencie użycia.
+[permissions]
+camera = { description = "Rozmowy wideo" }
+microphone = { description = "Rozmowy głosowe" }
+
+[android.permissions]
+"android.permission.MODIFY_AUDIO_SETTINGS" = { description = "Dźwięk rozmów" }
+
+[android.application]
+# Duże media (obrazy, filmy) potrzebują zapasu pamięci.
+large_heap = true

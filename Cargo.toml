@@ -1,0 +1,62 @@
+[package]
+name = "FearlessChat"
+version = "0.2.0"
+authors = ["Denis Kontek <deniskontek@securesouls.com>"]
+edition = "2024"
+
+[dependencies]
+# Router ani fullstack nie są używane (własna nawigacja na sygnałach) -
+# bez nich bundle jest mniejszy. Platformę włączamy przez [features] niżej.
+dioxus = { version = "0.7.10" }
+dioxus-i18n = "0.6"
+include_dir = "0.7"
+sys-locale = "0.3"
+base64 = "0.23.1"
+directories = "6"
+qrcode = "0.15"
+serde = { version = "1", features = ["derive"] }
+chrono = "0.4"
+openmls = "0.9.2"
+openmls_rust_crypto = "0.6.0"
+openmls_basic_credential = "0.6.0"
+postcard = { version = "1.2.0", features = ["alloc"] }
+rmp-serde = "1.3.1"
+
+# Sieć mixnet jest dostępna tylko natywnie (desktop/mobile). W przeglądarce
+# działa tryb podglądu bez wysyłania — patrz docs/ARCHITECTURE.md.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+nym-sdk = { version = "1", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "sync"], optional = true }
+futures = { version = "0.3", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["Window", "Storage"] }
+# OpenMLS wymaga na wasm flagi `js` (dostęp do losowości i czasu przez JS).
+openmls = { version = "0.9.2", features = ["js"] }
+# getrandom 0.2 (zależność OpenMLS) na wasm wymaga źródła losowości z JS.
+getrandom = { version = "0.2", features = ["js"] }
+
+[features]
+default = ["web"]
+web = ["dioxus/web"]
+desktop = ["dioxus/desktop", "native"]
+mobile = ["dioxus/mobile", "native"]
+server = ["dioxus/server"]
+native = ["dep:nym-sdk", "dep:tokio", "dep:futures"]
+
+[lints.rust]
+non_snake_case = "allow"
+
+[profile.release]
+strip = true
+opt-level = "z"
+lto = true
+codegen-units = 1
+# Mniejszy i szybszy start: bez odwijania paniki (błąd kończy proces).
+panic = "abort"
+
+# Android: oryginalny rustls-platform-verifier wymaga mostu JVM i komponentu
+# Kotlin w projekcie Gradle, którego dx nie generuje (panika przy TLS).
+# Lokalny zamiennik (vendor/) weryfikuje certyfikaty korzeniami Mozilli.
+[patch.crates-io]
+rustls-platform-verifier = { path = "vendor/rustls-platform-verifier" }
