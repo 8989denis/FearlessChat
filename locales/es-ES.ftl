@@ -514,3 +514,5 @@ disappearing-off = Desactivado
 disappearing-1h = 1 hora
 disappearing-24h = 24 horas
 disappearing-7d = 7 días
+
+chat-play = Reproducir
