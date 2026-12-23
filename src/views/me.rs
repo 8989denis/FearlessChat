@@ -505,6 +505,8 @@ pub fn Me() -> Element {
                     }
                 }
 
+                {crate::devlog::settings_card()}
+
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("db-security")} }
