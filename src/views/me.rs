@@ -89,9 +89,33 @@ fn InfoTip(text: String) -> Element {
     }
 }
 
+/// Ikona kategorii ustawień (dekoracyjna).
+fn category_icon(index: usize) -> Element {
+    let path = match index {
+        0 => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
+        1 => "M12 3a9 9 0 1 0 0 18c1.7 0 2.5-1 2.5-2.2 0-1.4-1.3-1.8-1.3-3 0-1 .8-1.8 2-1.8h1.6A4.2 4.2 0 0 0 21 9.8C21 6 17 3 12 3Z",
+        2 => "M4 5h16M4 12h16M4 19h10",
+        3 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
+        4 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
+        _ => "M12 5v14M5 12h14",
+    };
+    rsx! {
+        svg {
+            view_box: "0 0 24 24",
+            width: "20",
+            height: "20",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.8",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            path { d: "{path}" }
+        }
+    }
+}
+
 /// Sekcje ustawień (zakładka Ja). Pierwsza pokazuje wszystko naraz.
 const SECTIONS: &[&str] = &[
-    "settings-all",
     "settings-account",
     "settings-appearance",
     "settings-language",
@@ -196,8 +220,8 @@ pub fn Me() -> Element {
     let group_count = snapshot.ml_groups.len();
     let ciphersuite = format!("{:?}", crate::crypto::CIPHERSUITE);
 
-    // 0 = „Wszystko”: pokazuje każdą sekcję po kolei.
-    let show = move |n: usize| section() == 0 || section() == n;
+    // 0 = hub z kontami i kategoriami, 1.. = konkretna kategoria.
+    let show = move |n: usize| section() == n;
     let extensions = snapshot.extensions();
 
     let add = move |evt: FormEvent| {
@@ -235,6 +259,7 @@ pub fn Me() -> Element {
             }
 
             // Duży kafelek konta - jak w Messengerze: kto jest zalogowany.
+            if section() == 0 {
             section { class: "account-card",
                 Avatar {
                     name: identity.name.clone(),
@@ -274,30 +299,73 @@ pub fn Me() -> Element {
                     "✎"
                 }
             }
-
-            div { class: "settings-tabs", role: "tablist",
-                for (index, key) in SECTIONS.iter().enumerate() {
-                    button {
-                        key: "{key}",
-                        class: if section() == index { "settings-tab active" } else { "settings-tab" },
-                        r#type: "button",
-                        role: "tab",
-                        aria_selected: if section() == index { "true" } else { "false" },
-                        onclick: move |_| section.set(index),
-                        {tid!(key)}
-                    }
-                }
             }
 
             if section() == 0 {
-                p { class: "hint", {tid!("settings-all-hint")} }
+                // Konta jako kółka: klik przełącza tożsamość, ołówek w kafelku
+                // wyżej edytuje aktywną, a pełne zarządzanie jest w „Konto”.
+                div { class: "identity-circles",
+                    for item in identities.clone() {
+                        {
+                            let active = item.id == identity.id;
+                            let id_switch = item.id.clone();
+                            rsx! {
+                                button {
+                                    key: "{item.id}",
+                                    class: if active { "identity-circle active" } else { "identity-circle" },
+                                    r#type: "button",
+                                    aria_pressed: if active { "true" } else { "false" },
+                                    onclick: move |_| {
+                                        state.write().active_identity = Some(id_switch.clone());
+                                    },
+                                    Avatar {
+                                        name: item.name.clone(),
+                                        seed: item.seed,
+                                        size: "md".to_string(),
+                                    }
+                                    span { class: "identity-circle-name", "{item.name}" }
+                                }
+                            }
+                        }
+                    }
+                    button {
+                        class: "identity-circle add",
+                        r#type: "button",
+                        aria_label: tid!("me-add-identity"),
+                        onclick: move |_| adding.set(true),
+                        "+"
+                    }
+                }
+
+                div { class: "settings-hub",
+                    for (index, key) in SECTIONS.iter().enumerate() {
+                        button {
+                            key: "{key}",
+                            class: "settings-cat",
+                            r#type: "button",
+                            onclick: move |_| section.set(index + 1),
+                            span { class: "settings-cat-icon", {category_icon(index)} }
+                            span { class: "settings-cat-label", {tid!(key)} }
+                            span { class: "settings-cat-arrow", "›" }
+                        }
+                    }
+                }
+            } else {
+                div { class: "settings-head",
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        aria_label: tid!("common-back"),
+                        title: tid!("common-back"),
+                        onclick: move |_| section.set(0),
+                        "‹"
+                    }
+                    h2 { class: "settings-head-title", {tid!(SECTIONS[section() - 1])} }
+                }
             }
 
             // ---------- KONTO ----------
             if show(1) {
-                if section() == 0 {
-                    h2 { class: "all-head", {tid!("settings-account")} }
-                }
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("me-identities")} }
@@ -373,9 +441,6 @@ pub fn Me() -> Element {
 
             // ---------- WYGLĄD ----------
             if show(2) {
-                if section() == 0 {
-                    h2 { class: "all-head", {tid!("settings-appearance")} }
-                }
                 // Podgląd na żywo: motyw, akcent, materiał i czcionka
                 // składają się na przykładowy czat - jak w Telegramie.
                 section { class: "card chat-preview-card",
@@ -502,9 +567,6 @@ pub fn Me() -> Element {
 
             // ---------- JĘZYK ----------
             if show(3) {
-                if section() == 0 {
-                    h2 { class: "all-head", {tid!("settings-language")} }
-                }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-language")} }
                     InfoTip { text: tid!("me-language-hint").to_string() }
@@ -544,9 +606,6 @@ pub fn Me() -> Element {
 
             // ---------- PRYWATNOŚĆ ----------
             if show(4) {
-                if section() == 0 {
-                    h2 { class: "all-head", {tid!("settings-privacy")} }
-                }
                 section { class: "card verify-card",
                     div { class: "verify-head",
                         span { class: "info-icon", "✓" }
@@ -1103,9 +1162,6 @@ pub fn Me() -> Element {
 
             // ---------- DANE ----------
             if show(5) {
-                if section() == 0 {
-                    h2 { class: "all-head", {tid!("settings-data")} }
-                }
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("me-stats")} }
