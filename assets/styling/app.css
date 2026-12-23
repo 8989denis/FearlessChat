@@ -3255,3 +3255,51 @@ button {
     gap: 6px;
     justify-content: flex-end;
 }
+
+/* ---------- stories z mediami ---------- */
+
+.story-inner-media {
+    padding: 0;
+    overflow: hidden;
+}
+
+.story-inner-media img,
+.story-inner-media video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.story-inner-avatar {
+    padding: 0;
+}
+
+.story-inner-avatar .avatar {
+    width: 100%;
+    height: 100%;
+    font-size: 20px;
+}
+
+.story-media-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.story-media-preview img,
+.story-media-preview video {
+    max-width: 120px;
+    max-height: 90px;
+    border-radius: 10px;
+    object-fit: cover;
+}
+
+.story-view-media img,
+.story-view-media video {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 12px;
+    display: block;
+    margin: 0 auto;
+}
