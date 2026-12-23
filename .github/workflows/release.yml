@@ -93,12 +93,13 @@ jobs:
       - name: RPM (Fedora)
         run: |
           VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          # dx bierze wersję z Cargo.toml, a RPM nie dopuszcza myślnika
+          # (0.4.0-beta.4) - dla przedwydań zostaje AppImage i deb.
           if [[ "$VER" == *-* ]]; then
-            # RPM nie przyjmuje myślnika w wersji - "~" znaczy przedwydanie.
-            sed -i "s/^version = \"$VER\"/version = \"${VER//-/\~}\"/" Dioxus.toml
+            echo "przedwydanie $VER - pomijam RPM"
+            exit 0
           fi
           dx bundle --platform linux --release --package-types rpm
-          git checkout -- Dioxus.toml
       - name: Collect bundles
         run: |
           mkdir -p dist
@@ -275,7 +276,7 @@ jobs:
 
   macos:
     name: macOS (arm64 app)
-    runs-on: macos-14
+    runs-on: macos-latest
     needs: version
     if: needs.version.outputs.build == '1'
     # Apple wymaga podpisu, żeby Gatekeeper był w pełni szczęśliwy - na razie
@@ -307,7 +308,7 @@ jobs:
     name: GitHub Release
     # Web jest wymagany; reszta platform ma continue-on-error.
     if: needs.version.outputs.build == '1' && needs.web.result == 'success'
-    needs: [version, web, linux, windows, android, flatpak, linux-arm, macos]
+    needs: [version, web, linux, windows, android, flatpak, linux-arm]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
