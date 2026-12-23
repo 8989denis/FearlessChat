@@ -530,3 +530,11 @@ contact-qr-invalid = Ten obraz nie zawiera kodu QR.
 
 code-wrap = Zawijaj linie
 code-unwrap = Nie zawijaj
+
+chat-files = Pliki
+files-images = Zdjęcia
+files-videos = Filmy
+files-audio = Audio
+files-documents = Dokumenty
+files-empty = Brak plików w tej rozmowie.
+files-download = Pobierz

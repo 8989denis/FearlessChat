@@ -5,7 +5,6 @@ use crate::model::{
 };
 use crate::nav::use_navigation;
 use crate::views::ExportModal;
-use crate::network::MAX_TEXT_CHARS;
 use crate::state::NET_LAST_ERROR;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dioxus::prelude::*;
@@ -243,6 +242,7 @@ pub fn ChatWindow() -> Element {
     let visible = use_signal(|| 40usize);
     // Wyszukiwanie w otwartym czacie: Some(zapytanie) = pasek widoczny.
     let mut chat_search = use_signal(|| Option::<String>::None);
+    let mut files_open = use_signal(|| false);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -506,13 +506,8 @@ pub fn ChatWindow() -> Element {
     let mut edit_draft = use_signal(String::new);
 
     let send = Callback::new(move |raw: String| {
-        let text: String = raw
-            .trim()
-            .chars()
-            .take(MAX_TEXT_CHARS)
-            .collect::<String>()
-            .trim()
-            .to_string();
+        // Bez limitu długości: długie wiadomości jadą mixnetem jako kawałki.
+        let text = raw.trim().to_string();
         if text.is_empty() {
             return;
         }
@@ -734,6 +729,24 @@ pub fn ChatWindow() -> Element {
                         stroke_linecap: "round",
                         circle { cx: "11", cy: "11", r: "7" }
                         path { d: "m20 20-3.5-3.5" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("chat-files"),
+                    title: tid!("chat-files"),
+                    onclick: move |_| files_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" }
                     }
                 }
                 button {
@@ -1372,6 +1385,13 @@ pub fn ChatWindow() -> Element {
                 }
             }
 
+            if files_open() {
+                FilesModal {
+                    contact_id: contact_id.clone(),
+                    on_close: move |_| files_open.set(false),
+                }
+            }
+
             if call_open().is_some() {
                 {
                     let kind = call_open().unwrap_or("audio");
@@ -1885,7 +1905,6 @@ fn Composer(
                 disabled: channel_readonly,
                 placeholder: if channel_readonly { tid!("channel-readonly") } else { tid!("chat-placeholder") },
                 autocomplete: "off",
-                maxlength: "{MAX_TEXT_CHARS}",
                 value: "{draft}",
                 oninput: move |e| {
                     draft.set(e.value());
@@ -2229,6 +2248,128 @@ fn AddMemberModal(
                     },
                     {tid!("groups-add")}
                 }
+            }
+        }
+    }
+}
+
+/// Zapisuje plik na urządzeniu: Android - systemowe okno „zapisz jako”,
+/// komputer - katalog Pobrane, przeglądarka - pobieranie.
+/// Zwraca ścieżkę, gdy plik zapisano od razu.
+fn save_bytes(name: &str, mime: &str, bytes: &[u8]) -> Option<String> {
+    let name: String = name
+        .chars()
+        .map(|c| if matches!(c, '"' | '/' | '\\') { '_' } else { c })
+        .collect();
+    let mime: String = mime.chars().filter(|c| *c != '"').collect();
+    #[cfg(target_os = "android")]
+    {
+        let base64 = STANDARD.encode(bytes);
+        let _ = document::eval(&format!(
+            "window.FearlessAndroid && window.FearlessAndroid.saveFile(\"{name}\", \"{mime}\", \"{base64}\");"
+        ));
+        None
+    }
+    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
+    {
+        let _ = &mime;
+        let dir = directories::UserDirs::new()
+            .and_then(|dirs| dirs.download_dir().map(|path| path.to_path_buf()))
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let file = dir.join(&name);
+        std::fs::write(&file, bytes).ok()?;
+        Some(file.to_string_lossy().to_string())
+    }
+    #[cfg(all(not(target_os = "android"), target_arch = "wasm32"))]
+    {
+        let base64 = STANDARD.encode(bytes);
+        let _ = document::eval(&format!(
+            "const a = document.createElement('a'); a.href = 'data:{mime};base64,{base64}'; a.download = \"{name}\"; a.click();"
+        ));
+        None
+    }
+}
+
+/// Spis plików rozmowy: kategorie (zdjęcia, filmy, audio, dokumenty),
+/// pobieranie i podgląd w miejscu.
+#[component]
+fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut category = use_signal(|| 0usize);
+    let mut saved = use_signal(|| Option::<String>::None);
+
+    let snapshot = state();
+    let attachments: Vec<Attachment> = snapshot
+        .messages
+        .iter()
+        .filter(|m| m.contact_id == contact_id)
+        .filter_map(|m| m.attachment.clone())
+        .collect();
+
+    let in_category = |attachment: &Attachment, index: usize| match index {
+        1 => attachment.mime.starts_with("video/"),
+        2 => attachment.mime.starts_with("audio/"),
+        3 => {
+            !attachment.mime.starts_with("image/")
+                && !attachment.mime.starts_with("video/")
+                && !attachment.mime.starts_with("audio/")
+        }
+        _ => attachment.mime.starts_with("image/"),
+    };
+    let shown: Vec<Attachment> = attachments
+        .iter()
+        .filter(|a| in_category(a, category()))
+        .cloned()
+        .collect();
+
+    rsx! {
+        Modal { title: tid!("chat-files"), on_close,
+            div { class: "chat-filters",
+                for (index, key) in ["files-images", "files-videos", "files-audio", "files-documents"].iter().enumerate() {
+                    button {
+                        key: "{key}",
+                        class: if category() == index { "filter-chip active" } else { "filter-chip" },
+                        r#type: "button",
+                        onclick: move |_| category.set(index),
+                        {tid!(key)}
+                    }
+                }
+            }
+            if shown.is_empty() {
+                p { class: "hint", {tid!("files-empty")} }
+            } else {
+                div { class: "list",
+                    for attachment in shown {
+                        {
+                            let file = attachment.clone();
+                            let save_name = attachment.name.clone();
+                            let save_mime = attachment.mime.clone();
+                            rsx! {
+                                div { key: "{attachment.name}-{attachment.size_bytes()}", class: "row",
+                                    span { class: "file-glyph", "📄" }
+                                    div { class: "row-main",
+                                        span { class: "row-name", "{attachment.name}" }
+                                        span { class: "row-sub", "{attachment.size_label()} · {attachment.mime}" }
+                                    }
+                                    button {
+                                        class: "btn btn-soft btn-sm",
+                                        r#type: "button",
+                                        onclick: move |_| {
+                                            let bytes = crate::media::resolve(&file);
+                                            if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
+                                                saved.set(Some(path));
+                                            }
+                                        },
+                                        {tid!("files-download")}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(path) = saved() {
+                p { class: "hint", {tid!("qr-saved", path: path)} }
             }
         }
     }

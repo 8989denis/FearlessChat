@@ -530,3 +530,11 @@ contact-qr-invalid = Ten ôbraz niy zawierŏ kodu QR.
 
 code-wrap = Zawijej linie
 code-unwrap = Niy zawijej
+
+chat-files = Pliki
+files-images = Zdjyńcia
+files-videos = Filmy
+files-audio = Audio
+files-documents = Dokumynty
+files-empty = Brak plikōw w tyj rozmowie.
+files-download = Pobierz
