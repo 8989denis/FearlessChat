@@ -1,39 +1,72 @@
 package dev.dioxus.main
 
+import android.Manifest
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.result.contract.ActivityResultContracts
+import org.json.JSONObject
 import java.io.File
 
 // Wymagane przez pozostałe pliki szablonu (Logger.kt itd.).
 typealias BuildConfig = com.securesouls.BuildConfig
 
 /**
- * Główna aktywność FearlessChat.
+ * Główna aktywność FearlessChat - cienka warstwa platformowa w Kotlinie.
+ * Cała logika aplikacji jest w Rust; tutaj tylko to, czego wymaga Android:
  *
- * Domyślnie włącza FLAG_SECURE (brak zrzutów ekranu i podglądu w ostatnich
- * aplikacjach). Użytkownik może to wyłączyć w Ustawieniach → Dostępność;
- * Rust zapisuje wtedy „off” w `files/settings/secure_screen`, a flaga jest
- * przeładowywana przy każdym powrocie do aplikacji.
+ * - FLAG_SECURE (blokada zrzutów ekranu) z możliwością wyłączenia w ustawieniach,
+ * - ciemne tło okna i pasków systemowych,
+ * - most plikowy [AndroidBridge]: systemowy wybór plików z WebView, uprawnienia
+ *   medialne, kopia wybranego pliku do katalogu aplikacji i przekazanie do Rusta
+ *   przez `window.__fileSink(...)`,
+ * - powiadomienia o nowych wiadomościach ([AndroidBridge.notify]); dotknięcie
+ *   powiadomienia otwiera rozmowę przez `window.__openChat(...)`.
  */
 class MainActivity : WryActivity() {
-    companion object {
-        /** Tło aplikacji (--bg z app.css). */
-        private const val APP_BACKGROUND = 0xFF0B0D12.toInt()
-    }
+    private lateinit var appWebView: WebView
+    /** Czy aktywność jest na pierwszym planie (wtedy nie pokazujemy powiadomień). */
+    private var resumed = false
+
+    private val filePicker =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                result.data?.data?.let(::deliverPickedFile)
+            }
+        }
+
+    private var pendingAccept: String? = null
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            // Nawet po odmowie otwieramy picker: SAF da dostęp do wybranego pliku.
+            openPicker(pendingAccept)
+        }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Czarne tło okna: żaden biały błysk przy starcie.
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         window.decorView.setBackgroundColor(Color.BLACK)
-        // Paski systemowe w kolorze aplikacji (zamiast szarego domyślnego tła),
-        // z jasnymi ikonami statusu.
+        // Paski systemowe w kolorze aplikacji (--bg z app.css), jasne ikony.
         window.statusBarColor = APP_BACKGROUND
         window.navigationBarColor = APP_BACKGROUND
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.setSystemBarsAppearance(
                 0,
                 android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
@@ -44,16 +77,34 @@ class MainActivity : WryActivity() {
             window.decorView.systemUiVisibility = 0
         }
         applySecureScreen()
+        createNotificationChannel()
+        requestNotificationPermission()
+        handleIntent(intent)
     }
 
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
+        appWebView = webView
         webView.setBackgroundColor(Color.BLACK)
+        webView.addJavascriptInterface(AndroidBridge(), "FearlessAndroid")
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         applySecureScreen()
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     private fun applySecureScreen() {
@@ -64,5 +115,198 @@ class MainActivity : WryActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    /**
+     * Most JS → Kotlin: pliki (`pickFile`) i powiadomienia (`notify`).
+     * Wołany z wątku WebView, więc każda czynność okienkowa idzie przez `runOnUiThread`.
+     */
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun pickFile(accept: String?) {
+            runOnUiThread {
+                pendingAccept = accept
+                val missing = requiredMediaPermissions().filter {
+                    checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                }
+                if (missing.isEmpty()) {
+                    openPicker(accept)
+                } else {
+                    permissionLauncher.launch(missing.toTypedArray())
+                }
+            }
+        }
+
+        /** Powiadomienie o wiadomości; `tag` to identyfikator kontaktu (otwiera czat). */
+        @JavascriptInterface
+        fun notify(title: String?, body: String?, tag: String?) {
+            postNotification(title.orEmpty(), body.orEmpty(), tag.orEmpty(), force = false)
+        }
+
+        /** Powiadomienie testowe z ustawień - także na pierwszym planie. */
+        @JavascriptInterface
+        fun testNotify(title: String?, body: String?, tag: String?) {
+            android.util.Log.d("FearlessChat", "testNotify tag=$tag")
+            postNotification(title.orEmpty(), body.orEmpty(), tag.orEmpty(), force = true)
+        }
+    }
+
+    private fun requiredMediaPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO,
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+    private fun openPicker(accept: String?) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            val mimes = accept
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.contains('/') }
+                .orEmpty()
+            if (mimes.isNotEmpty()) {
+                putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+            }
+        }
+        try {
+            filePicker.launch(intent)
+        } catch (_: Exception) {
+            // Brak aktywności systemowej do wyboru plików.
+        }
+    }
+
+    private fun deliverPickedFile(uri: Uri) {
+        try {
+            val name = displayName(uri)
+            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+            val dir = File(filesDir, "picked").apply { mkdirs() }
+            val safeName = name.replace('/', '_').replace('"', '_')
+            val target = File(dir, "${System.currentTimeMillis()}-$safeName")
+            contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            appWebView.post {
+                appWebView.evaluateJavascript(
+                    "window.__fileSink && window.__fileSink(" +
+                        JSONObject.quote(target.absolutePath) + "," +
+                        JSONObject.quote(name) + "," +
+                        JSONObject.quote(mime) + ")",
+                    null
+                )
+            }
+        } catch (_: Exception) {
+            // Nie udało się odczytać pliku - użytkownik może spróbować ponownie.
+        }
+    }
+
+    // --- Powiadomienia ----------------------------------------------------
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Messages",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = "New message notifications" }
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    /** Pokazuje powiadomienie tylko w tle - na pierwszym planie UI już reaguje. */
+    private fun postNotification(title: String, body: String, tag: String, force: Boolean) {
+        if (resumed && !force) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            android.util.Log.d("FearlessChat", "notification skipped: no permission")
+            return
+        }
+        try {
+            val open = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_CHAT, tag)
+            }
+            val pending = PendingIntent.getActivity(
+                this,
+                tag.hashCode(),
+                open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            builder
+                .setSmallIcon(applicationInfo.icon)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(tag.hashCode(), builder.build())
+            android.util.Log.d("FearlessChat", "notification posted tag=$tag")
+        } catch (t: Throwable) {
+            android.util.Log.e("FearlessChat", "notification failed", t)
+        }
+    }
+
+    /**
+     * Dotknięcie powiadomienia otwiera rozmowę. Strona Rust rejestruje
+     * `window.__openChat` dopiero po wczytaniu WebView, więc JS ponawia próbę.
+     */
+    private fun handleIntent(intent: Intent?) {
+        val chat = intent?.getStringExtra(EXTRA_OPEN_CHAT) ?: return
+        // WebView jeszcze nie istnieje - extra zostaje, onWebViewCreate spróbuje ponownie.
+        if (!::appWebView.isInitialized) return
+        intent.removeExtra(EXTRA_OPEN_CHAT)
+        val quoted = JSONObject.quote(chat)
+        appWebView.post {
+            appWebView.evaluateJavascript(
+                "(function open(n) {" +
+                    "if (window.__openChat) window.__openChat($quoted);" +
+                    "else if (n > 0) setTimeout(() => open(n - 1), 300);" +
+                    "})(40);",
+                null,
+            )
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return cursor.getString(0) ?: "file"
+                }
+            }
+        return uri.lastPathSegment ?: "file"
+    }
+
+    companion object {
+        /** Tło aplikacji (--bg z app.css). */
+        private const val APP_BACKGROUND = 0xFF0B0D12.toInt()
+        private const val CHANNEL_ID = "messages"
+        private const val EXTRA_OPEN_CHAT = "open_chat"
     }
 }

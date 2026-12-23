@@ -73,6 +73,8 @@ pub fn Me() -> Element {
     let mut db_encrypted = use_signal(crate::store::is_encrypted);
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
+    // Most powiadomień istnieje tylko na Androidzie - przycisk testowy też.
+    let is_android = cfg!(target_os = "android");
 
     let snapshot = state();
     let Some(identity) = snapshot.active_identity().cloned() else {
@@ -583,6 +585,41 @@ pub fn Me() -> Element {
                                     crate::store::apply_secure_screen(e.checked());
                                 }
                             },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-notifications")} }
+                            span { class: "row-sub", {tid!("a11y-notifications-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.notifications.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.notifications = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    if is_android {
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| {
+                                // Powiadomienie testowe przez natywny most (Kotlin).
+                                spawn(async move {
+                                    let _ = document::eval(
+                                        "window.FearlessAndroid && window.FearlessAndroid.testNotify(\"FearlessChat\", \"Test\", \"test\");",
+                                    )
+                                    .await;
+                                });
+                            },
+                            {tid!("notify-test")}
                         }
                     }
                     label { class: "toggle-row",

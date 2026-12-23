@@ -71,6 +71,13 @@ microphone = { description = "Rozmowy głosowe" }
 
 [android.permissions]
 "android.permission.MODIFY_AUDIO_SETTINGS" = { description = "Dźwięk rozmów" }
+# Dostęp do wybranych plików (starsze Androidy pokazują o to pytanie; od 13
+# system używa osobnych uprawnień do zdjęć/filmów/dźwięku).
+"android.permission.READ_EXTERNAL_STORAGE" = { description = "Wybór plików do wysłania" }
+"android.permission.READ_MEDIA_IMAGES" = { description = "Wybór zdjęć" }
+"android.permission.READ_MEDIA_VIDEO" = { description = "Wybór filmów" }
+"android.permission.READ_MEDIA_AUDIO" = { description = "Wybór nagrań" }
+"android.permission.POST_NOTIFICATIONS" = { description = "Powiadomienia o wiadomościach" }
 
 [android.application]
 # Duże media (obrazy, filmy) potrzebują zapasu pamięci.

@@ -18,14 +18,32 @@ use crate::network::{Kind, NetCommand};
 use crate::state::{NET_LAST_ERROR, send_mixnet_command};
 use dioxus::prelude::*;
 
-/// Znacznik ładunku MLS: zwykły tekst albo plik.
+/// Znacznik ładunku MLS: zwykły tekst, plik albo kawałek większej całości.
 pub const PAYLOAD_TEXT: u8 = 0;
 pub const PAYLOAD_FILE: u8 = 1;
+pub const PAYLOAD_CHUNK: u8 = 2;
+
+/// Maksymalna treść jednego kawałka. Cały pakiet Sphinx ma około 32 KB, z czego
+/// reszta to nagłówki MLS, kawałka i mixnetu - 24 KB zostawia bezpieczny zapas.
+pub const CHUNK_DATA: usize = 24 * 1024;
+
+/// Jeden kawałek wiadomości większej niż pakiet mixnetu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chunk {
+    /// Identyfikator całego transferu (wspólny dla wszystkich kawałków).
+    pub id: [u8; 16],
+    /// Numer kawałka, od 0.
+    pub index: u32,
+    /// Łączna liczba kawałków.
+    pub total: u32,
+    pub data: Vec<u8>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatPayload {
     Text(String),
     File(Attachment),
+    Chunk(Chunk),
 }
 
 impl ChatPayload {
@@ -41,6 +59,15 @@ impl ChatPayload {
                 out.extend_from_slice(&postcard::to_allocvec(attachment).unwrap_or_default());
                 out
             }
+            ChatPayload::Chunk(chunk) => {
+                let mut out = Vec::with_capacity(25 + chunk.data.len());
+                out.push(PAYLOAD_CHUNK);
+                out.extend_from_slice(&chunk.id);
+                out.extend_from_slice(&chunk.index.to_le_bytes());
+                out.extend_from_slice(&chunk.total.to_le_bytes());
+                out.extend_from_slice(&chunk.data);
+                out
+            }
         }
     }
 
@@ -51,9 +78,62 @@ impl ChatPayload {
                 String::from_utf8_lossy(rest).to_string(),
             )),
             PAYLOAD_FILE => postcard::from_bytes(rest).ok().map(ChatPayload::File),
+            PAYLOAD_CHUNK => {
+                if rest.len() < 24 {
+                    return None;
+                }
+                let mut id = [0u8; 16];
+                id.copy_from_slice(&rest[..16]);
+                let index = u32::from_le_bytes(rest[16..20].try_into().ok()?);
+                let total = u32::from_le_bytes(rest[20..24].try_into().ok()?);
+                Some(ChatPayload::Chunk(Chunk {
+                    id,
+                    index,
+                    total,
+                    data: rest[24..].to_vec(),
+                }))
+            }
             _ => None,
         }
     }
+}
+
+/// Dzieli zakodowany ładunek na kawałki mieszczące się w jednym pakiecie mixnetu.
+/// Małe ładunki wracają bez zmian (kompatybilnie ze starszymi odbiorcami).
+fn split_into_chunks(encoded: &[u8]) -> Vec<Vec<u8>> {
+    if encoded.len() <= CHUNK_DATA {
+        return vec![encoded.to_vec()];
+    }
+    let id = transfer_id();
+    let total = encoded.len().div_ceil(CHUNK_DATA) as u32;
+    encoded
+        .chunks(CHUNK_DATA)
+        .enumerate()
+        .map(|(index, data)| {
+            ChatPayload::Chunk(Chunk {
+                id,
+                index: index as u32,
+                total,
+                data: data.to_vec(),
+            })
+            .encode()
+        })
+        .collect()
+}
+
+/// Unikalny identyfikator transferu: czas w nanosekundach plus licznik procesu.
+fn transfer_id() -> [u8; 16] {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut id = [0u8; 16];
+    id[..8].copy_from_slice(&nanos.to_le_bytes());
+    id[8..].copy_from_slice(&counter.to_le_bytes());
+    id
 }
 
 /// Ukryty znacznik treści: rozmowa grupowa / kanał nadawczy.
@@ -347,20 +427,27 @@ pub fn flush_pending(state: &mut Signal<State>, contact_id: &str) {
     let name = my_name(&state());
     for (message_id, payload) in pending {
         let encoded = payload.encode();
-        let payload = {
-            let mut guard = state.write();
-            match crypto::encrypt(&mut guard, &identity_id, contact_id, &encoded) {
-                Ok(payload) => payload,
-                Err(_) => break,
-            }
-        };
-        send_mixnet_command(NetCommand::Send {
-            message_id: Some(message_id),
-            to: address.clone(),
-            kind: Kind::Mls,
-            payload,
-            from_name: name.clone(),
-        });
+        // Duży plik nie mieści się w jednym pakiecie Sphinx - dzielimy go na
+        // kawałki; każdy szyfrujemy osobno, a status dostarczenia ustawia
+        // dopiero ostatni kawałek.
+        let chunks = split_into_chunks(&encoded);
+        let last = chunks.len() - 1;
+        for (index, chunk) in chunks.into_iter().enumerate() {
+            let payload = {
+                let mut guard = state.write();
+                match crypto::encrypt(&mut guard, &identity_id, contact_id, &chunk) {
+                    Ok(payload) => payload,
+                    Err(_) => return,
+                }
+            };
+            send_mixnet_command(NetCommand::Send {
+                message_id: (index == last).then(|| message_id.clone()),
+                to: address.clone(),
+                kind: Kind::Mls,
+                payload,
+                from_name: name.clone(),
+            });
+        }
     }
 }
 
@@ -413,26 +500,31 @@ fn flush_group(
         };
         let text = encode_group_text(channel, key, name, addresses, &body);
         if shared_key {
-            let encrypted = {
-                let mut guard = state.write();
-                match crypto::encrypt_in_group(&mut guard, identity_id, mls_group_id, text.as_bytes()) {
-                    Ok(payload) => payload,
-                    Err(_) => break,
+            // Każdy kawałek szyfrujemy osobno (duża wiadomość nie mieści się
+            // w jednym pakiecie Sphinx), ale wysyłamy do wszystkich członków.
+            for chunk in split_into_chunks(text.as_bytes()) {
+                let encrypted = {
+                    let mut guard = state.write();
+                    match crypto::encrypt_in_group(&mut guard, identity_id, mls_group_id, &chunk)
+                    {
+                        Ok(payload) => payload,
+                        Err(_) => break,
+                    }
+                };
+                let my_address = crate::state::NET_ADDRESS();
+                for address in addresses {
+                    // Do siebie samego nie wysyłamy.
+                    if !valid_address(address) || address == &my_address {
+                        continue;
+                    }
+                    send_mixnet_command(NetCommand::Send {
+                        message_id: None,
+                        to: address.clone(),
+                        kind: Kind::Mls,
+                        payload: encrypted.clone(),
+                        from_name: sender_name.clone(),
+                    });
                 }
-            };
-            let my_address = crate::state::NET_ADDRESS();
-            for address in addresses {
-                // Do siebie samego nie wysyłamy.
-                if !valid_address(address) || address == &my_address {
-                    continue;
-                }
-                send_mixnet_command(NetCommand::Send {
-                    message_id: None,
-                    to: address.clone(),
-                    kind: Kind::Mls,
-                    payload: encrypted.clone(),
-                    from_name: sender_name.clone(),
-                });
             }
             state.write().set_delivery(&message_id, Delivery::Sent);
         } else {
@@ -446,7 +538,7 @@ fn flush_group(
                     .map(|m| m.sent_to.clone())
                     .unwrap_or_default()
             };
-            for member in members {
+            'members: for member in members {
                 if delivered.contains(member) {
                     continue;
                 }
@@ -461,20 +553,22 @@ fn flush_group(
                     ensure_handshake(*state, member);
                     continue;
                 }
-                let encrypted = {
-                    let mut guard = state.write();
-                    match crypto::encrypt(&mut guard, identity_id, member, text.as_bytes()) {
-                        Ok(payload) => payload,
-                        Err(_) => continue,
-                    }
-                };
-                send_mixnet_command(NetCommand::Send {
-                    message_id: None,
-                    to: address,
-                    kind: Kind::Mls,
-                    payload: encrypted,
-                    from_name: sender_name.clone(),
-                });
+                for chunk in split_into_chunks(text.as_bytes()) {
+                    let encrypted = {
+                        let mut guard = state.write();
+                        match crypto::encrypt(&mut guard, identity_id, member, &chunk) {
+                            Ok(payload) => payload,
+                            Err(_) => continue 'members,
+                        }
+                    };
+                    send_mixnet_command(NetCommand::Send {
+                        message_id: None,
+                        to: address.clone(),
+                        kind: Kind::Mls,
+                        payload: encrypted,
+                        from_name: sender_name.clone(),
+                    });
+                }
                 delivered.push(member.clone());
             }
             let all_delivered = members.iter().all(|m| delivered.contains(m));
@@ -1061,54 +1155,15 @@ pub fn handle_incoming(
             };
             match decrypted {
                 Ok(Some(bytes)) => {
-                    match ChatPayload::decode(&bytes) {
-                        Some(ChatPayload::Text(text)) => {
-                            if let Some(group) = decode_group_text(&text) {
-                                let gid = message_group.clone().unwrap_or_default();
-                                let group_contact = route_group(
-                                    &mut state,
-                                    &identity_id,
-                                    &contact_id,
-                                    &group,
-                                    &gid,
-                                );
-                                // Pusta treść = wiadomość systemowa o składzie grupy.
-                                if !group.body.is_empty() {
-                                    state
-                                        .write()
-                                        .receive_from_contact(&group_contact, &group.body, ts);
-                                    if nav.chat() == Some(group_contact.clone())
-                                        && nav.tab() == Tab::Chats
-                                    {
-                                        state.write().mark_read(&group_contact);
-                                    }
-                                }
-                            } else {
-                                state
-                                    .write()
-                                    .receive_from_contact(&contact_id, &text, ts);
-                                if nav.chat() == Some(contact_id.clone())
-                                    && nav.tab() == Tab::Chats
-                                {
-                                    state.write().mark_read(&contact_id);
-                                }
-                            }
-                        }
-                        Some(ChatPayload::File(attachment)) => {
-                            state.write().receive_attachment_from_contact(
-                                &contact_id,
-                                attachment,
-                                ts,
-                            );
-                            if nav.chat() == Some(contact_id.clone()) && nav.tab() == Tab::Chats {
-                                state.write().mark_read(&contact_id);
-                            }
-                        }
-                        None => {
-                            *NET_LAST_ERROR.write() =
-                                Some("Nieznany format wiadomości".to_string());
-                        }
-                    }
+                    handle_chat_payload(
+                        &mut state,
+                        &nav,
+                        &identity_id,
+                        &contact_id,
+                        &message_group,
+                        &bytes,
+                        ts,
+                    );
                 }
                 Ok(None) => {}
                 Err(code) => {
@@ -1121,3 +1176,249 @@ pub fn handle_incoming(
         }
     }
 }
+
+/// Górne granice bufora składania kawałków (ochrona pamięci telefonu).
+const MAX_TRANSFER_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TRANSFER_CHUNKS: u32 = 8192;
+const MAX_TRANSFERS: usize = 8;
+const TRANSFER_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Odbierane kawałki: (czat nadawcy, identyfikator transferu) → bufor.
+static CHUNKS: std::sync::Mutex<
+    Option<std::collections::HashMap<(String, [u8; 16]), IncomingChunks>>,
+> = std::sync::Mutex::new(None);
+
+struct IncomingChunks {
+    total: u32,
+    parts: Vec<Option<Vec<u8>>>,
+    received: u32,
+    bytes: usize,
+    started: std::time::Instant,
+}
+
+/// Dokłada kawałek do bufora; gdy transfer jest kompletny, zwraca całość.
+/// Niekompletne transfery wygasają po [`TRANSFER_TTL`], a bufor ma twarde
+/// granice pamięci - złośliwy nadawca nie może wyczerpać pamięci urządzenia.
+fn push_chunk(key: &str, chunk: Chunk) -> Option<Vec<u8>> {
+    if chunk.total == 0
+        || chunk.total > MAX_TRANSFER_CHUNKS
+        || chunk.index >= chunk.total
+        || chunk.data.len() > CHUNK_DATA
+    {
+        return None;
+    }
+    let map_key = (key.to_string(), chunk.id);
+    let mut guard = CHUNKS.lock().ok()?;
+    let map = guard.get_or_insert_with(std::collections::HashMap::new);
+    map.retain(|_, transfer| transfer.started.elapsed() < TRANSFER_TTL);
+    if !map.contains_key(&map_key) {
+        if map.len() >= MAX_TRANSFERS
+            && let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, transfer)| transfer.started)
+                .map(|(key, _)| key.clone())
+        {
+            // Najstarszy transfer przepada - i tak się nie złoży.
+            map.remove(&oldest);
+        }
+        map.insert(
+            map_key.clone(),
+            IncomingChunks {
+                total: chunk.total,
+                parts: vec![None; chunk.total as usize],
+                received: 0,
+                bytes: 0,
+                started: std::time::Instant::now(),
+            },
+        );
+    }
+    if map.get(&map_key).map(|transfer| transfer.total) != Some(chunk.total) {
+        map.remove(&map_key);
+        return None;
+    }
+    let entry = map.get_mut(&map_key)?;
+    if entry.parts[chunk.index as usize].is_none() {
+        entry.bytes += chunk.data.len();
+        if entry.bytes > MAX_TRANSFER_BYTES {
+            map.remove(&map_key);
+            return None;
+        }
+        entry.parts[chunk.index as usize] = Some(chunk.data);
+        entry.received += 1;
+    }
+    if entry.received == entry.total {
+        let done = map.remove(&map_key)?;
+        let mut full = Vec::with_capacity(done.bytes);
+        for part in done.parts {
+            full.extend_from_slice(&part?);
+        }
+        return Some(full);
+    }
+    None
+}
+
+/// Przetwarza odszyfrowany ładunek: tekst, plik albo kawałek dużej całości.
+fn handle_chat_payload(
+    state: &mut Signal<State>,
+    nav: &Navigation,
+    identity_id: &str,
+    contact_id: &str,
+    message_group: &Option<Vec<u8>>,
+    bytes: &[u8],
+    ts: Option<i64>,
+) {
+    match ChatPayload::decode(bytes) {
+        Some(ChatPayload::Text(text)) => {
+            if let Some(group) = decode_group_text(&text) {
+                let gid = message_group.clone().unwrap_or_default();
+                let group_contact =
+                    route_group(state, identity_id, contact_id, &group, &gid);
+                // Pusta treść = wiadomość systemowa o składzie grupy.
+                if !group.body.is_empty() {
+                    state
+                        .write()
+                        .receive_from_contact(&group_contact, &group.body, ts);
+                    notify_incoming(state, &group_contact, &group.body);
+                    if nav.chat() == Some(group_contact.clone()) && nav.tab() == Tab::Chats {
+                        state.write().mark_read(&group_contact);
+                    }
+                }
+            } else {
+                state
+                    .write()
+                    .receive_from_contact(contact_id, &text, ts);
+                notify_incoming(state, contact_id, &text);
+                if nav.chat() == Some(contact_id.to_string()) && nav.tab() == Tab::Chats {
+                    state.write().mark_read(contact_id);
+                }
+            }
+        }
+        Some(ChatPayload::File(attachment)) => {
+            let name = attachment.name.clone();
+            state
+                .write()
+                .receive_attachment_from_contact(contact_id, attachment, ts);
+            notify_incoming(state, contact_id, &name);
+            if nav.chat() == Some(contact_id.to_string()) && nav.tab() == Tab::Chats {
+                state.write().mark_read(contact_id);
+            }
+        }
+        Some(ChatPayload::Chunk(chunk)) => {
+            // Złożona całość nie może być znowu kawałkiem (ochrona przed pętlą).
+            if let Some(full) = push_chunk(contact_id, chunk)
+                && full.first() != Some(&PAYLOAD_CHUNK)
+            {
+                handle_chat_payload(state, nav, identity_id, contact_id, message_group, &full, ts);
+            }
+        }
+        None => {
+            *NET_LAST_ERROR.write() = Some("Nieznany format wiadomości".to_string());
+        }
+    }
+}
+
+/// Powiadomienie systemowe o nowej wiadomości.
+///
+/// Czy aplikacja jest na pierwszym planie, wie tylko Kotlin (most pokazuje
+/// powiadomienie wyłącznie w tle). Tutaj pomijamy je, gdy użytkownik wyłączył
+/// powiadomienia w ustawieniach. Na innych platformach mostu nie ma i wywołanie
+/// jest puste.
+fn notify_incoming(state: &Signal<State>, contact_id: &str, body: &str) {
+    if state.peek().extensions().notifications == Some(false) {
+        return;
+    }
+    let title = state
+        .peek()
+        .contact(contact_id)
+        .map(|c| c.name.clone())
+        .unwrap_or_default();
+    let preview: String = body.chars().take(140).collect();
+    let script = format!(
+        "window.FearlessAndroid && window.FearlessAndroid.notify({}, {}, {});",
+        js_string(&title),
+        js_string(&preview),
+        js_string(contact_id),
+    );
+    spawn(async move {
+        let _ = document::eval(&script).await;
+    });
+}
+
+/// Bezpieczny literał tekstowy w JS (cudzysłowy, odwrotne ukośniki, nowe linie).
+fn js_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reassemble(parts: Vec<Vec<u8>>) -> Option<Vec<u8>> {
+        let mut done = None;
+        for part in parts {
+            if let Some(ChatPayload::Chunk(chunk)) = ChatPayload::decode(&part) {
+                if let Some(full) = push_chunk("test-chat", chunk) {
+                    done = Some(full);
+                }
+            }
+        }
+        done
+    }
+
+    #[test]
+    fn small_payload_is_not_chunked() {
+        let encoded = ChatPayload::Text("hej".into()).encode();
+        assert_eq!(split_into_chunks(&encoded), vec![encoded.clone()]);
+        assert_eq!(ChatPayload::decode(&encoded), Some(ChatPayload::Text("hej".into())));
+    }
+
+    #[test]
+    fn big_payload_splits_and_reassembles() {
+        let data: Vec<u8> = (0..CHUNK_DATA * 2 + 123).map(|i| (i % 251) as u8).collect();
+        let encoded = ChatPayload::File(Attachment {
+            name: "duzy.bin".into(),
+            mime: "application/octet-stream".into(),
+            data,
+        })
+        .encode();
+        let parts = split_into_chunks(&encoded);
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|p| p.len() <= CHUNK_DATA + 25));
+        assert_eq!(reassemble(parts), Some(encoded));
+    }
+
+    #[test]
+    fn out_of_order_and_duplicates_are_ok() {
+        let encoded = ChatPayload::Text("x".repeat(CHUNK_DATA * 2)).encode();
+        let mut parts = split_into_chunks(&encoded);
+        parts.swap(0, 2);
+        parts.insert(1, parts[2].clone()); // duplikat
+        assert_eq!(reassemble(parts), Some(encoded));
+    }
+
+    #[test]
+    fn broken_chunk_is_rejected() {
+        assert_eq!(
+            ChatPayload::decode(&[PAYLOAD_CHUNK, 1, 2, 3]),
+            None
+        );
+        let chunk = Chunk { id: [7; 16], index: 5, total: 2, data: vec![1] };
+        assert_eq!(push_chunk("test-chat", chunk), None);
+    }
+}
+
+

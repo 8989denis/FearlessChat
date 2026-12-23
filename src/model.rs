@@ -457,6 +457,9 @@ pub struct Extensions {
     /// Blokada zrzutów ekranu (FLAG_SECURE); None = włączona.
     #[serde(default)]
     pub secure_screen: Option<bool>,
+    /// Powiadomienia o nowych wiadomościach; None = włączone.
+    #[serde(default)]
+    pub notifications: Option<bool>,
 }
 
 /// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową

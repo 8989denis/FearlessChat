@@ -124,10 +124,14 @@ pub fn Shell() -> Element {
                         dioxus.send('back');
                     });
                 }
+                // Powiadomienia (Android): dotknięcie powiadomienia otwiera czat.
+                window.__openChat = (id) => dioxus.send('open:' + id);
                 "#,
             );
-            while eval.recv::<String>().await.is_ok() {
-                if nav.chat.peek().is_some() {
+            while let Ok(event) = eval.recv::<String>().await {
+                if let Some(id) = event.strip_prefix("open:") {
+                    nav.open_chat(id.to_string());
+                } else if nav.chat.peek().is_some() {
                     nav.chat.set(None);
                 } else if *nav.tab.peek() != Tab::Chats {
                     nav.tab.set(Tab::Chats);

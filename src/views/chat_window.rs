@@ -12,8 +12,11 @@ use dioxus::prelude::*;
 use dioxus_i18n::tid;
 use std::collections::HashSet;
 
-/// Mixnet ma małą przepustowość: załączniki na razie tylko małe pliki.
-const MAX_FILE_BYTES: usize = 32 * 1024;
+/// Maksymalny rozmiar wysyłanego pliku. Duże pliki są dzielone na kawałki
+/// mieszczące się w pakietach mixnetu, więc limit jest tylko rozsądną granicą
+/// przepustowości (jak 25 MB w Messengerze), a nie ograniczeniem protokołu.
+/// Notatnik do siebie nie idzie przez sieć i limitu nie ma.
+const MAX_SEND_BYTES: usize = 25 * 1024 * 1024;
 
 /// Media w dymku pokazujemy do 2 MB zdalnie; w notatniku do siebie znacznie więcej.
 const MAX_INLINE_BYTES: usize = 2_000_000;
@@ -424,6 +427,46 @@ pub fn ChatWindow() -> Element {
     };
 
     let cid = contact_id.clone();
+    // Android: własny most plikowy z MainActivity. WebView na tym urządzeniu
+    // nie woła onShowFileChooser, więc klik na <input type=file> przejmujemy
+    // i otwieramy systemowy picker przez window.FearlessAndroid.pickFile().
+    // Wybrany plik wraca jako ścieżka w katalogu aplikacji (window.__fileSink).
+    let bridge_cid = contact_id.clone();
+    use_hook(move || {
+        let state = state;
+        let cid = bridge_cid;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__fileSink = (path, name, mime) => dioxus.send((window.__filePurpose || 'chat') + '\u0001' + path + '\u0001' + name + '\u0001' + mime);
+                if (!window.__filePickerBound && window.FearlessAndroid) {
+                    window.__filePickerBound = true;
+                    document.addEventListener('click', (event) => {
+                        const el = event.target;
+                        if (el && el.tagName === 'INPUT' && el.type === 'file') {
+                            event.preventDefault();
+                            window.__filePurpose = el.id === 'wall-file-input' ? 'wall' : 'chat';
+                            window.FearlessAndroid.pickFile(el.accept || '');
+                        }
+                    }, true);
+                }
+                "#,
+            );
+            while let Ok(picked) = eval.recv::<String>().await {
+                let mut parts = picked.split('\u{1}');
+                let (Some(purpose), Some(path), Some(name), Some(mime)) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                match purpose {
+                    "wall" => apply_picked_wallpaper(state, cid.clone(), path.to_string(), mime.to_string()).await,
+                    _ => deliver_picked_file(state, cid.clone(), path.to_string(), name.to_string(), mime.to_string()).await,
+                }
+            }
+        });
+    });
+
     // Odpowiedź (cytowanie) i edycja wiadomości.
     let mut reply_target = use_signal(|| Option::<ReplyInfo>::None);
     let mut editing = use_signal(|| Option::<String>::None);
@@ -1437,6 +1480,74 @@ fn send_file_message(
     }
 }
 
+/// Wysyła plik wybrany natywnym mostem: czyta kopię z katalogu aplikacji,
+/// sprząta ją i stosuje te same limity/kompresję co zwykłe pole plikowe.
+async fn deliver_picked_file(
+    state: Signal<State>,
+    cid: String,
+    path: String,
+    name: String,
+    declared_mime: String,
+) {
+    let read_path = path.clone();
+    let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(read_path)).await else {
+        return;
+    };
+    // Kopia w katalogu aplikacji nie jest już potrzebna.
+    let _ = std::fs::remove_file(&path);
+    if bytes.is_empty() {
+        return;
+    }
+    let mime = sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or(declared_mime);
+    let is_self_chat = {
+        let snapshot = state.peek();
+        snapshot
+            .contact(&cid)
+            .map(|c| is_self_contact(&snapshot, c))
+            .unwrap_or(false)
+    };
+    if is_self_chat || bytes.len() <= MAX_SEND_BYTES {
+        send_file_message(state, &cid, bytes, name, mime);
+    } else {
+        *NET_LAST_ERROR.write() = Some(tid!("chat-file-too-big").to_string());
+    }
+}
+
+/// Ustawia tapetę czatu z pliku wybranego natywnym mostem (jak pole w modalu).
+async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String, declared_mime: String) {
+    let read_path = path.clone();
+    let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(read_path)).await else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    if bytes.is_empty() {
+        return;
+    }
+    let mut mime = sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or(declared_mime);
+    let mut bytes = bytes;
+    if mime.starts_with("image/")
+        && mime != "image/gif"
+        && bytes.len() > 700_000
+        && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000).await
+    {
+        bytes = small;
+        mime = small_mime;
+    }
+    let value = if mime.starts_with("video/") {
+        format!("vid:{}", data_url(&mime, &bytes))
+    } else {
+        format!("img:{}", data_url(&mime, &bytes))
+    };
+    let mut state = state;
+    if let Some(contact) = state.write().contacts.iter_mut().find(|c| c.id == cid) {
+        contact.wallpaper = value;
+    }
+}
+
 /// Czy kontakt ma gotową grupę MLS (bez czytania stanu w pętli renderu).
 fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
     let snapshot = state.peek();
@@ -1776,11 +1887,11 @@ fn Composer(
                                         let is_image = mime.starts_with("image/");
                                         let is_gif = mime == "image/gif";
                                         // Notatnik do siebie: nic nie idzie do mixnetu -> bez limitu.
-                                        if is_self || bytes.len() <= MAX_FILE_BYTES {
+                                        if is_self || bytes.len() <= MAX_SEND_BYTES {
                                             send_file_message(state, &cid, bytes.to_vec(), name, mime);
                                         } else if is_image && !is_gif {
                                             // Zdjęcie za duże: zmniejsz, zamiast odrzucać.
-                                            match resize_image(bytes.to_vec(), &mime, MAX_FILE_BYTES - 2_000).await {
+                                            match resize_image(bytes.to_vec(), &mime, MAX_SEND_BYTES - 2_000).await {
                                                 Some((small, small_mime)) => send_file_message(
                                                     state,
                                                     &cid,
