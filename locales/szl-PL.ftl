@@ -569,3 +569,8 @@ feedback-open-github = Ôtwōrz na GitHubie
 
 contact-block = Zablokuj
 contact-unblock = Ôdblokuj
+
+preview-title = Podglōnd
+preview-them = Hej! Jak leci?
+preview-me = Szpōrt – tak bydzie wyglōndŏł czat.
+me-theme-hint = Motyw zmieniŏ farby całyj aplikacyje – podglōnd powyżyj pokazuje efekt na żywo.

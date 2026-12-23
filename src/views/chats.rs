@@ -1,5 +1,5 @@
 use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, story_frame};
-use crate::state::STORY_VIEWER;
+use crate::state::{NetStatus, NET_STATUS, STORY_VIEWER};
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
 use crate::nav::use_navigation;
@@ -613,15 +613,21 @@ pub fn Chats() -> Element {
         .filter(|c| snapshot.has_group(&c.id))
         .map(|c| c.id.clone())
         .collect();
+    // Nazwa aplikacji „żyje”: kolor i animacja zależą od połączenia z mixnetem.
+    let net = NET_STATUS();
+    let net_class = match net {
+        NetStatus::Ready => "app-live",
+        NetStatus::Error(_) => "app-offline",
+        _ => "app-waiting",
+    };
 
     rsx! {
         div { class: "page",
             header { class: "page-head",
                 div {
-                    h1 { class: "page-title", {crate::APP_NAME} }
+                    h1 { class: "page-title app-name {net_class}", {crate::APP_NAME} }
                 }
                 div { class: "page-actions",
-                    crate::components::NetPill {}
                     button {
                         class: "icon-btn notify-btn",
                         r#type: "button",
@@ -738,9 +744,17 @@ pub fn Chats() -> Element {
             }
 
             if invites_open() {
-                Modal {
-                    title: tid!("invites-title"),
-                    on_close: move |_| invites_open.set(false),
+                div { class: "notify-pop",
+                    div { class: "notify-head",
+                        span { class: "notify-title", {tid!("invites-title")} }
+                        button {
+                            class: "icon-btn",
+                            r#type: "button",
+                            aria_label: tid!("common-cancel"),
+                            onclick: move |_| invites_open.set(false),
+                            "✕"
+                        }
+                    }
                     if invites.is_empty() {
                         p { class: "hint", {tid!("invites-empty")} }
                     } else {
@@ -799,20 +813,63 @@ pub fn Chats() -> Element {
                         button {
                             class: "fab-chip",
                             r#type: "button",
+                            aria_label: tid!("groups-new"),
                             onclick: move |_| creating.set(Some(false)),
-                            {tid!("groups-new")}
+                            svg {
+                                view_box: "0 0 24 24",
+                                width: "20",
+                                height: "20",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                circle { cx: "9", cy: "8", r: "3.2" }
+                                path { d: "M2.8 20a6.2 6.2 0 0 1 12.4 0" }
+                                path { d: "M16 5.2a3.2 3.2 0 0 1 0 5.6" }
+                                path { d: "M18 14.4a6.2 6.2 0 0 1 3.2 5.6" }
+                            }
+                            span { class: "fab-tip", {tid!("groups-new")} }
                         }
                         button {
                             class: "fab-chip",
                             r#type: "button",
+                            aria_label: tid!("channels-new"),
                             onclick: move |_| creating.set(Some(true)),
-                            {tid!("channels-new")}
+                            svg {
+                                view_box: "0 0 24 24",
+                                width: "20",
+                                height: "20",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                path { d: "M4 10v4l11 5V5L4 10Z" }
+                                path { d: "M15 8.5a4 4 0 0 1 0 7" }
+                                path { d: "M18 6a7.5 7.5 0 0 1 0 12" }
+                            }
+                            span { class: "fab-tip", {tid!("channels-new")} }
                         }
                         button {
                             class: "fab-chip",
                             r#type: "button",
+                            aria_label: tid!("chats-add"),
                             onclick: move |_| adding.set(true),
-                            {tid!("chats-add")}
+                            svg {
+                                view_box: "0 0 24 24",
+                                width: "20",
+                                height: "20",
+                                fill: "none",
+                                stroke: "currentColor",
+                                stroke_width: "2",
+                                stroke_linecap: "round",
+                                stroke_linejoin: "round",
+                                circle { cx: "10", cy: "8", r: "3.5" }
+                                path { d: "M3.5 20a6.5 6.5 0 0 1 13 0" }
+                                path { d: "M19 8v6M16 11h6" }
+                            }
+                            span { class: "fab-tip", {tid!("chats-add")} }
                         }
                     }
                     button {

@@ -460,3 +460,8 @@ feedback-open-github = Open on GitHub
 
 contact-block = Block
 contact-unblock = Unblock
+
+preview-title = Preview
+preview-them = Hey! How's it going?
+preview-me = Great - this is how the chat will look.
+me-theme-hint = The theme changes colors across the app - the preview above updates live.

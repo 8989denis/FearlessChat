@@ -529,3 +529,8 @@ feedback-open-github = 在 GitHub 開啟
 
 contact-block = 封鎖
 contact-unblock = 解除封鎖
+
+preview-title = 預覽
+preview-them = 嗨！最近好嗎？
+preview-me = 不錯 – 聊天會是這樣。
+me-theme-hint = 主題會改變整個應用程式的顏色 – 上方預覽會即時更新。
