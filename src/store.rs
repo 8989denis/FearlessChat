@@ -800,6 +800,7 @@ mod tests {
         second.add_identity("Druga");
         std::thread::scope(|scope| {
             for state in [&first, &second] {
+                let path = path.clone();
                 scope.spawn(move || {
                     for _ in 0..8 {
                         save_to(&path, state).expect("zapis");
