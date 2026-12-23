@@ -6,6 +6,7 @@ use crate::views::{
 use dioxus::prelude::*;
 use dioxus_i18n::prelude::I18n;
 use dioxus_i18n::tid;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Korzeń aplikacji po inicjalizacji i18n. Trzyma lokalny stan, nawigację,
 /// motyw i uruchamia sieć. Ekran pierwszego uruchomienia zasłania resztę,
@@ -496,6 +497,70 @@ fn LockScreen() -> Element {
         }
     }
 }
+/// Wynik sprawdzenia wpisanego PIN-u.
+enum PinCheck {
+    Unlock,
+    TooShort,
+    Wrong,
+}
+
+/// Maksymalna liczba błędnych wejść przed zablokowaniem PIN-u.
+const PIN_MAX_FAILS: u32 = 5;
+/// Nieudane próby wejścia PIN-u w tej sesji.
+static PIN_FAILS: AtomicU32 = AtomicU32::new(0);
+
+fn pin_fail_count() -> u32 {
+    PIN_FAILS.load(Ordering::Relaxed)
+}
+
+fn pin_reset_failures() {
+    PIN_FAILS.store(0, Ordering::Relaxed);
+}
+
+/// Zapisuje błędny PIN (pełna długość, ale nieprawidłowy).
+fn record_pin_failure() {
+    PIN_FAILS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Czy PIN jest już zablokowany przez za wiele błędów.
+fn pin_locked_out() -> bool {
+    pin_fail_count() >= PIN_MAX_FAILS
+}
+
+/// Czy `entered` ma dokładną długość PIN-u (czyli jest pełny, ale nie pasuje).
+fn pin_attempt_failed(state: &Signal<State>, entered: &str) -> bool {
+    match (state.peek().extensions().app_pin_len, entered.len()) {
+        (Some(len), entered_len) => entered_len == len,
+        _ => false,
+    }
+}
+
+/// Sprawdza wpisany PIN na podstawie zapisanego skrótu i długości.
+///
+/// Liczy KDF tylko przy dokładnym długości (PIN ma maksymalnie 8 cyfr,
+/// a hashing to kilkadziesiąt milisekund w produkcji), porównuje skrót
+/// w czasie stałym, a nie na słowo.
+fn check_pin(state: &Signal<State>, entered: &str) -> PinCheck {
+    let ext = state.peek().extensions();
+    let Some(stored) = ext.app_pin.as_deref() else {
+        return PinCheck::TooShort;
+    };
+    let Some(len) = ext.app_pin_len else {
+        return PinCheck::TooShort;
+    };
+    if entered.len() < len {
+        return PinCheck::TooShort;
+    }
+    if entered.len() > len || !entered.chars().all(|c| c.is_ascii_digit()) {
+        return PinCheck::Wrong;
+    }
+    if crate::store::pin_matches(entered, stored, len) {
+        PinCheck::Unlock
+    } else {
+        PinCheck::Wrong
+    }
+}
+
 /// Blokada aplikacji PIN-em: kropki, klawiatura numeryczna i odblokowanie.
 #[component]
 fn AppLock() -> Element {
@@ -505,42 +570,60 @@ fn AppLock() -> Element {
     let mut error = use_signal(|| false);
 
     let mut press = move |digit: &str| {
-        if pin().len() >= 8 {
+        if pin_locked_out() || pin().len() >= 8 {
             return;
         }
         pin.write().push_str(digit);
         error.set(false);
         let entered = pin();
-        // The PIN length is unknown (only its hash is stored), so check from
-        // 4 digits on: a match unlocks at once, 8 digits without one is an error.
-        let stored = state().extensions().app_pin.unwrap_or_default();
-        if entered.len() >= 4 && crate::store::hash_pin(&entered) == stored {
-            pin.set(String::new());
-            nav.app_locked.set(false);
-            let _ = document::eval("window.__lastActivity = Date.now();");
-        } else if entered.len() == 8 {
-            pin.set(String::new());
-            error.set(true);
+        match check_pin(&state, &entered) {
+            PinCheck::Unlock => {
+                pin.set(String::new());
+                nav.app_locked.set(false);
+                pin_reset_failures();
+                let _ = document::eval("window.__lastActivity = Date.now();");
+            }
+            PinCheck::TooShort => {}
+            PinCheck::Wrong => {
+                // Pełna długość, ale nieprawidłowy PIN - to już błędna
+                // próba (za długą długość to tylko niepełny wpis).
+                if pin_attempt_failed(&state, &entered) {
+                    record_pin_failure();
+                }
+                if entered.len() >= 8 {
+                    pin.set(String::new());
+                    error.set(true);
+                }
+            }
         }
     };
 
     let mut unlock = move || {
-        if pin().is_empty() {
+        if pin_locked_out() || pin().is_empty() {
             return;
         }
-        let stored = state().extensions().app_pin.unwrap_or_default();
-        if crate::store::hash_pin(&pin()) == stored {
-            pin.set(String::new());
-            error.set(false);
-            nav.app_locked.set(false);
-            let _ = document::eval("window.__lastActivity = Date.now();");
-        } else {
-            pin.set(String::new());
-            error.set(true);
+        let entered = pin();
+        match check_pin(&state, &entered) {
+            PinCheck::Unlock => {
+                pin.set(String::new());
+                error.set(false);
+                nav.app_locked.set(false);
+                pin_reset_failures();
+                let _ = document::eval("window.__lastActivity = Date.now();");
+            }
+            PinCheck::TooShort => {
+                error.set(true);
+            }
+            PinCheck::Wrong => {
+                if pin_attempt_failed(&state, &entered) {
+                    record_pin_failure();
+                }
+                error.set(true);
+            }
         }
     };
 
-    let mut ask_biometrics = move || {
+    let ask_biometrics = move || {
         let mut nav = nav;
         spawn(async move {
             let mut eval = document::eval(

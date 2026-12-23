@@ -588,6 +588,7 @@ pub fn Me() -> Element {
                                 move |_| {
                                     let mut extensions = state.peek().extensions();
                                     extensions.app_pin = None;
+                                    extensions.app_pin_len = None;
                                     extensions.auto_lock_secs = None;
                                     state.write().set_extensions(&extensions);
                                     nav.app_locked.set(false);
@@ -640,6 +641,7 @@ pub fn Me() -> Element {
                                         }
                                         let mut extensions = state.peek().extensions();
                                         extensions.app_pin = Some(crate::store::hash_pin(&pin));
+                                        extensions.app_pin_len = Some(pin.len());
                                         extensions.auto_lock_secs = extensions.auto_lock_secs.or(Some(300));
                                         state.write().set_extensions(&extensions);
                                         pin_draft.set(String::new());

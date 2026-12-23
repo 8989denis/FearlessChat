@@ -115,6 +115,32 @@ pub fn hash_pin(pin: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Równość ciągów w czasie stałym (dla porównywania skrótów PIN-u).
+pub fn ct_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Czy `entered` to PIN pasujący do zapisanego skrótu.
+///
+/// Zwraca false, gdy długość nie pasuje - wtedy KDF nie jest wyliczane.
+/// Liczenie KDF przy każdym wciśnięciu (PIN ma maksymalnie 8 cyfr, a
+/// hashing to kilkadziesiąt milisekund w produkcji) blokowałoby ekran
+/// blokady na kilkadziesiąt sekund.
+pub fn pin_matches(entered: &str, stored: &str, len: usize) -> bool {
+    if entered.len() != len || len < 4 || !entered.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let computed = hash_pin(entered);
+    ct_eq(&computed, stored)
+}
+
 fn encode_with(state: &State, session: Option<DbKey>) -> Option<Vec<u8>> {
     let body = postcard::to_allocvec(state).ok()?;
     let mut out = Vec::with_capacity(body.len() + 40);
@@ -685,6 +711,22 @@ mod tests {
             .unwrap();
         state.add_message(&id, &cid, "hej", true, Delivery::Sent, Some(1));
         state
+    }
+
+    #[test]
+    fn pin_hash_and_length_gate_the_kdf() {
+        // Dla PIN-u długości 4: dopuszczalny tylko wpis "1234".
+        let stored = hash_pin("1234");
+        assert!(pin_matches("1234", &stored, 4));
+        // Błędna długość lub nieprawidłowe cyfry - bez hashingu.
+        assert!(!pin_matches("123", &stored, 4));
+        assert!(!pin_matches("12345", &stored, 4));
+        assert!(!pin_matches("12a4", &stored, 4));
+        // Zły PIN - hashing wykonywany, porównanie niepoprawne.
+        assert!(!pin_matches("0000", &stored, 4));
+        // Stała porównanie dla równej/różnej skrótu.
+        assert!(ct_eq(&stored, &stored));
+        assert!(!ct_eq(&stored, "deadbeef"));
     }
 
     #[test]
