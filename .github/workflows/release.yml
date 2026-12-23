@@ -59,11 +59,18 @@ jobs:
         run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
       - name: Build bundles
         run: |
-          TYPES=(--package-types appimage --package-types deb)
+          dx bundle --platform linux --release \
+            --package-types appimage \
+            --package-types deb
+      - name: RPM (Fedora)
+        run: |
           VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
-          # RPM nie przyjmuje myślnika w wersji (0.4.0-beta.2) - tylko dla stabilnych.
-          if [[ "$VER" != *-* ]]; then TYPES+=(--package-types rpm); fi
-          dx bundle --platform linux --release "${TYPES[@]}"
+          if [[ "$VER" == *-* ]]; then
+            # RPM nie przyjmuje myślnika w wersji - "~" znaczy przedwydanie.
+            sed -i "s/^version = \"$VER\"/version = \"${VER//-/\~}\"/" Dioxus.toml
+          fi
+          dx bundle --platform linux --release --package-types rpm
+          git checkout -- Dioxus.toml
       - name: Collect bundles
         run: |
           mkdir -p dist
@@ -111,13 +118,25 @@ jobs:
           path: dist/*
 
   android:
-    name: Android (arm64 APK)
+    name: Android (${{ matrix.abi }})
     runs-on: ubuntu-latest
+    # Jeden ABI może sie nie zbudować (np. 32-bit) - reszta idzie dalej.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-linux-android
+            abi: arm64-v8a
+          - target: armv7-linux-androideabi
+            abi: armeabi-v7a
+          - target: x86_64-linux-android
+            abi: x86_64
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
       - name: JDK 21
         uses: actions/setup-java@v6
         with:
@@ -141,22 +160,51 @@ jobs:
       - name: Build APK
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: dx build --platform android --release --target aarch64-linux-android
+        run: dx build --platform android --release --target ${{ matrix.target }}
       - name: Icon and versionCode
         run: ./scripts/android-icons.sh
       - name: Package
         run: |
           cp target/dx/FearlessChat/release/android/app/app/build/outputs/apk/release/app-release.apk \
-             fearlesschat-android-arm64.apk
+             fearlesschat-android-${{ matrix.abi }}.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: fearlesschat-android
-          path: fearlesschat-android-arm64.apk
+          name: fearlesschat-android-${{ matrix.abi }}
+          path: fearlesschat-android-${{ matrix.abi }}.apk
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-latest
+    # Pierwsza wersja - gdy runtime albo narzędzia sie zmienią, wydanie idzie dalej.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: fearlesschat-linux
+          path: linux-bundle
+      - name: flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user flathub org.gnome.Platform//48 org.gnome.Sdk//48
+      - name: Build bundle
+        run: |
+          cp flatpak/com.securesouls.FearlessChat.yml linux-bundle/
+          cd linux-bundle
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --repo=repo builddir com.securesouls.FearlessChat.yml
+          flatpak build-bundle repo ../fearlesschat-flatpak.flatpak com.securesouls.FearlessChat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fearlesschat-flatpak
+          path: fearlesschat-flatpak.flatpak
 
   publish:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [web, linux, windows, android]
+    needs: [web, linux, windows, android, flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -169,8 +217,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - name: Checksums (SHA-256)
-        run: sha256sum fearlesschat* FearlessChat* > SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
@@ -183,4 +229,3 @@ jobs:
           files: |
             fearlesschat*
             FearlessChat*
-            SHA256SUMS

@@ -1,0 +1,31 @@
+# Flatpak dla FearlessChat: pakujemy gotowy .deb z joba Linux do sandboksa
+# GNOME. Bez kompilacji w środku - build jest już zrobiony przez dx.
+app-id: com.securesouls.FearlessChat
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+command: FearlessChat
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-download
+
+modules:
+  - name: fearlesschat
+    buildsystem: simple
+    build-commands:
+      - ar x *.deb
+      - tar -xf data.tar.* -C /app
+      - mkdir -p /app/bin /app/share
+      - mv /app/usr/bin/FearlessChat /app/bin/
+      - if [ -d /app/usr/share/applications ]; then mv /app/usr/share/applications /app/share/; fi
+      - if [ -d /app/usr/share/icons ]; then mv /app/usr/share/icons /app/share/; fi
+      - rm -rf /app/usr
+    sources:
+      - type: dir
+        path: .
