@@ -9,7 +9,7 @@ use crate::state::NET_LAST_ERROR;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dioxus::prelude::*;
 use dioxus_i18n::tid;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // Rozmiar załącznika nie ma limitu: duże pliki jadą mixnetem jako kawałki
 // (PAYLOAD_CHUNK), a jedynym ograniczeniem jest pamięć urządzenia.
@@ -296,11 +296,14 @@ pub fn ChatWindow() -> Element {
     // trzymałby w pamięci wszystkie obejrzane obrazki i filmy.
     use_drop(|| {
         let _ = document::eval(
-            "try { if (window.__voiceRec && window.__voiceRec.state === 'recording') window.__voiceRec.stop(); } catch (e) {} if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; }",
+            "try { if (window.__voiceRec && window.__voiceRec.state === 'recording') window.__voiceRec.stop(); } catch (e) {} if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; } if (window.__lbUrl) { URL.revokeObjectURL(window.__lbUrl); window.__lbUrl = null; }",
         );
     });
 
     use_effect(move || {
+        // Doczytane po przewinięciu na górę elementy (visible) muszą dostać
+        // źródła od razu; bez tej zależności czekałyby na przypadkową zmianę stanu.
+        let _ = visible();
         let cid = nav.chat().unwrap_or_default();
         let snapshot = state.read();
         let self_chat = snapshot
@@ -448,6 +451,17 @@ pub fn ChatWindow() -> Element {
         Wall::Preset(id) => (format!("messages wall-{id}"), String::new()),
     };
 
+    // Indeks wyszukiwania: treść wiadomości małymi literami liczymy raz na
+    // zmianę historii, a nie od nowa przy każdym znaku w polu.
+    let search_index = use_memo(move || {
+        let snapshot = state.read();
+        snapshot
+            .messages
+            .iter()
+            .map(|m| (m.id.clone(), m.body.to_lowercase()))
+            .collect::<HashMap<String, String>>()
+    });
+
     // Wiadomości czytamy przez referencje - bez kopiowania całego stanu
     // (z załącznikami) przy każdym renderze.
     let snapshot = state.read();
@@ -455,9 +469,10 @@ pub fn ChatWindow() -> Element {
     let messages: Vec<&ChatMessage> = match chat_search() {
         Some(query) if !query.trim().is_empty() => {
             let query = query.to_lowercase();
+            let index = search_index.read();
             messages
                 .into_iter()
-                .filter(|m| m.body.to_lowercase().contains(&query))
+                .filter(|m| index.get(&m.id).is_some_and(|body| body.contains(&query)))
                 .collect()
         }
         _ => messages,
@@ -483,8 +498,11 @@ pub fn ChatWindow() -> Element {
     }
 
     let is_native = cfg!(feature = "native");
-    let presence_map = state.peek().extensions().presence;
-    let online = crate::model::is_online(&contact, &presence_map);
+    // Rozszerzenia parsujemy raz na widok: presence, znikające wiadomości
+    // i odpowiedzi czytają ten sam blob MessagePack zamiast dekodować go w kółko.
+    let extensions = snapshot.extensions();
+    let presence_map = &extensions.presence;
+    let online = crate::model::is_online(&contact, presence_map);
     let last_seen = presence_map.get(&contact.id).copied().unwrap_or(0);
     let presence = if online {
         Some(tid!("presence-online").to_string())
@@ -520,9 +538,7 @@ pub fn ChatWindow() -> Element {
         tid!("chat-preview-mode").to_string()
     };
     // Znikające wiadomości w tej rozmowie (0 = wyłączone).
-    let disappearing = state
-        .peek()
-        .extensions()
+    let disappearing = extensions
         .disappearing
         .get(&contact_id)
         .copied()
@@ -591,24 +607,44 @@ pub fn ChatWindow() -> Element {
     });
 
     // Czytanie na głos nowych wiadomości przychodzących (osoby niewidome).
-    let mut last_spoken = use_signal(String::new);
+    // Pamiętamy najnowszą przeczytaną wiadomość jako (ts, id) - kolejność
+    // w wektorze nie musi być chronologiczna, więc porównujemy po czasie.
+    let mut last_spoken = use_signal(|| Option::<(i64, String)>::None);
+    let mut spoken_chat = use_signal(String::new);
     use_effect(move || {
-        if !state.peek().extensions().read_aloud.unwrap_or(false) {
-            return;
-        }
         let cid = nav.chat().unwrap_or_default();
-        let latest = state
-            .read()
+        let snapshot = state.read();
+        let read_aloud = snapshot.extensions().read_aloud.unwrap_or(false);
+        let newest = snapshot
             .messages
             .iter()
             .filter(|m| m.contact_id == cid && !m.outgoing)
-            .last()
-            .map(|m| (m.id.clone(), m.body.clone()));
-        let Some((id, body)) = latest else {
+            .max_by_key(|m| m.ts)
+            .map(|m| (m.ts, m.id.clone(), m.body.clone()));
+        drop(snapshot);
+        // Otwarcie czatu tylko zapamiętuje najnowszą - istniejących nie czytamy.
+        if spoken_chat() != cid {
+            spoken_chat.set(cid);
+            last_spoken.set(newest.as_ref().map(|(ts, id, _)| (*ts, id.clone())));
+            return;
+        }
+        let Some((ts, id, body)) = newest else {
             return;
         };
-        if last_spoken() != id {
-            last_spoken.set(id);
+        // Wyłączone czytanie też zapamiętuje - włączenie nie odczyta starych.
+        // Zapis tylko przy zmianie: set() zawsze powiadamia subskrybentów.
+        if !read_aloud {
+            if last_spoken() != Some((ts, id.clone())) {
+                last_spoken.set(Some((ts, id)));
+            }
+            return;
+        }
+        let fresh = match last_spoken() {
+            Some((last_ts, last_id)) => (ts, id.clone()) > (last_ts, last_id),
+            None => true,
+        };
+        if fresh {
+            last_spoken.set(Some((ts, id)));
             speak(&body);
         }
     });
@@ -616,7 +652,7 @@ pub fn ChatWindow() -> Element {
     // Znikające wiadomości: sprzątamy tylko wtedy, gdy coś faktycznie wygasło
     // (każdy zapis stanu to zapis całej bazy).
     use_effect(move || {
-        let _ = state();
+        let _ = state.read();
         let now = crate::model::now();
         let settings = state.peek().extensions().disappearing;
         let expired = state.peek().messages.iter().any(|m| {
@@ -634,7 +670,7 @@ pub fn ChatWindow() -> Element {
     // czatu). Od razu, po klatce i po chwili - treść (obrazy, kod) rośnie
     // dopiero po pierwszym renderze.
     use_effect(move || {
-        let _ = state();
+        let _ = state.read();
         let _ = nav.chat();
         let _ = document::eval(
             r#"
@@ -684,18 +720,43 @@ pub fn ChatWindow() -> Element {
         }
     });
 
-    // Wideo/audio w powiększeniu: data URL bywa czarny w WebView, więc
-    // ustawiamy blob URL (ten sam mechanizm co przy pobieraniu plików).
-    use_effect(move || {
-        let Some(mid) = lightbox() else {
-            return;
-        };
-        let attachment = state
-            .read()
+    // Data URL obrazu w powiększeniu liczymy raz na otwartą wiadomość
+    // (use_memo), a nie od nowa przy każdym renderze - duże zdjęcia to
+    // megabajty base64, a wynik jest potrzebny tylko gałęzi obrazu.
+    let lightbox_image = use_memo(move || {
+        let mid = lightbox()?;
+        let snapshot = state.peek();
+        let attachment = snapshot
             .messages
             .iter()
             .find(|m| m.id == mid)
-            .and_then(|m| m.attachment.clone());
+            .and_then(|m| m.attachment.as_ref())?;
+        if !attachment.mime.starts_with("image/") {
+            return None;
+        }
+        Some(data_url(&attachment.mime, &crate::media::resolve(attachment)))
+    });
+
+    // Wideo/audio w powiększeniu: data URL bywa czarny w WebView, więc
+    // ustawiamy blob URL (ten sam mechanizm co przy pobieraniu plików).
+    // Efekt zależy tylko od lightbox() - zmiany stanu nie resetują odtwarzania.
+    use_effect(move || {
+        let Some(mid) = lightbox() else {
+            // Zamknięcie podglądu zwalnia ostatni blob URL.
+            let _ = document::eval(
+                "if (window.__lbUrl) { URL.revokeObjectURL(window.__lbUrl); window.__lbUrl = null; }",
+            );
+            return;
+        };
+        let attachment = {
+            let snapshot = state.peek();
+            snapshot
+                .messages
+                .iter()
+                .find(|m| m.id == mid)
+                .and_then(|m| m.attachment.as_ref())
+                .cloned()
+        };
         let Some(attachment) = attachment else {
             return;
         };
@@ -705,6 +766,10 @@ pub fn ChatWindow() -> Element {
         }
         spawn(async move {
             let bytes = read_attachment(attachment).await;
+            // Podgląd mógł w międzyczasie zostać zamknięty albo zmieniony.
+            if lightbox.peek().as_deref() != Some(mid.as_str()) {
+                return;
+            }
             let b64 = STANDARD.encode(&bytes);
             let js = format!(
                 r#"
@@ -747,7 +812,6 @@ pub fn ChatWindow() -> Element {
         _ => None,
     };
 
-    let extensions = state.read().extensions();
     // Wiadomość wybrana przytrzymaniem albo przesunięciem - pokazywana
     // w dolnym arkuszu akcji (poza listą, bo wiersze mają contain).
     let action_message = actions_for()
@@ -886,23 +950,10 @@ pub fn ChatWindow() -> Element {
                         playsinline: true,
                     }
                 }
-                if let Some(query) = chat_search() {
-                    div { class: "chat-search",
-                        input {
-                            id: "chat-search-input",
-                            class: "input",
-                            r#type: "search",
-                            placeholder: tid!("search-messages"),
-                            value: "{query}",
-                            oninput: move |e| chat_search.set(Some(e.value())),
-                        }
-                        button {
-                            class: "icon-btn",
-                            r#type: "button",
-                            aria_label: tid!("common-close"),
-                            onclick: move |_| chat_search.set(None),
-                            "✕"
-                        }
+                if chat_search().is_some() {
+                    ChatSearchField {
+                        query: chat_search,
+                        on_close: move |_| chat_search.set(None),
                     }
                 }
                 div { class: "{messages_class}", id: "messages", style: "{messages_style}",
@@ -1188,35 +1239,16 @@ pub fn ChatWindow() -> Element {
                                         }
                                     }
                                     if editing() == Some(message.id.clone()) {
-                                        div { class: "edit-box",
-                                            textarea {
-                                                class: "input edit-input",
-                                                value: "{edit_draft}",
-                                                oninput: move |e| edit_draft.set(e.value()),
-                                            }
-                                            div { class: "edit-actions",
-                                                button {
-                                                    class: "btn btn-primary btn-sm",
-                                                    r#type: "button",
-                                                    onclick: {
-                                                        let mid = message.id.clone();
-                                                        move |_| {
-                                                            let text = edit_draft();
-                                                            if !text.trim().is_empty() {
-                                                                state.write().edit_message(&mid, &text);
-                                                            }
-                                                            editing.set(None);
-                                                        }
-                                                    },
-                                                    {tid!("common-save")}
+                                        EditBox {
+                                            key: "{message.id}",
+                                            initial: edit_draft(),
+                                            on_save: {
+                                                let mid = message.id.clone();
+                                                move |text: String| {
+                                                    state.write().edit_message(&mid, &text);
                                                 }
-                                                button {
-                                                    class: "btn btn-ghost btn-sm",
-                                                    r#type: "button",
-                                                    onclick: move |_| editing.set(None),
-                                                    {tid!("common-cancel")}
-                                                }
-                                            }
+                                            },
+                                            on_cancel: move |_| editing.set(None),
                                         }
                                     }
                                     div {
@@ -1769,16 +1801,17 @@ pub fn ChatWindow() -> Element {
 
             if let Some(mid) = lightbox() {
                 {
-                    let attachment = state
-                        .read()
+                    // Załącznik czytamy przez referencję - kopiujemy tylko
+                    // nazwę i typ, nie cały bufor pliku.
+                    let snapshot = state.read();
+                    let attachment = snapshot
                         .messages
                         .iter()
                         .find(|m| m.id == mid)
-                        .and_then(|m| m.attachment.clone());
+                        .and_then(|m| m.attachment.as_ref());
                     match attachment {
                         Some(attachment) => {
                             let mime = attachment.mime.clone();
-                            let url = data_url(&mime, &crate::media::resolve(&attachment));
                             let name = attachment.name.clone();
                             rsx! {
                                 Modal {
@@ -1816,7 +1849,7 @@ pub fn ChatWindow() -> Element {
                                                 id: "lightbox-media",
                                                 class: "lightbox-media",
                                                 style: "transform: scale({zoom()});",
-                                                src: "{url}",
+                                                src: "{lightbox_image().unwrap_or_default()}",
                                                 alt: "{attachment.name}",
                                             }
                                         } else if mime.starts_with("video/") {
@@ -1892,14 +1925,19 @@ fn send_file_message(
     name: String,
     mime: String,
 ) {
-    let snapshot = state();
-    let Some(identity_id) = snapshot.active_identity_id().cloned() else {
-        return;
+    // Tylko odczyt pól - bez kopiowania całego stanu z załącznikami.
+    // Guard kończy się przed zapisem stanu (RefCell nie pozwala pisać w trakcie czytania).
+    let (identity_id, self_chat) = {
+        let snapshot = state.peek();
+        let Some(identity_id) = snapshot.active_identity_id().cloned() else {
+            return;
+        };
+        let self_chat = snapshot
+            .contact(contact_id)
+            .map(|c| is_self_contact(&snapshot, c))
+            .unwrap_or(false);
+        (identity_id, self_chat)
     };
-    let self_chat = snapshot
-        .contact(contact_id)
-        .map(|c| is_self_contact(&snapshot, c))
-        .unwrap_or(false);
     let delivery = if self_chat { Delivery::Local } else { Delivery::Pending };
     let attachment = Attachment {
         name: name.clone(),
@@ -2212,20 +2250,27 @@ pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> O
                 );
             }}
             const worker = window.__rustImageWorker;
-            worker.onmessage = (event) => {{
-                if (!event.data || !event.data.buffer || event.data.buffer.byteLength === 0) {{
-                    dioxus.send('');
-                    return;
-                }}
-                const reader = new FileReader();
-                reader.onload = () => dioxus.send(reader.result);
-                reader.readAsDataURL(new Blob([event.data.buffer]));
-            }};
-            worker.onerror = () => dioxus.send('');
-            const bin = atob("{encoded}");
-            const arr = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-            worker.postMessage({{ bytes: arr.buffer, target: {target}, avif: {allow_avif} }}, [arr.buffer]);
+            // Wspólny worker ma jedno onmessage, więc żądania idą jedno po
+            // drugim - inaczej równoległe kompresje podmieniają sobie wyniki.
+            window.__rustImageQueue = (window.__rustImageQueue || Promise.resolve())
+                .then(() => new Promise((resolve) => {{
+                    worker.onmessage = (event) => {{
+                        if (!event.data || !event.data.buffer || event.data.buffer.byteLength === 0) {{
+                            resolve('');
+                            return;
+                        }}
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.readAsDataURL(new Blob([event.data.buffer]));
+                    }};
+                    worker.onerror = () => resolve('');
+                    const bin = atob("{encoded}");
+                    const arr = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                    worker.postMessage({{ bytes: arr.buffer, target: {target}, avif: {allow_avif} }}, [arr.buffer]);
+                }}))
+                .catch(() => '');
+            window.__rustImageQueue.then((out) => dioxus.send(out || ''));
         }})();
         "#
     );
@@ -2251,13 +2296,20 @@ async fn resize_image_fallback(bytes: Vec<u8>, mime: &str, target: usize) -> Opt
                 URL.createObjectURL(new Blob([atob("{source_b64}")], {{ type: 'text/javascript' }}))
             );
             const worker = window.__resizeWorker;
-            worker.onmessage = (event) => {{
-                if (!event.data || !event.data.ok) {{ dioxus.send(''); return; }}
-                const reader = new FileReader();
-                reader.onload = () => dioxus.send(reader.result);
-                reader.readAsDataURL(new Blob([event.data.buffer], {{ type: event.data.type || 'image/jpeg' }}));
-            }};
-            worker.postMessage({{ dataUrl: 'data:{mime};base64,{encoded}', target: {target} }});
+            // Jak wyżej: worker ma jedno onmessage, więc kompresje czekają w kolejce.
+            window.__resizeQueue = (window.__resizeQueue || Promise.resolve())
+                .then(() => new Promise((resolve) => {{
+                    worker.onmessage = (event) => {{
+                        if (!event.data || !event.data.ok) {{ resolve(''); return; }}
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.readAsDataURL(new Blob([event.data.buffer], {{ type: event.data.type || 'image/jpeg' }}));
+                    }};
+                    worker.onerror = () => resolve('');
+                    worker.postMessage({{ dataUrl: 'data:{mime};base64,{encoded}', target: {target} }});
+                }}))
+                .catch(() => '');
+            window.__resizeQueue.then((out) => dioxus.send(out || ''));
         }})();
         "#
     );
@@ -2615,6 +2667,94 @@ fn Composer(
 }
 
 
+/// Pole wyszukiwania w czacie: tekst trzyma lokalnie, a zapytanie wysyła do
+/// rodzica dopiero po chwili bez pisania - wpisywanie nie przerysowuje historii.
+#[component]
+fn ChatSearchField(query: Signal<Option<String>>, on_close: EventHandler<()>) -> Element {
+    let mut text = use_signal(|| query.peek().clone().unwrap_or_default());
+    use_hook(move || {
+        let mut query = query;
+        spawn(async move {
+            // Jedno trwałe eval: debounce po stronie JS, jedno zdarzenie do Rust.
+            let mut eval = document::eval(
+                r#"
+                clearTimeout(window.__chatSearchTimer);
+                window.__chatSearch = (text) => {
+                    clearTimeout(window.__chatSearchTimer);
+                    window.__chatSearchTimer = setTimeout(() => dioxus.send(text), 220);
+                };
+                "#,
+            );
+            while let Ok(value) = eval.recv::<String>().await {
+                query.set(Some(value));
+            }
+        });
+    });
+    rsx! {
+        div { class: "chat-search",
+            input {
+                id: "chat-search-input",
+                class: "input",
+                r#type: "search",
+                placeholder: tid!("search-messages"),
+                value: "{text}",
+                oninput: move |e| {
+                    let value = e.value();
+                    text.set(value.clone());
+                    // Tekst trafia do JS jako base64 - bez wstawiania surowego napisu.
+                    let b64 = STANDARD.encode(value.as_bytes());
+                    let _ = document::eval(&format!(
+                        "window.__chatSearch && window.__chatSearch(new TextDecoder().decode(Uint8Array.from(atob('{b64}'), (c) => c.charCodeAt(0))));"
+                    ));
+                },
+            }
+            button {
+                class: "icon-btn",
+                r#type: "button",
+                aria_label: tid!("common-close"),
+                onclick: move |_| on_close.call(()),
+                "✕"
+            }
+        }
+    }
+}
+
+/// Pole edycji wiadomości: szkic trzyma lokalnie, więc pisanie nie
+/// przerysowuje całej historii czatu.
+#[component]
+fn EditBox(initial: String, on_save: EventHandler<String>, on_cancel: EventHandler<()>) -> Element {
+    let mut draft = use_signal(|| initial);
+    rsx! {
+        div { class: "edit-box",
+            textarea {
+                class: "input edit-input",
+                value: "{draft}",
+                oninput: move |e| draft.set(e.value()),
+            }
+            div { class: "edit-actions",
+                button {
+                    class: "btn btn-primary btn-sm",
+                    r#type: "button",
+                    onclick: move |_| {
+                        let text = draft();
+                        if !text.trim().is_empty() {
+                            on_save.call(text);
+                        }
+                        on_cancel.call(());
+                    },
+                    {tid!("common-save")}
+                }
+                button {
+                    class: "btn btn-ghost btn-sm",
+                    r#type: "button",
+                    onclick: move |_| on_cancel.call(()),
+                    {tid!("common-cancel")}
+                }
+            }
+        }
+    }
+}
+
 /// Rozmiar bajtów po ludzku (B/KB/MB/GB) - do postępu wysyłki.
 fn size_label(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
@@ -2687,7 +2827,7 @@ fn AddMemberModal(
     let state = use_context::<Signal<State>>();
     let mut selected = use_signal(Vec::<String>::new);
 
-    let snapshot = state();
+    let snapshot = state.read();
     let candidates: Vec<crate::model::Contact> = snapshot
         .active_identity()
         .map(|identity| {
@@ -2806,12 +2946,18 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
     let mut category = use_signal(|| 0usize);
     let mut saved = use_signal(|| Option::<String>::None);
 
-    let snapshot = state();
-    let attachments: Vec<Attachment> = snapshot
+    // Tylko referencje: modal pokazuje metadane, a bajty pliku czytamy
+    // dopiero po kliknięciu „pobierz” - bez kopii buforów przy renderze.
+    let snapshot = state.read();
+    let attachments: Vec<(&str, &Attachment)> = snapshot
         .messages
         .iter()
         .filter(|m| m.contact_id == contact_id)
-        .filter_map(|m| m.attachment.clone())
+        .filter_map(|m| {
+            m.attachment
+                .as_ref()
+                .map(|attachment| (m.id.as_str(), attachment))
+        })
         .collect();
 
     let in_category = |attachment: &Attachment, index: usize| match index {
@@ -2824,10 +2970,10 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
         }
         _ => attachment.mime.starts_with("image/"),
     };
-    let shown: Vec<Attachment> = attachments
+    let shown: Vec<(&str, &Attachment)> = attachments
         .iter()
-        .filter(|a| in_category(a, category()))
-        .cloned()
+        .copied()
+        .filter(|entry| in_category(entry.1, category()))
         .collect();
 
     rsx! {
@@ -2847,9 +2993,9 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
                 p { class: "hint", {tid!("files-empty")} }
             } else {
                 div { class: "list",
-                    for attachment in shown {
+                    for (message_id, attachment) in shown {
                         {
-                            let file = attachment.clone();
+                            let message_id = message_id.to_string();
                             let save_name = attachment.name.clone();
                             let save_mime = attachment.mime.clone();
                             rsx! {
@@ -2863,7 +3009,15 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
                                         class: "btn btn-soft btn-sm",
                                         r#type: "button",
                                         onclick: move |_| {
-                                            let bytes = crate::media::resolve(&file);
+                                            // Bajty rozwiązujemy dopiero teraz, z bieżącego stanu.
+                                            let bytes = state
+                                                .peek()
+                                                .messages
+                                                .iter()
+                                                .find(|m| m.id == message_id)
+                                                .and_then(|m| m.attachment.as_ref())
+                                                .map(crate::media::resolve)
+                                                .unwrap_or_default();
                                             if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
                                                 saved.set(Some(path));
                                             }

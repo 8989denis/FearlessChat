@@ -13,7 +13,8 @@ pub fn StoryViewer() -> Element {
     let Some((contact_id, index)) = viewing else {
         return rsx! {};
     };
-    let snapshot = state();
+    // Czytamy przez referencję - bez kopiowania całego stanu z mediami.
+    let snapshot = state.read();
     let contact = snapshot.contact(&contact_id).cloned();
     let name = contact.as_ref().map(|c| c.name.clone()).unwrap_or_default();
     let is_self = contact.as_ref().map(|c| c.is_self).unwrap_or(false);
@@ -56,7 +57,8 @@ pub fn StoryViewer() -> Element {
                     p { class: "story-view-body", "{story.body}" }
                 }
                 p { class: "hint",
-                    {tid!("story-expires-in", time: crate::views::time_left(story.ts + story.ttl as i64 - now()))}
+                    // ttl i ts pochodzą od nadawcy - nasycone działanie nie przepełni i64.
+                    {tid!("story-expires-in", time: crate::views::time_left(story.ts.saturating_add(story.ttl as i64).saturating_sub(now())))}
                 }
                 div { class: "story-nav",
                     button {
