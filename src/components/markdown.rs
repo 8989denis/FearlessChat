@@ -128,6 +128,14 @@ const KEYWORDS: &[&str] = &[
     "type", "typeof", "union", "unsafe", "use", "var", "void", "where", "while", "with", "yield",
 ];
 
+/// Języki znaczników (HTML/XML) - osobne kolorowanie tagów i atrybutów.
+fn markup_language(lang: &str) -> bool {
+    matches!(
+        lang.to_ascii_lowercase().as_str(),
+        "html" | "htm" | "xml" | "svg" | "xhtml" | "vue" | "svelte"
+    )
+}
+
 /// Języki z komentarzem `#` zamiast `//`.
 fn hash_comment_language(lang: &str) -> bool {
     matches!(
@@ -137,11 +145,57 @@ fn hash_comment_language(lang: &str) -> bool {
     )
 }
 
+/// Koloruje jeden znacznik HTML: nazwę tagu, atrybuty i wartości.
+fn push_markup(tag: &[char], out: &mut Vec<(&'static str, String)>) {
+    let text: String = tag.iter().collect();
+    if text.starts_with("<!--") {
+        out.push(("tok-com", text));
+        return;
+    }
+    let mut rest = text.as_str();
+    if let Some(stripped) = rest.strip_prefix("</") {
+        out.push(("tok-plain", "</".into()));
+        rest = stripped;
+    } else if let Some(stripped) = rest.strip_prefix('<') {
+        out.push(("tok-plain", "<".into()));
+        rest = stripped;
+    }
+    // Nazwa tagu.
+    let name_end = rest
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(rest.len());
+    if name_end > 0 {
+        out.push(("tok-kw", rest[..name_end].to_string()));
+        rest = &rest[name_end..];
+    }
+    // Atrybuty i ich wartości.
+    while !rest.is_empty() {
+        let ch = rest.chars().next().unwrap();
+        if ch == '"' || ch == '\'' {
+            let end = rest[1..].find(ch).map(|p| p + 2).unwrap_or(rest.len());
+            out.push(("tok-str", rest[..end].to_string()));
+            rest = &rest[end..];
+        } else if ch.is_alphanumeric() || ch == ':' || ch == '-' || ch == '_' {
+            let end = rest
+                .find(|c: char| !(c.is_alphanumeric() || c == ':' || c == '-' || c == '_'))
+                .unwrap_or(rest.len());
+            out.push(("tok-type", rest[..end].to_string()));
+            rest = &rest[end..];
+        } else {
+            let mut chars = rest.chars();
+            let one = chars.next().unwrap();
+            out.push(("tok-plain", one.to_string()));
+            rest = chars.as_str();
+        }
+    }
+}
+
 /// Prosty tokenizer do kolorowania: komentarze, łańcuchy, liczby, słowa
 /// kluczowe, wywołania funkcji i typy (WielkaLitera). Zwraca pary
 /// (klasa CSS, tekst) - sklejone fragmenty zwykłego tekstu.
 fn tokenize(code: &str, lang: &str) -> Vec<(&'static str, String)> {
     let hash = hash_comment_language(lang);
+    let markup = markup_language(lang);
     let chars: Vec<char> = code.chars().collect();
     let mut out: Vec<(&'static str, String)> = Vec::new();
     let mut plain = String::new();
@@ -156,6 +210,29 @@ fn tokenize(code: &str, lang: &str) -> Vec<(&'static str, String)> {
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied().unwrap_or('\0');
+        // Znaczniki HTML/XML: cały tag naraz (nazwa, atrybuty, wartości).
+        if markup && c == '<' {
+            flush(&mut plain, &mut out);
+            let mut end = i + 1;
+            let mut quote = '\0';
+            while end < chars.len() {
+                let ch = chars[end];
+                if quote != '\0' {
+                    if ch == quote {
+                        quote = '\0';
+                    }
+                } else if ch == '"' || ch == '\'' {
+                    quote = ch;
+                } else if ch == '>' {
+                    end += 1;
+                    break;
+                }
+                end += 1;
+            }
+            push_markup(&chars[i..end], &mut out);
+            i = end;
+            continue;
+        }
         // Komentarze.
         if (c == '/' && next == '/') || (c == '#' && hash) {
             flush(&mut plain, &mut out);

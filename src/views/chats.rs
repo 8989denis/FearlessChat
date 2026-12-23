@@ -841,10 +841,12 @@ pub fn Chats() -> Element {
                             placeholder: tid!("search-placeholder"),
                             value: "{search_query}",
                             oninput: move |e| search_query.set(e.value()),
+                            onfocusout: move |_| search_open.set(false),
                             onkeydown: move |e: KeyboardEvent| {
                                 if e.key() == Key::Enter {
                                     // Enter = pełne wyszukiwanie (także w treści wiadomości).
                                     search_modal_open.set(true);
+                                    search_open.set(false);
                                     document::eval(
                                         "const el = document.getElementById('chats-search'); if (el) el.blur();",
                                     );

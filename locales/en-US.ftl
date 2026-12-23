@@ -84,7 +84,7 @@ contact-err-duplicate = This contact already exists in this identity.
 
 # --- discover / Iskra ---
 discover-title = Discover
-discover-badge = Iskra module • preview
+discover-badge = Dating module • preview
 discover-demo-title = Dating without a central server
 discover-demo-body = Below is a working preview of the deck with demo profiles. In the full version dating profiles are an optional layer on top of identity, and matches and chat run over the mixnet.
 discover-like = Like
@@ -171,7 +171,7 @@ e2ee-retry = Retry
 
 # --- service hub / discover ---
 discover-hub-lead = Enable the services you want at hand. The bottom bar changes with them.
-service-dating = Iskra (dating)
+service-dating = Dating
 service-dating-desc = Profile deck, likes and matches. An optional layer on top of your identity.
 service-social = Communities
 service-social-desc = Public profiles, posts and groups on open protocols (Nostr / MLS).

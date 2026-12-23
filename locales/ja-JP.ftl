@@ -82,7 +82,7 @@ contact-err-duplicate = この連絡先はすでにこのアイデンティテ�
 
 # --- 発見 / Iskra ---
 discover-title = 発見
-discover-badge = Iskra モジュール • プレビュー
+discover-badge = 出会いモジュール・プレビュー
 discover-demo-title = 中央サーバーなしの出会い
 discover-demo-body = 下はデモプロフィール付きの動作するデッキのプレビューです。完全版では出会いプロフィールはアイデンティティの上に載る任意のレイヤーで、マッチとチャットは mixnet を通ります。
 discover-like = いいね
@@ -169,7 +169,7 @@ e2ee-retry = 再試行
 
 # --- サービスハブ / 発見 ---
 discover-hub-lead = 手元に置きたいサービスを有効にしてください。下部バーもそれに合わせて変わります。
-service-dating = Iskra（出会い）
+service-dating = 出会い
 service-dating-desc = プロフィールデッキ、いいね、マッチ。アイデンティティの上に載る任意のレイヤー。
 service-social = コミュニティ
 service-social-desc = オープンなプロトコル上の公開プロフィール、投稿、グループ（Nostr / MLS）。
