@@ -26,8 +26,7 @@ pub fn sentinel(size: u64, hash: &str) -> Vec<u8> {
 }
 
 /// SHA-256 liczony kryptografią OpenMLS (bez nowych zależności).
-#[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
-fn hash(bytes: &[u8]) -> Option<String> {
+pub fn sha256_hex(bytes: &[u8]) -> Option<String> {
     use openmls::prelude::{HashType, OpenMlsCrypto, OpenMlsProvider};
     let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
     let digest = provider.crypto().hash(HashType::Sha2_256, bytes).ok()?;
@@ -113,7 +112,7 @@ pub fn externalize(state: &mut State) -> usize {
             if attachment.external_ref().is_some() || attachment.data.len() <= INLINE_LIMIT {
                 continue;
             }
-            let Some(digest) = hash(&attachment.data) else {
+            let Some(digest) = sha256_hex(&attachment.data) else {
                 continue;
             };
             let size = attachment.data.len() as u64;

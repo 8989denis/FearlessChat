@@ -43,7 +43,7 @@ pub fn Markdown(text: String, #[props(default = true)] allow_gifs: bool) -> Elem
     for line in text.split('\n') {
         if line.trim_start().starts_with("```") {
             if in_code {
-                blocks.push(code_block(&code_label, &code));
+                blocks.push(rsx! { CodeBlock { label: code_label.clone(), code: code.clone() } });
                 code.clear();
                 code_label.clear();
             } else {
@@ -71,7 +71,7 @@ pub fn Markdown(text: String, #[props(default = true)] allow_gifs: bool) -> Elem
         }
     }
     if in_code && !code.is_empty() {
-        blocks.push(code_block(&code_label, &code));
+        blocks.push(rsx! { CodeBlock { label: code_label.clone(), code: code.clone() } });
     }
 
     rsx! {
@@ -79,24 +79,176 @@ pub fn Markdown(text: String, #[props(default = true)] allow_gifs: bool) -> Elem
     }
 }
 
-/// Blok kodu z etykietą języka i przyciskiem kopiowania.
-fn code_block(label: &str, code: &str) -> Element {
-    let label = if label.is_empty() { "code".to_string() } else { label.to_string() };
-    let to_copy = code.to_string();
+/// Blok kodu z etykietą języka, podświetlaniem składni, przyciskiem zawijania
+/// (długie linie stają się czytelne) i kopiowaniem.
+#[component]
+fn CodeBlock(label: String, code: String) -> Element {
+    let mut wrapped = use_signal(|| false);
+    let label = if label.is_empty() { "code".to_string() } else { label };
+    let to_copy = code.clone();
+    let tokens = tokenize(&code, &label);
     rsx! {
-        div { class: "md-code",
+        div { class: if wrapped() { "md-code wrapped" } else { "md-code" },
             div { class: "md-code-head",
                 span { "{label}" }
-                button {
-                    class: "md-code-copy",
-                    r#type: "button",
-                    onclick: move |_| crate::clipboard::copy_text(&to_copy),
-                    {tid!("copy")}
+                div { class: "md-code-actions",
+                    button {
+                        class: "md-code-copy",
+                        r#type: "button",
+                        onclick: move |_| wrapped.toggle(),
+                        if wrapped() { {tid!("code-unwrap")} } else { {tid!("code-wrap")} }
+                    }
+                    button {
+                        class: "md-code-copy",
+                        r#type: "button",
+                        onclick: move |_| crate::clipboard::copy_text(&to_copy),
+                        {tid!("copy")}
+                    }
                 }
             }
-            pre { code { "{code}" } }
+            pre {
+                code {
+                    for (class, text) in tokens {
+                        span { class: "{class}", "{text}" }
+                    }
+                }
+            }
         }
     }
+}
+
+/// Słowa kluczowe wspólne dla popularnych języków - kolorujemy je wszystkie,
+/// bo blok kodu w wiadomości nie musi znać języka idealnie.
+const KEYWORDS: &[&str] = &[
+    "as", "async", "await", "break", "case", "catch", "class", "const", "continue", "crate",
+    "def", "do", "else", "enum", "export", "extern", "false", "fn", "for", "from", "function",
+    "if", "impl", "import", "in", "interface", "let", "loop", "match", "mod", "move", "mut",
+    "new", "nil", "none", "null", "of", "package", "pass", "private", "pub", "raise", "return",
+    "self", "static", "struct", "super", "switch", "this", "throw", "trait", "true", "try",
+    "type", "typeof", "union", "unsafe", "use", "var", "void", "where", "while", "with", "yield",
+];
+
+/// Języki z komentarzem `#` zamiast `//`.
+fn hash_comment_language(lang: &str) -> bool {
+    matches!(
+        lang.to_ascii_lowercase().as_str(),
+        "py" | "python" | "sh" | "bash" | "shell" | "zsh" | "toml" | "yaml" | "yml" | "rb"
+            | "ruby" | "r" | "perl" | "make" | "dockerfile" | "ps1" | "powershell"
+    )
+}
+
+/// Prosty tokenizer do kolorowania: komentarze, łańcuchy, liczby, słowa
+/// kluczowe, wywołania funkcji i typy (WielkaLitera). Zwraca pary
+/// (klasa CSS, tekst) - sklejone fragmenty zwykłego tekstu.
+fn tokenize(code: &str, lang: &str) -> Vec<(&'static str, String)> {
+    let hash = hash_comment_language(lang);
+    let chars: Vec<char> = code.chars().collect();
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut plain = String::new();
+    let mut i = 0;
+
+    let flush = |plain: &mut String, out: &mut Vec<(&'static str, String)>| {
+        if !plain.is_empty() {
+            out.push(("tok-plain", std::mem::take(plain)));
+        }
+    };
+
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied().unwrap_or('\0');
+        // Komentarze.
+        if (c == '/' && next == '/') || (c == '#' && hash) {
+            flush(&mut plain, &mut out);
+            let mut text = String::new();
+            while i < chars.len() && chars[i] != '\n' {
+                text.push(chars[i]);
+                i += 1;
+            }
+            out.push(("tok-com", text));
+            continue;
+        }
+        if c == '/' && next == '*' {
+            flush(&mut plain, &mut out);
+            let mut text = String::new();
+            while i < chars.len() {
+                text.push(chars[i]);
+                if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
+                    text.push('/');
+                    i += 2;
+                    break;
+                }
+                i += 1;
+            }
+            out.push(("tok-com", text));
+            continue;
+        }
+        // Łańcuchy (z obsługą ucieczek).
+        if c == '"' || c == '\'' || c == '`' {
+            flush(&mut plain, &mut out);
+            let quote = c;
+            let mut text = String::new();
+            text.push(c);
+            i += 1;
+            while i < chars.len() {
+                let ch = chars[i];
+                text.push(ch);
+                i += 1;
+                if ch == '\\' && i < chars.len() {
+                    text.push(chars[i]);
+                    i += 1;
+                    continue;
+                }
+                if ch == quote || (ch == '\n' && quote != '`') {
+                    break;
+                }
+            }
+            out.push(("tok-str", text));
+            continue;
+        }
+        // Liczby.
+        if c.is_ascii_digit() {
+            flush(&mut plain, &mut out);
+            let mut text = String::new();
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '.' | '_' | 'x'))
+            {
+                text.push(chars[i]);
+                i += 1;
+            }
+            out.push(("tok-num", text));
+            continue;
+        }
+        // Identyfikatory.
+        if c.is_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            let lower = word.to_ascii_lowercase();
+            let mut lookahead = i;
+            while lookahead < chars.len() && chars[lookahead] == ' ' {
+                lookahead += 1;
+            }
+            let class = if KEYWORDS.contains(&lower.as_str()) {
+                "tok-kw"
+            } else if chars.get(lookahead) == Some(&'(') {
+                "tok-fn"
+            } else if c.is_uppercase() {
+                "tok-type"
+            } else {
+                plain.push_str(&word);
+                continue;
+            };
+            flush(&mut plain, &mut out);
+            out.push((class, word));
+            continue;
+        }
+        plain.push(c);
+        i += 1;
+    }
+    flush(&mut plain, &mut out);
+    out
 }
 
 fn next_special(rest: &str) -> usize {

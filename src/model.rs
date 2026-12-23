@@ -442,6 +442,33 @@ pub struct Extensions {
     /// id wiadomości → czas edycji (znacznik „edytowano”).
     #[serde(default)]
     pub edited: std::collections::HashMap<Id, i64>,
+    /// Czy Enter wysyła wiadomość (None = domyślnie zależnie od platformy).
+    #[serde(default)]
+    pub enter_sends: Option<bool>,
+    /// Czytanie wiadomości na głos (osoby niewidome).
+    #[serde(default)]
+    pub read_aloud: Option<bool>,
+    /// Wysoki kontrast.
+    #[serde(default)]
+    pub high_contrast: Option<bool>,
+    /// Większe cele dotykowe.
+    #[serde(default)]
+    pub large_targets: Option<bool>,
+    /// Blokada zrzutów ekranu (FLAG_SECURE); None = włączona.
+    #[serde(default)]
+    pub secure_screen: Option<bool>,
+    /// Powiadomienia o nowych wiadomościach; None = włączone.
+    #[serde(default)]
+    pub notifications: Option<bool>,
+    /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+/// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową
+/// linię (klawiatura ekranowa ma osobny przycisk wysyłania).
+pub fn enter_sends_default() -> bool {
+    !cfg!(any(target_os = "android", target_os = "ios"))
 }
 
 /// Co wiadomość cytuje – do wyświetlenia bloku odpowiedzi nad treścią.
@@ -677,18 +704,33 @@ impl State {
     }
 
     /// Dodaj wiadomość story z TTL (czas życia w sekundach).
-    /// Story znika po upływie ttl sekund od wysłania.
+    /// Story znika po upływie ttl sekund od wysłania. Zwraca id relacji.
     pub fn add_story_message(&mut self, contact_id: &str, body: &str, ttl: u64) -> Id {
         let story = StoryMessage {
-            id: format!("story-{}", chrono::Utc::now().timestamp_millis()),
+            id: new_id("story"),
             contact_id: contact_id.to_string(),
             body: body.trim().to_string(),
             ts: now(),
             ttl,
         };
-        let msg_id = self.add_message(contact_id, contact_id, body, false, Delivery::Sent, None);
+        let story_id = story.id.clone();
+        self.add_message(contact_id, contact_id, body, false, Delivery::Sent, None);
         self.story_messages.push(story);
-        msg_id
+        story_id
+    }
+
+    /// Zapisuje relację odebraną od kontaktu (bez duplikatów - po id nadawcy).
+    pub fn add_received_story(&mut self, contact_id: &str, id: &str, body: &str, ts: i64, ttl: u64) {
+        if self.story_messages.iter().any(|s| s.id == id) {
+            return;
+        }
+        self.story_messages.push(StoryMessage {
+            id: id.to_string(),
+            contact_id: contact_id.to_string(),
+            body: body.to_string(),
+            ts,
+            ttl,
+        });
     }
 
     /// Usuń wygasłe historie story (wywoływane periodycznie).

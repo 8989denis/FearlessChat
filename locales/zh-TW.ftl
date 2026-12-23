@@ -435,3 +435,12 @@ server-channel-text-hint = 所有成員皆可發言。
 
 chat-delete-message = 刪除訊息
 common-saved = 已儲存
+
+me-material = 表面材質
+me-material-hint = 卡片、氣泡和導覽列的外觀。
+material-default = 預設
+material-matte = 霧面
+material-glass = 液態玻璃
+language-default = 預設（{ $language }）
+material-frosted = 霧面玻璃
+material-noir = 黑色玻璃

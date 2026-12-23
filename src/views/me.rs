@@ -11,6 +11,7 @@ use dioxus_i18n::tid;
 /// Języki dostępne w `locales/` (nazwa własna, bez tłumaczenia).
 const LANGUAGES: &[(&str, &str)] = &[
     ("pl-PL", "Polski"),
+    ("szl-PL", "Ślōnski"),
     ("en-US", "English"),
     ("de-DE", "Deutsch"),
     ("es-ES", "Español"),
@@ -23,6 +24,25 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh-CN", "中文（简体）"),
     ("zh-TW", "中文（繁體）"),
 ];
+
+/// Język systemu (desktop/Android) dopasowany do listy: pełny kod, potem sam
+/// kod języka (np. „pl” → „pl-PL”, „zh-TW” → „zh-TW”). Poza listą → en-US.
+fn system_language() -> (&'static str, &'static str) {
+    let locale = sys_locale::get_locale().unwrap_or_default();
+    if let Some(found) = LANGUAGES
+        .iter()
+        .find(|(code, _)| code.eq_ignore_ascii_case(&locale))
+        .copied()
+    {
+        return found;
+    }
+    let prefix = locale.get(..2).unwrap_or_default();
+    LANGUAGES
+        .iter()
+        .find(|(code, _)| code.get(..2).is_some_and(|c| c.eq_ignore_ascii_case(prefix)))
+        .copied()
+        .unwrap_or(("en-US", "English"))
+}
 
 /// Dostępne rozmiary czcionki (procent bazowy). Krok w px, nie suwak z procentami.
 const FONT_STEPS: &[u8] = &[87, 94, 100, 106, 112, 125];
@@ -73,6 +93,8 @@ pub fn Me() -> Element {
     let mut db_encrypted = use_signal(crate::store::is_encrypted);
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
+    // Most powiadomień istnieje tylko na Androidzie - przycisk testowy też.
+    let is_android = cfg!(target_os = "android");
 
     let snapshot = state();
     let Some(identity) = snapshot.active_identity().cloned() else {
@@ -134,6 +156,7 @@ pub fn Me() -> Element {
 
     // 0 = „Wszystko”: pokazuje każdą sekcję po kolei.
     let show = move |n: usize| section() == 0 || section() == n;
+    let extensions = snapshot.extensions();
 
     let add = move |evt: FormEvent| {
         evt.prevent_default();
@@ -371,6 +394,28 @@ pub fn Me() -> Element {
                     }
                 }
                 section { class: "card",
+                    h2 { class: "section-title", {tid!("me-material")} }
+                    p { class: "muted", {tid!("me-material-hint")} }
+                    div { class: "chip-row",
+                        for (value, key) in [("", "material-default"), ("matte", "material-matte"), ("glass", "material-glass"), ("frosted", "material-frosted"), ("noir", "material-noir")] {
+                            button {
+                                key: "{key}",
+                                class: if extensions.material.clone().unwrap_or_default() == value { "filter-chip active" } else { "filter-chip" },
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    move |_| {
+                                        let mut extensions = state.peek().extensions();
+                                        extensions.material = if value.is_empty() { None } else { Some(value.to_string()) };
+                                        state.write().set_extensions(&extensions);
+                                    }
+                                },
+                                {tid!(key)}
+                            }
+                        }
+                    }
+                }
+                section { class: "card",
                     h2 { class: "section-title", {tid!("me-accent")} }
                     p { class: "muted", {tid!("me-accent-hint")} }
                     div { class: "color-row",
@@ -430,6 +475,20 @@ pub fn Me() -> Element {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-language")} }
                     div { class: "lang-list",
+                        // Domyślny: język urządzenia (desktop/Android), w nawiasie nazwa.
+                        button {
+                            key: "default",
+                            class: if language.is_none() { "lang-chip active" } else { "lang-chip" },
+                            r#type: "button",
+                            onclick: move |_| {
+                                state.write().language = None;
+                                let (code, _) = system_language();
+                                if let Ok(id) = code.parse() {
+                                    i18n.set_language(id);
+                                }
+                            },
+                            {tid!("language-default", language: system_language().1)}
+                        }
                         for (code, native) in LANGUAGES.iter().copied() {
                             button {
                                 key: "{code}",
@@ -506,6 +565,143 @@ pub fn Me() -> Element {
                 }
 
                 {crate::devlog::settings_card()}
+
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-accessibility")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-enter-sends")} }
+                            span { class: "row-sub", {tid!("a11y-enter-sends-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.enter_sends.unwrap_or_else(crate::model::enter_sends_default),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.enter_sends = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-read-aloud")} }
+                            span { class: "row-sub", {tid!("a11y-read-aloud-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.read_aloud.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.read_aloud = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-high-contrast")} }
+                            span { class: "row-sub", {tid!("a11y-high-contrast-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.high_contrast.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.high_contrast = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-secure-screen")} }
+                            span { class: "row-sub", {tid!("a11y-secure-screen-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.secure_screen.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.secure_screen = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                    crate::store::apply_secure_screen(e.checked());
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-notifications")} }
+                            span { class: "row-sub", {tid!("a11y-notifications-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.notifications.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.notifications = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    if is_android {
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| {
+                                // Powiadomienie testowe przez natywny most (Kotlin).
+                                spawn(async move {
+                                    let _ = document::eval(
+                                        "window.FearlessAndroid && window.FearlessAndroid.testNotify(\"FearlessChat\", \"Test\", \"test\");",
+                                    )
+                                    .await;
+                                });
+                            },
+                            {tid!("notify-test")}
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-large-targets")} }
+                            span { class: "row-sub", {tid!("a11y-large-targets-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.large_targets.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.large_targets = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                }
+
+                {crate::update::card()}
 
                 section { class: "card",
                     div { class: "section-head",

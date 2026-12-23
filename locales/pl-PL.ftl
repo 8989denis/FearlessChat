@@ -202,6 +202,11 @@ discover-liked-empty = Jeszcze nic nie polubiłeś/aś.
 me-settings-sub = Tożsamości, motyw, język i prywatność.
 me-identities-hint = Kliknij tożsamość, żeby ją edytować. Przytrzymaj, żeby ją przełączyć.
 me-theme = Motyw
+me-material = Materiał powierzchni
+me-material-hint = Wygląd kart, dymków i paska nawigacji.
+material-default = Domyślny
+material-matte = Matowy
+material-glass = Liquid glass
 me-language = Język
 me-language-hint = Brakujące tłumaczenia w danym języku są uzupełniane angielskimi.
 identity-edit-title = Edytuj tożsamość
@@ -232,6 +237,15 @@ wall-rose = Róż
 wall-amber = Bursztyn
 
 me-stats = Rozmowy na tym urządzeniu
+me-updates = Aktualizacje
+update-current = Zainstalowana wersja: {$version}
+update-check = Sprawdź aktualizacje
+update-checking = Sprawdzam aktualizacje…
+update-available = Dostępna jest wersja {$version}.
+update-ready = Pobrano i zweryfikowano. Zainstalować i uruchomić ponownie?
+update-restart = Zainstaluj i uruchom ponownie
+update-latest = Masz najnowszą wersję.
+update-error = Nie udało się sprawdzić lub pobrać aktualizacji.
 me-stats-hint = Rozmiar obejmuje treść wiadomości i załączników zapisanych w lokalnej bazie.
 me-stats-line = { $count ->
     [one] { $count } wiadomość • { $size }
@@ -292,6 +306,21 @@ me-sensitive-add = Zapisz lokalnie
 
 # --- przełączniki prywatności ---
 me-controls = Kontrola
+me-accessibility = Dostępność
+a11y-enter-sends = Enter wysyła wiadomość
+a11y-enter-sends-hint = Gdy wyłączone, Enter robi nową linię (Shift+Enter zawsze).
+a11y-read-aloud = Czytaj wiadomości na głos
+a11y-read-message = Czytaj na głos
+a11y-read-aloud-hint = Nowe wiadomości są wypowiadane przez syntezę mowy systemu.
+a11y-high-contrast = Wysoki kontrast
+a11y-high-contrast-hint = Mocniejsze kolory i obramowania.
+a11y-large-targets = Większe przyciski
+a11y-large-targets-hint = Większe cele dotykowe dla osób z ograniczeniami ruchu.
+a11y-secure-screen = Blokuj zrzuty ekranu
+a11y-secure-screen-hint = Ukrywa treść na zrzutach i w podglądzie ostatnich aplikacji (FLAG_SECURE). Zadziała po powrocie do aplikacji.
+a11y-notifications = Powiadomienia
+a11y-notifications-hint = Pokazuje powiadomienie systemowe, gdy wiadomość przyjdzie, a aplikacja jest w tle.
+notify-test = Wyślij powiadomienie testowe
 privacy-block-gifs = Blokuj GIF-y od obcych
 privacy-block-gifs-hint = GIF-y od osób spoza Twoich kontaktów pokażą się jako zwykły link (ochrona przed atakami przez media).
 privacy-reduce-motion = Ogranicz animacje
@@ -486,3 +515,7 @@ search-placeholder = Szukaj kontaktów i wiadomości…
 search-contacts = Kontakty
 search-messages = Wiadomości
 search-empty = Brak wyników.
+
+language-default = Domyślny ({ $language })
+material-frosted = Szkło mrożone
+material-noir = Czarne szkło
