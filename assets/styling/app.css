@@ -4709,3 +4709,22 @@ button:active,
 .sheet-row.danger {
     color: #f87171;
 }
+
+/* Wiersze arkusza załączników: cały wiersz to cel dotknięcia ukrytego
+   pola pliku (Android wymaga gestu na samym input). */
+.sheet-file {
+    position: relative;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.sheet-file .attach-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 0;
+}

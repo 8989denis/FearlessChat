@@ -553,3 +553,7 @@ app-locked-title = App verrouillée
 app-locked-sub = Saisissez votre PIN pour continuer.
 app-pin-wrong = PIN incorrect.
 app-unlock = Déverrouiller
+
+attach-media = Photo ou vidéo
+attach-file = Fichier
+attach-location = Position

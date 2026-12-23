@@ -550,3 +550,7 @@ app-locked-title = アプリはロックされています
 app-locked-sub = PINを入力して続行してください。
 app-pin-wrong = PINが違います。
 app-unlock = ロック解除
+
+attach-media = 写真または動画
+attach-file = ファイル
+attach-location = 位置情報

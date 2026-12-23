@@ -588,3 +588,7 @@ app-locked-title = App locked
 app-locked-sub = Enter your PIN to continue.
 app-pin-wrong = Wrong PIN.
 app-unlock = Unlock
+
+attach-media = Photo or video
+attach-file = File
+attach-location = Location

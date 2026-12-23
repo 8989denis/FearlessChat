@@ -2171,6 +2171,44 @@ async fn resize_image_fallback(bytes: Vec<u8>, mime: &str, target: usize) -> Opt
 
 /// Kompozytor wiadomości. Ma własny stan (tekst, emoji, błąd pliku), więc
 /// pisanie nie przerysowuje całej historii rozmowy - to realna oszczędność.
+/// Wspólna obsługa wybranych plików w kompozytorze: media i dowolne pliki
+/// idą tą samą drogą (bez limitu rozmiaru, obrazy kompresowane).
+fn picked_files(
+    evt: FormEvent,
+    contact_id: String,
+    is_self: bool,
+    state: Signal<State>,
+    mut file_error: Signal<bool>,
+) {
+    let files = evt.files();
+    spawn(async move {
+        for file in files {
+            let name = file.name();
+            let declared = guess_mime(&name, file.content_type().unwrap_or_default());
+            let Ok(bytes) = file.read_bytes().await else {
+                continue;
+            };
+            // Typ rozpoznany po zawartości wygrywa z systemowym.
+            let mime = sniff_mime(&bytes)
+                .map(str::to_string)
+                .unwrap_or(declared);
+            let _ = (&is_self, &mut file_error);
+            let mut bytes = bytes.to_vec();
+            let mut mime = mime;
+            if mime.starts_with("image/")
+                && mime != "image/gif"
+                && bytes.len() > 1_000_000
+                && let Some((small, small_mime)) =
+                    resize_image(bytes.clone(), &mime, 1_500_000).await
+            {
+                bytes = small;
+                mime = small_mime;
+            }
+            send_file_message(state, &contact_id, bytes, name, mime);
+        }
+    });
+}
+
 #[component]
 fn Composer(
     contact_id: String,
@@ -2182,6 +2220,7 @@ fn Composer(
     let state = use_context::<Signal<State>>();
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
+    let mut attach_sheet = use_signal(|| false);
     let mut file_error = use_signal(|| false);
     let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();
@@ -2285,66 +2324,22 @@ fn Composer(
             }
             }
             }
-            {
-                // input jest niewidoczną nakładką na etykietę: dotknięcie trafia
-                // prosto w niego (na Androidzie `click()` z JS nie ma gestu
-                // użytkownika i nie otwierał wyboru plików).
-                let disabled = channel_readonly;
-                rsx! {
-                label {
-                    class: "icon-btn attach-btn",
-                    aria_label: tid!("chat-attach"),
-                    title: tid!("chat-attach"),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "22",
-                        height: "22",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 6" }
-                    }
-                    input {
-                        id: "file-input",
-                        class: "attach-input",
-                        r#type: "file",
-                        disabled: disabled,
-                        onchange: {
-                        let cid = contact_id.clone();
-                        move |evt: FormEvent| {
-                            let files = evt.files();
-                            let cid = cid.clone();
-                            spawn(async move {
-                                let mut file_error = file_error;
-                                for file in files {
-                                    let name = file.name();
-                                    let declared = guess_mime(&name, file.content_type().unwrap_or_default());
-                                    if let Ok(bytes) = file.read_bytes().await {
-                                        // Typ rozpoznany po zawartości wygrywa z systemowym.
-                                        let mime = sniff_mime(&bytes)
-                                            .map(str::to_string)
-                                            .unwrap_or(declared);
-                                        // Bez limitu rozmiaru - duże pliki jadą kawałkami.
-                                        let _ = (&is_self, &mut file_error);
-                                        // Obrazy: najmniejszy format (AVIF/WebP/JPEG).
-                                        let mut bytes = bytes.to_vec();
-                                        let mut mime = mime;
-                                        if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
-                                            if let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 1_500_000).await {
-                                                bytes = small;
-                                                mime = small_mime;
-                                            }
-                                        }
-                                        send_file_message(state, &cid, bytes, name, mime);
-                                    }
-                                }
-                            });
-                        }
-                    },
-                }
-                }
+            button {
+                class: "icon-btn attach-btn",
+                r#type: "button",
+                aria_label: tid!("chat-attach"),
+                title: tid!("chat-attach"),
+                disabled: channel_readonly,
+                onclick: move |_| attach_sheet.set(!attach_sheet()),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    path { d: "M12 5v14M5 12h14" }
                 }
             }
             if recording() || !can_send {
@@ -2437,6 +2432,79 @@ fn Composer(
                 }
                 span { class: "sr-only", {tid!("chat-send")} }
             }
+            }
+            if attach_sheet() {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| attach_sheet.set(false),
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title", {tid!("chat-attach")} }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "🖼 " {tid!("attach-media")}
+                    }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "📄 " {tid!("attach-file")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let on_send = on_send;
+                            move |_| {
+                                spawn(async move {
+                                    let mut eval = document::eval(
+                                        "if (!navigator.geolocation) { dioxus.send('ERR'); } else { navigator.geolocation.getCurrentPosition((pos) => dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude), () => dioxus.send('ERR'), { timeout: 8000 }); }"
+                                    );
+                                    let value = eval.recv::<String>().await.unwrap_or_default();
+                                    attach_sheet.set(false);
+                                    if value == "ERR" || value.is_empty() {
+                                        return;
+                                    }
+                                    let (lat, lon) = value.split_once(',').unwrap_or(("0", "0"));
+                                    on_send.call(format!(
+                                        "📍 https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
+                                    ));
+                                });
+                            }
+                        },
+                        "📍 " {tid!("attach-location")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: move |_| attach_sheet.set(false),
+                        {tid!("common-cancel")}
+                    }
+                }
             }
         }
     }

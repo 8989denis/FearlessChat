@@ -554,3 +554,7 @@ app-locked-title = Приложение заблокировано
 app-locked-sub = Введите PIN, чтобы продолжить.
 app-pin-wrong = Неверный PIN.
 app-unlock = Разблокировать
+
+attach-media = Фото или видео
+attach-file = Файл
+attach-location = Геопозиция
