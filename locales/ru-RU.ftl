@@ -563,3 +563,5 @@ attach-media = Фото или видео
 attach-file = Файл
 attach-location = Геопозиция
 app-unlock-biometric = Разблокировать отпечатком
+
+media-unavailable = Attachment unavailable
