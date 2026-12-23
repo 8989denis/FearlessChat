@@ -1,101 +1,107 @@
-# Mapa kodu (dla ludzi i modeli AI edytujących projekt)
+# Code map (for humans and AI models editing the project)
 
-Krótki przewodnik: gdzie co jest i jak płyną dane. Zasada: **jedno miejsce
-odpowiedzialności na plik**, modele danych w `model.rs`, kryptografia w
-`crypto.rs`, UI w `views/`.
+A short guide: where everything is and how data flows. The rule: **one place
+of responsibility per file** - data models in `model.rs`, cryptography in
+`crypto.rs`, UI in `views/`.
 
-## Przepływ danych
+## Data flow
 
 ```
-kliknięcie użytkownika (views/*)
-        │  zapis do Signal<State>
+user click (views/*)
+        │  write to Signal<State>
         ▼
-   State (model.rs)  ── zapis ──►  store.rs  ──►  souls.db (postcard, binarnie)
-        │                              │
-        │                              └──► media/ (duże załączniki, referencje SHA-256)
-        │  wysyłka wiadomości
+   State (model.rs)  ── save ──►  store.rs  ──►  souls.db (postcard, binary)
+        │                            │
+        │                            └──► media/ (large attachments, SHA-256 refs)
+        │  message send
         ▼
    messaging.rs  ── encrypt ──►  crypto.rs (MLS/OpenMLS)
         │                          │
-        │  envelope (network.rs)   │ klucze w Identity::mls_storage
+        │  envelope (network.rs)   │ keys in Identity::mls_storage
         ▼                          ▼
-   Nym mixnet (state.rs, tylko natywnie)   Contact::mls_group_id
+   Nym mixnet (state.rs, native only)   Contact::mls_group_id
 ```
 
-## Pliki
+## Files
 
-| Plik | Odpowiedzialność |
+| File | Responsibility |
 |---|---|
-| `main.rs` | Start aplikacji, rejestracja `souls://`, ładowanie i18n. |
-| `model.rs` | **Cały stan i reguły**: `State`, `Identity`, `Contact`, `ChatMessage`, `StoryMessage`, `WalletCard`, `SensitiveData`, `MlsGroup`, motywy, usługi, pomocnicze metody i testy. |
-| `store.rs` | Zapis/odczyt bazy `souls.db`: Postcard v4, opcjonalne szyfrowanie hasłem (ChaCha20-Poly1305 + iterowane HKDF), odczyt starego MessagePack v3, kopia uszkodzonych plików. |
-| `media.rs` | **Media na dysku**: duże załączniki (> 32 KB) trzymane w `media/` obok bazy, w wiadomości tylko referencja (magic + rozmiar + SHA-256). Leniwe doczytywanie, eksport do jednego pliku wstawia media z powrotem do stanu, sprzątanie nieużywanych plików. Baza z hasłem zostaje samowystarczalna (media w środku). |
-| `crypto.rs` | MLS: tworzenie tożsamości, KeyPackage, grupy, szyfrowanie/odszyfrowywanie. |
-| `messaging.rs` | Protokół hello/welcome/mls, handshake, wysyłka i odbiór wiadomości. |
-| `network.rs` | Koperta wersji 2 (binarna), limity rozmiaru. |
-| `state.rs` | Globalne sygnały sieciowe (`NET_ADDRESS`, `NET_LAST_ERROR`), most do Nym. |
-| `nav.rs` | Nawigacja: zakładki, otwarty czat, aktywna usługa. |
-| `components/` | Małe komponenty wielokrotnego użytku: `Avatar`, `Badge`, `Markdown` (z GIF-ami), `Modal`, `QRCode`, `NetPill`. |
-| `views/` | Ekrany: `chats` (lista + stories + grupy/kanały), `chat_window` (rozmowa, media, tło, połączenia, kompozytor), `me` (ustawienia w sekcjach + hasło bazy), `discover` (hub usług: Iskra, Social, Blog, News…), `contacts`, `wallet`, `navbar`, `shell` (ekran blokady), `onboarding`. |
-| `assets/styling/app.css` | Wszystkie style: motywy, tła czatu, media, stories, ustawienia. |
-| `worker/` | Osobny crate: **rustowy Web Worker** kompresji obrazów (WASM). `worker/build.sh` buduje `out/*.js` + `out/*.wasm`, które `chat_window.rs` wkompilowuje przez `include_str!`/`include_bytes!`. |
-| `vendor/rustls-platform-verifier/` | Lokalny zamiennik (patch w `Cargo.toml`) weryfikatora TLS: korzenie Mozilli (`webpki-roots`) zamiast mostu JVM wymaganego przez oryginał na Androidzie (dx nie generuje komponentu Kotlin). |
+| `main.rs` | App startup, `souls://` scheme registration, i18n loading, `APP_NAME` (single source: `Cargo.toml`). |
+| `model.rs` | **All state and rules**: `State`, `Identity`, `Contact`, `ChatMessage`, `StoryMessage`, `WalletCard`, `SensitiveData`, `MlsGroup`, `Extensions`, themes, services, helper methods and tests. |
+| `store.rs` | Read/write of the `souls.db` database: Postcard v5, optional password encryption (ChaCha20-Poly1305 + iterated HKDF), v4 migration, legacy MessagePack v3 read, backup of corrupted files, export/import codecs. |
+| `media.rs` | **Media on disk**: large attachments (> 32 KB) live in `media/` next to the database; the message holds only a reference (magic + size + SHA-256). Lazy loading, export inlines media back into one file, GC of unreferenced files. Password-protected databases stay self-contained (media inside). |
+| `crypto.rs` | MLS: identity creation, KeyPackage, groups, encrypt/decrypt. |
+| `messaging.rs` | hello/welcome/mls protocol, handshake, sending and receiving messages. |
+| `network.rs` | Binary envelope (version 2), size limits, Nym backend. |
+| `state.rs` | Global network signals (`NET_ADDRESS`, `NET_LAST_ERROR`), bridge to Nym. |
+| `nav.rs` | Navigation: tabs, open chat, active service. |
+| `components/` | Small reusable components: `Avatar`, `Badge`, `Markdown` (with GIFs), `Modal`, `QRCode`, `NetPill`. |
+| `views/` | Screens: `chats` (list + stories + groups/channels), `chat_window` (conversation, media, wallpaper, calls, composer), `me` (settings sections + DB password), `discover` (services hub), `contacts`, `wallet`, `navbar`, `shell` (lock screen, history bridge), `onboarding`. |
+| `assets/styling/app.css` | All styles: themes, chat wallpapers, media, stories, settings. |
+| `worker/` | Separate crate: **Rust Web Worker** for image compression (WASM). `worker/build.sh` builds `out/*.js` + `out/*.wasm`, embedded by `chat_window.rs` with `include_str!`/`include_bytes!`. |
+| `vendor/rustls-platform-verifier/` | Local replacement (Cargo patch) of the TLS verifier: Mozilla roots (`webpki-roots`) instead of the JVM bridge the original needs on Android (dx does not generate the Kotlin component). |
+| `scripts/` | `build.sh` (web/desktop/android), `release.sh` (semver bump + tag), `android-icons.sh` (real launcher icon + versionCode). |
 
-## Platformy
+## Platforms
 
-- **Android** (`Dioxus.toml`): uprawnienia w `[permissions]` (kamera, mikrofon)
-  i `[android.permissions]` (raw), `[android.application] large_heap = true`.
-  Katalog danych: `/data/user/0/<pakiet>/files` (`store::data_dir` – `ProjectDirs`
-  na Androidzie wskazuje nieużywalne ścieżki). Przycisk „wstecz” obsługiwany
-  przez historię przeglądarki (`shell.rs`). Nie czytać `std::env::args()`
-  na Androidzie – proces zygoty dziedziczy śmieciowe `argc/argv` (panika
-  `capacity overflow`).
+- **Android** (`Dioxus.toml`): permissions in `[permissions]` (camera,
+  microphone) and `[android.permissions]` (raw), `[android.application]
+  large_heap = true`. Data directory: `/data/user/0/<package>/files`
+  (`store::data_dir` - `ProjectDirs` points at unwritable paths on Android).
+  The back button is handled through browser history (`shell.rs`).
+  Never call `std::env::args()` on Android: the zygote process leaves garbage
+  `argc/argv` (panic `capacity overflow`).
+- **Desktop** (Linux): data in `~/.local/share/fearlesschat` (the old
+  `soulschat` directory is migrated automatically), `.desktop` entry and
+  hicolor icon are written at startup.
 
-## Konwencje
+## Conventions
 
-- Każde nowe pole `State`/`Contact`/`Identity` dostaje `#[serde(default)]` →
-  stare bazy dalej się czytają (postcard + serde).
-- Sygnały Dioxusa są `Copy`; w domknięciach kopiujemy je do `let mut x = x;`,
-  żeby domknięcie było `Fn`, a nie `FnMut`.
-- Teksty UI wyłącznie przez `tid!("klucz")`; klucze dodajemy do
-  `locales/pl-PL.ftl` i `locales/en-US.ftl` (reszta języków dziedziczy EN).
-- Limity sieci: `MAX_TEXT_CHARS` (network.rs), 32 KB na załącznik przez mixnet
-  (chat_window.rs). Lokalnie/notatki bez limitu. Za duże obrazy są zmniejszane
-  (canvas) przed wysłaniem, zamiast odrzucane.
-- Grupy i kanały: `Contact::is_group` / `is_channel`, `group_key`,
-  `member_addresses` (adresy Nym członków) i `mls_group_id` (wspólna grupa MLS).
-  `messaging::start_group` tworzy **jedną grupę MLS** z wszystkimi członkami
-  (OpenMLS `add_members`), wysyła ten sam Welcome do wszystkich i informację
-  o składzie. Każda wiadomość jest szyfrowana **raz** (`crypto::encrypt_in_group`)
-  i wysyłana do wszystkich adresów; odbiór rozpoznaje grupę po `group_id`
-  wyciągniętym z wiadomości MLS (`crypto::message_group_id`), a następnie
-  kieruje ją do kontaktu-grupy (prefiks `\u{1}gr2…` / `\u{1}ch2…`).
-  Kanał: tylko właściciel pisze. Stare grupy fan-out działają dalej.
-- Media: typ pliku rozpoznawany po nagłówku bajtów (`sniff_mime`), bo systemowe
-  okno wyboru pliku często go nie podaje. Każdy załącznik jest kodowany RAZ i
-  trzymany jako krótki blob URL (`window.__media`, cache w `media_done`, zwalniany
-  po wyjściu z rozmowy), a nie jako ogromny data URL w DOM - to klucz do
-  płynności dużych czatów, GIF-ów i zmiany tapety. Duże załączniki są
-  **strumieniowane z dysku** (`media.rs`): w bazie zostaje 78-bajtowa referencja,
-  bajty są czytane dopiero przy podglądzie. Kompresja obrazów (skalowanie +
-  WebP/JPEG) dzieje się w **rustowym Web Workerze WASM** (`worker/`,
-  `worker/build.sh` buduje `out/*.js` + `out/*.wasm`, wkompilowane w aplikację);
-  `IMAGE_WORKER_JS` (OffscreenCanvas) jest tylko awaryjnym fallbackiem.
-  Podgląd: klik w obraz albo ⤢ → lightbox z zoomem, zapisem klatki i własnym
-  pełnym ekranem.
-- Kompozytor (`Composer`) ma własny stan, więc pisanie nie przerysowuje
-  historii. Tło czatu: kolor, preset, obraz/GIF albo film z pliku
+- **Database compatibility**: Postcard has no field names, so a new field in
+  the middle of a struct breaks old databases. New top-level `State` fields go
+  **at the end** with `#[serde(default)]`; nested metadata goes into
+  `State.ext` (MessagePack, see `Extensions`). Never reorder existing fields.
+- Dioxus signals are `Copy`; inside closures we copy them into `let mut x = x;`
+  so the closure stays `Fn` instead of `FnMut`.
+- UI strings only through `tid!("key")`; keys are added to `locales/pl-PL.ftl`
+  and `locales/en-US.ftl` (other languages fall back to English).
+- Network limits: `MAX_TEXT_CHARS` (network.rs), 32 KB per attachment through
+  the mixnet (chat_window.rs). Local notes/self chat have no limit. Oversized
+  images are compressed before sending instead of being rejected.
+- Groups and channels: `Contact::is_group` / `is_channel`, `group_key`,
+  `member_addresses` (Nym addresses of members) and `mls_group_id` (the shared
+  MLS group). `messaging::start_group` creates **one MLS group** with all
+  members (OpenMLS `add_members`), sends the same Welcome to everyone and a
+  membership notice. Every message is encrypted **once**
+  (`crypto::encrypt_in_group`) and sent to all addresses; the receiver
+  recognizes the group by the `group_id` extracted from the MLS message
+  (`crypto::message_group_id`) and routes it to the group contact
+  (`\u{1}gr2…` / `\u{1}ch2…` prefixes). Channels: only the owner can post.
+  Old fan-out groups keep working.
+- Media: the file type is sniffed from the bytes (`sniff_mime`) because system
+  file pickers often do not provide it. Each attachment is encoded ONCE and kept
+  as a short blob URL (`window.__media`, cached in `media_done`, released when
+  leaving the chat) instead of a huge data URL in the DOM - this is the key to
+  smooth large chats, GIFs and wallpaper changes. Large attachments are
+  **streamed from disk** (`media.rs`): the database keeps a 78-byte reference and
+  the bytes are read only when previewed. Image compression (resize + WebP/AVIF/
+  JPEG) happens in the **Rust Web Worker WASM** (`worker/`, `worker/build.sh`
+  builds `out/*.js` + `out/*.wasm`, embedded in the app); `IMAGE_WORKER_JS`
+  (OffscreenCanvas) is only an emergency fallback. Preview: click an image or ⤢
+  → lightbox with zoom, frame export and our own fullscreen.
+- The composer (`Composer`) has its own state, so typing does not re-render the
+  history. Chat wallpaper: color, preset, image/GIF or video from a file
   (`Contact::wallpaper`: `#hex`, `img:<data url>`, `vid:<data url>`).
-- Tekst/JSON w załączniku ma podgląd w dymku i rozwinięcie do pełnej treści.
-- Baza: nowe pola struktur dopisujemy **na końcu** (Postcard nie zna nazw pól).
+- Text/JSON attachments get a preview in the bubble with expand-to-full content.
+- Stories: text or media (`img:`/`vid:` prefix in the body), TTL-based expiry.
 
-## Znane miejsca złożone (kandydaci do uproszczenia)
+## Known complex spots (refactor candidates)
 
-1. `views/me.rs` – wszystkie sekcje w jednym komponencie; przy dalszym
-   rozroście rozbić na `MeAccount`, `MeAppearance`, `MePrivacy`, `MeData`.
-2. `views/chat_window.rs` – duży komponent; media/lightbox i tło czatu można
-   wydzielić do `components/media.rs` i `components/wallpaper.rs`.
-3. `discover.rs` – treści demo (blog/news/profile) trzymane w tym samym pliku;
-   przy prawdziwym źródle treści przenieść do osobnych modułów.
-4. `messaging.rs` – protokół ręczny; każda zmiana formatu koperty wymaga
-   podbicia wersji w `network.rs` i testu roundtrip.
+1. `views/me.rs` – all sections in one component; split into `MeAccount`,
+   `MeAppearance`, `MePrivacy`, `MeData` as it grows.
+2. `views/chat_window.rs` – large component; media/lightbox and the wallpaper
+   could move to `components/media.rs` and `components/wallpaper.rs`.
+3. `discover.rs` – demo content (blog/news/profile) lives in the same file;
+   move it out when a real content source appears.
+4. `messaging.rs` – hand-rolled protocol; every envelope format change needs a
+   version bump in `network.rs` and a roundtrip test.

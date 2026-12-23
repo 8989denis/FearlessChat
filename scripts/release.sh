@@ -7,7 +7,7 @@
 #   ./scripts/release.sh major
 #   ./scripts/release.sh 1.4.0     # konkretna wersja
 #
-# Publikacja: git push origin main --tags
+# Publikacja: git push origin stable --tags
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -46,4 +46,4 @@ cargo update --offline -p "$(grep -m1 '^name = ' Cargo.toml | cut -d'"' -f2)" >/
 git add Cargo.toml Cargo.lock Dioxus.toml
 git commit -m "chore(release): v$NEW"
 git tag -a "v$NEW" -m "FearlessChat v$NEW"
-echo "gotowe: v$NEW (push: git push origin main --tags)"
+echo "gotowe: v$NEW (push: git push origin stable --tags)"

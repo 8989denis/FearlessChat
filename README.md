@@ -123,7 +123,7 @@ privately.
 ## Contributing
 
 All contributions go through issues and pull requests - see
-[CONTRIBUTING.md](CONTRIBUTING.md). `main` is protected.
+[CONTRIBUTING.md](CONTRIBUTING.md). `stable` is protected.
 
 ## License
 
