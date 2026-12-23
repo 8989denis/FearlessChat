@@ -562,3 +562,5 @@ attach-media = Foto o vídeo
 attach-file = Archivo
 attach-location = Ubicación
 app-unlock-biometric = Desbloquear con huella
+
+media-unavailable = Attachment unavailable

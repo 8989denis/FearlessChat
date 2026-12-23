@@ -55,11 +55,6 @@ class MainActivity : WryActivity() {
         }
 
     private var pendingAccept: String? = null
-    private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            // Nawet po odmowie otwieramy picker: SAF da dostęp do wybranego pliku.
-            openPicker(pendingAccept)
-        }
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -158,14 +153,9 @@ class MainActivity : WryActivity() {
         fun pickFile(accept: String?) {
             runOnUiThread {
                 pendingAccept = accept
-                val missing = requiredMediaPermissions().filter {
-                    checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-                }
-                if (missing.isEmpty()) {
-                    openPicker(accept)
-                } else {
-                    permissionLauncher.launch(missing.toTypedArray())
-                }
+                // SAF (ACTION_OPEN_DOCUMENT) daje dostęp tylko do wybranego pliku -
+                // uprawnienia do całego magazynu/mediów nie są potrzebne.
+                openPicker(accept)
             }
         }
 
@@ -220,17 +210,6 @@ class MainActivity : WryActivity() {
             }
         }
     }
-
-    private fun requiredMediaPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) {
-            arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO,
-            )
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
 
     private fun openPicker(accept: String?) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {

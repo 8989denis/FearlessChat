@@ -56,7 +56,7 @@ the web.
 - stories (text or photo/video, TTL)
 - wallet cards, sensitive data, multiple identities
 - QR invites (`souls://chat/<nym address>`), clipboard, deep links
-- Android arm64 with minimal permissions (camera/microphone only for calls)
+- Android arm64 with minimal permissions (camera/microphone for calls, notifications; files via SAF)
 
 ## Install
 

@@ -655,20 +655,31 @@ pub fn flush_pending(state: &mut Signal<State>, contact_id: &str) {
     if !ready || !valid_address(&address) {
         return;
     }
-    let pending: Vec<(String, ChatPayload)> = {
+    let (pending, unreadable): (Vec<(String, ChatPayload)>, usize) = {
         let snapshot = state();
-        snapshot
-            .pending_for(contact_id)
-            .into_iter()
-            .map(|m| {
-                let payload = match &m.attachment {
-                    Some(attachment) => ChatPayload::File(crate::media::resolved(attachment)),
-                    None => ChatPayload::Text(m.body.clone()),
-                };
-                (m.id.clone(), payload)
-            })
-            .collect()
+        let mut pending = Vec::new();
+        let mut unreadable = 0;
+        for m in snapshot.pending_for(contact_id) {
+            let payload = match &m.attachment {
+                Some(attachment) => match crate::media::resolved(attachment) {
+                    Some(attachment) => ChatPayload::File(attachment),
+                    // Plik zaginął albo nie zgadza się z hashem - nie wysyłamy
+                    // pustej załącznika i zostawiamy wiadomość w poczekalni.
+                    None => {
+                        unreadable += 1;
+                        continue;
+                    }
+                },
+                None => ChatPayload::Text(m.body.clone()),
+            };
+            pending.push((m.id.clone(), payload));
+        }
+        (pending, unreadable)
     };
+    if unreadable > 0 {
+        *NET_LAST_ERROR.write() =
+            Some("Nie można odczytać załącznika z dysku".to_string());
+    }
     if pending.is_empty() {
         return;
     }

@@ -143,15 +143,16 @@ pub(crate) fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
 
 /// Bajty załącznika. Duży plik z dysku czytamy w osobnym wątku, żeby
 /// przewijanie historii z filmami nie zamrażało UI.
-async fn read_attachment(attachment: Attachment) -> Vec<u8> {
+async fn read_attachment(attachment: Attachment) -> Option<Vec<u8>> {
     if attachment.external_ref().is_none() {
-        return attachment.data;
+        return Some(attachment.data);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         tokio::task::spawn_blocking(move || crate::media::resolve(&attachment))
             .await
-            .unwrap_or_default()
+            .ok()
+            .flatten()
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -233,7 +234,11 @@ pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
 
 /// Otwiera plik w aplikacji systemowej (pobranie przez blob URL).
 fn download_file(attachment: &Attachment) {
-    let b64 = STANDARD.encode(&crate::media::resolve(attachment));
+    let Some(bytes) = crate::media::resolve(attachment) else {
+        *crate::state::NET_LAST_ERROR.write() = Some(tid!("media-unavailable").to_string());
+        return;
+    };
+    let b64 = STANDARD.encode(&bytes);
     let mime = safe_mime(&attachment.mime);
     let js = format!(
         r#"
@@ -342,7 +347,10 @@ pub fn ChatWindow() -> Element {
         let mut done = media_done;
         spawn(async move {
             for (id, mime, attachment) in media {
-                let bytes = read_attachment(attachment).await;
+                let Some(bytes) = read_attachment(attachment).await else {
+                    done.write().insert(id.clone());
+                    continue;
+                };
                 done.write().insert(id.clone());
                 let mime = safe_mime(&mime);
                 let b64 = STANDARD.encode(&bytes);
@@ -744,7 +752,8 @@ pub fn ChatWindow() -> Element {
         if !attachment.mime.starts_with("image/") {
             return None;
         }
-        Some(data_url(&attachment.mime, &crate::media::resolve(attachment)))
+        let bytes = crate::media::resolve(attachment)?;
+        Some(data_url(&attachment.mime, &bytes))
     });
 
     // Wideo/audio w powiększeniu: data URL bywa czarny w WebView, więc
@@ -780,6 +789,9 @@ pub fn ChatWindow() -> Element {
             if lightbox.peek().as_deref() != Some(mid.as_str()) {
                 return;
             }
+            let Some(bytes) = bytes else {
+                return;
+            };
             let b64 = STANDARD.encode(&bytes);
             let js = format!(
                 r#"
@@ -1080,7 +1092,8 @@ pub fn ChatWindow() -> Element {
                                                         | "py" | "sh" | "ini"
                                                 );
                                             let text_body = if is_text && attachment.size_bytes() <= 300_000 {
-                                                Some(String::from_utf8_lossy(&crate::media::resolve(attachment)).to_string())
+                                                crate::media::resolve(attachment)
+                                                    .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
                                             } else {
                                                 None
                                             };
@@ -3032,10 +3045,17 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
                                                 .iter()
                                                 .find(|m| m.id == message_id)
                                                 .and_then(|m| m.attachment.as_ref())
-                                                .map(crate::media::resolve)
-                                                .unwrap_or_default();
-                                            if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
-                                                saved.set(Some(path));
+                                                .and_then(crate::media::resolve);
+                                            match bytes {
+                                                Some(bytes) => {
+                                                    if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
+                                                        saved.set(Some(path));
+                                                    }
+                                                }
+                                                None => {
+                                                    *crate::state::NET_LAST_ERROR.write() =
+                                                        Some(tid!("media-unavailable").to_string());
+                                                }
                                             }
                                         },
                                         {tid!("files-download")}

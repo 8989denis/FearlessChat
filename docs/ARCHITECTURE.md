@@ -196,7 +196,7 @@ The envelope is binary (`postcard`), no JSON:
 
 ### M8 - Mobile
 - [x] Android build (arm64) with real device testing,
-- [x] minimal permissions (camera/microphone requested on use),
+- [x] minimal permissions (camera/microphone requested on use, notifications on 13+; files via SAF, no storage permissions),
 - [x] back button navigation,
 - [ ] iOS, keystore/Keychain, background life, notifications (without leaking
   content), battery, foreground service for the mixnet.
