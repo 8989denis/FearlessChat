@@ -1,252 +1,261 @@
-# SoulsChat — architektura i plan
+# FearlessChat - architecture and plan
 
-Dokument opisuje docelowy kształt aplikacji, obecny stan oraz świadome kompromisy.
-Aplikacja ma być **local-first**: dane i tożsamości żyją na urządzeniu użytkownika,
-a komunikacja nie wymaga serwera, który trzeba utrzymywać.
+This document describes the intended shape of the app, what exists today and the
+deliberate trade-offs. The app is **local-first**: data and identities live on
+the user's device and communication does not require a server we have to
+maintain.
 
-> Zasada: **żadnej funkcji nie udajemy**. To, czego nie da się zrobić uczciwie
-> (płatności, weryfikacja dowodem, anonimowość gwarantowana), jest opisane jako
-> etap z dependencies prawnymi/technicznymi — nie jako działająca atrapa.
+> Rule: **we never fake a feature**. What cannot be done honestly (payments,
+> government-ID verification, guaranteed anonymity) is described as a stage with
+> legal/technical dependencies - never as a working mock.
 
-## 1. Mapa produktu
+## 1. Product map
 
-| Moduł | Rola | Transport / dane | Status |
+| Module | Role | Transport / data | Status |
 |---|---|---|---|
-| **Czaty** | prywatne rozmowy 1:1 | Nym mixnet (tekst), lokalna historia | MVP działa lokalnie; wysyłka przez Nym po połączeniu |
-| **Kontakty / tożsamości** | wiele tożsamości, przełączanie, książka adresowa | lokalnie | MVP |
-| **Iskra (randki)** | deck profili, dopasowania, czat | docelowo Nym + opt-in katalog | hub Odkrywaj: talia, polubienia, info; patrz roadmapa |
-| **Społeczności** | publiczne profile, feedy, grupy | Nostr relays + Blossom (media) | hub Odkrywaj: opis kanałów; implementacja w toku |
-| **Portfel** | płatności P2P (tipy, płatności) | Lightning (NWC/LNURL) | projekt; wymaga decyzji prawnych |
-| **Weryfikacja** | plakietka „verified” | credentiale (OpenID4VC/SD-JWT) od issuera | projekt; wymaga partnera (np. mObywatel/eIDAS) |
+| **Chats** | private 1:1 conversations | Nym mixnet (text), local history | MVP works locally; sending through Nym once connected |
+| **Contacts / identities** | many identities, switching, address book | local | MVP |
+| **Spark (dating)** | profile deck, matches, chat | eventually Nym + opt-in directory | Discover hub: deck, likes, info; see roadmap |
+| **Communities** | public profiles, feeds, groups | Nostr relays + Blossom (media) | Discover hub: channel descriptions; implementation in progress |
+| **Wallet** | P2P payments (tips, payments) | Lightning (NWC/LNURL) | design; needs legal decisions |
+| **Verification** | "verified" badge | credentials (OpenID4VC/SD-JWT) from an issuer | design; needs a partner (e.g. mObywatel/eIDAS) |
 
-## 2. Zasady techniczne
+## 2. Technical principles
 
-1. **Dane lokalne.** Każda tożsamość ma własny profil, kontakty i historię rozmów.
-   Wszystko jest w **jednym binarnym pliku bazy** `souls.db` (nagłówek `SCDB`
-   + wersja formatu + `postcard`), zapisywanym atomowo. Docelowo szyfrowanie
-   całości (Argon2id + AEAD); dziś plik nie jest szyfrowany hasłem.
-   Zmiana layoutu danych podnosi `FORMAT_VERSION`; niezgodna baza nie jest
-   nadpisywana, tylko odkładana jako `souls.db.corrupt` (migracje w M1).
-   Wyjątki poza kontrolą aplikacji: klient Nym trzyma własne poświadczenia
-   w podkatalogu `nym-client`, a uszkodzona baza jest odkładana jako
-   `souls.db.corrupt` zamiast być nadpisana.
-2. **Otwarte protokoły.** Tożsamość publiczna = para kluczy (Nostr/secp256k1),
-   profil = NIP-01 kind 0, przenoszalny przez `npub`/`nsec` lub eksport/import.
-   Prywatne rozmowy nie idą przez publiczne relaye — idą przez mixnet.
-3. **Mixnet to nie magazyn.** Nym nie ma store-and-forward. Wiadomość do offline
-   odbiorcy wymaga **skrzynki** (mailbox) na zawsze dostępnym węźle — najlepiej
-   self-hosted/community, nigdy centralnym dla całej sieci. Do czasu jej powstania
-   wiadomość czeka w kolejce nadawcy i jest wysyłana po połączeniu.
-4. **Media poza mixnetem.** Mixnet ma małą przepustowość i duże opóźnienia.
-   Zdjęcia/pliki: szyfrowane po stronie klienta, trzymane na Blossom/IPFS lub
-   wysyłane bezpośrednio (WebRTC) — przez mixnet leci tylko link/hash + klucz.
-5. **Bez serwera, ale nie bez infrastruktury.** „Brak serwera” oznacza brak
-   własnego backendu aplikacji. Zostają: węzły mixnetu, relaye Nostr, ewentualna
-   skrzynka offline — wybierane przez użytkownika, wymienne.
-6. **Wiele tożsamości = wiele osobowości.** Każda tożsamość ma osobne kontakty,
-   historię i profil; można je łączyć z jednym urządzeniem (lokalny keystore).
-   Domyślnie brak łączenia tożsamości (unlinkability).
+1. **Local data.** Every identity has its own profile, contacts and history.
+   Everything lives in **one binary database file** `souls.db` (header `SCDB`
+   + format version + `postcard`), written atomically. The whole file can be
+   encrypted with a password (ChaCha20-Poly1305 + iterated HKDF-SHA256); the key
+   is kept only in memory for the session. A layout change bumps
+   `FORMAT_VERSION`; an incompatible database is never overwritten, it is moved
+   aside as `souls.db.corrupt` (v4 databases migrate automatically).
+   Large media is not kept in the database: it lives in `media/` next to it and
+   the message holds a small SHA-256 reference (`src/media.rs`).
+2. **Open protocols.** Public identity = key pair, profile = NIP-01 kind 0,
+   portable through `npub`/`nsec` or export/import. Private conversations do
+   not go through public relays - they go through the mixnet.
+3. **The mixnet is not a storage.** Nym has no store-and-forward. A message to
+   an offline recipient needs a **mailbox** on an always-available node -
+   preferably self-hosted/community, never central for the whole network.
+   Until it exists, the message waits in the sender's queue.
+4. **Media outside the mixnet.** The mixnet has low throughput and high
+   latency. Photos/files: client-side encrypted, on Blossom/IPFS or sent
+   directly (WebRTC) - only a link/hash + key goes through the mixnet.
+5. **No server, but not without infrastructure.** "No server" means no
+   application backend of our own. What remains: mixnet nodes, Nostr relays,
+   an optional offline mailbox - chosen by the user, replaceable.
+6. **Many identities = many personalities.** Every identity has separate
+   contacts, history and profile; they can be combined on one device (local
+   keystore). By default nothing links identities (unlinkability).
 
-## 3. Warstwy
+## 3. Layers
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ Dioxus 0.7 UI (desktop WebView / Android / web preview)  │
+│ Dioxus 0.7 UI (desktop WebView / Android / web preview)   │
 ├──────────────────────────────────────────────────────────┤
-│ views/            Czaty, Kontakty, Iskra, Społeczności,   │
-│                   Portfel, Profil/Ustawienia              │
+│ views/          Chats, Contacts, Spark, Communities,      │
+│                 Wallet, Profile/Settings                  │
 ├──────────────────────────────────────────────────────────┤
-│ state.rs          sygnały globalne: sesja, status sieci,  │
-│                   aktywna tożsamość, czaty                │
-│ store.rs          AppState: identities/contacts/messages  │
-│                   + load/save (native: souls.db, web: LS) │
+│ state.rs        global signals: network status, bridge    │
+│                 thread ↔ UI                              │
+│ store.rs        State: identities/contacts/messages       │
+│                 + load/save (native: souls.db, web: LS)   │
 ├──────────────────────────────────────────────────────────┤
-│ crypto.rs         MLS (OpenMLS): klucze, grupy, E2EE      │
-│ messaging.rs      handshake hello/welcome/mls, kolejka    │
-│ network.rs        NymClient (natywnie) / stub (web)       │
-│                   binarna koperta, statusy                │
+│ crypto.rs       MLS (OpenMLS): keys, groups, E2EE          │
+│ messaging.rs    hello/welcome/mls handshake, queue         │
+│ network.rs      NymClient (native) / stub (web)            │
+│                 binary envelope, statuses                  │
 ├──────────────────────────────────────────────────────────┤
-│ platforma         katalog danych (directories), klucze    │
+│ platform        data directory (store::data_dir), keys     │
 └──────────────────────────────────────────────────────────┘
 ```
 
-### Koperta wiadomości (v2)
+### Message envelope (v2)
 
-Koperta jest binarna (`postcard`), bez JSON:
+The envelope is binary (`postcard`), no JSON:
 `v: u8`, `kind: u8` (1 hello / 2 welcome / 3 mls), `from: String`
-(adres Nym nadawcy), `name: String`, `ts: i64`, `payload: Vec<u8>`
-(KeyPackage / Welcome / wiadomość MLS).
+(sender Nym address), `name: String`, `ts: i64`, `payload: Vec<u8>`
+(KeyPackage / Welcome / MLS message).
 
-- `from` to tylko adres zwrotny Nym. **Tożsamość uwierzytelnia MLS** (podpis
-  klucza z credentialu), a nie koperta.
-- Obce lub nieznane dane są ignorowane; nie ma już akceptacji starego formatu.
-- `hello` = nasz KeyPackage, `welcome` = zaproszenie do grupy MLS,
-  `mls` = zaszyfrowana wiadomość aplikacyjna.
-- Stara koperta v1 (`text`) jest rozpoznawana, ale **odrzucana** jako rozmowa:
-  nie pokazujemy niezaszyfrowanych wiadomości jako czatu.
-- Limit tekstu: 4000 znaków (miękki limit UI); reszta przez media.
+- `from` is only the Nym return address. **MLS authenticates the identity**
+  (signature of the credential key), not the envelope.
+- Foreign or unknown data is ignored; the old format is no longer accepted.
+- `hello` = our KeyPackage, `welcome` = invitation to the MLS group,
+  `mls` = encrypted application message.
+- The old v1 envelope (`text`) is recognized but **rejected** as a conversation:
+  we do not show unencrypted messages as chat.
+- Text limit: 4000 characters (soft UI limit); the rest goes through media.
 
 ### E2EE (MLS / OpenMLS)
 
-- Każda tożsamość ma własny magazyn MLS (klucz podpisujący Ed25519 + grupy +
-  KeyPackages); każda rozmowa z kontaktem to osobna grupa MLS.
+- Every identity has its own MLS store (Ed25519 signature key + groups +
+  KeyPackages); every conversation with a contact is its own MLS group.
 - Ciphersuite: `MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519`
-  (X25519 + ChaCha20-Poly1305 + Ed25519).
-- Handshake: A wysyła `hello` ze swoim KeyPackage, B odpowiada swoim.
-  Grupę tworzy strona z mniejszym kluczem publicznym (deterministyczne,
-  brak wyścigu dwóch grup), wysyła `welcome`, druga strona dołącza.
-- Wiadomości napisane przed ustanowieniem grupy czekają jako `Pending`
-  i są szyfrowane po dołączeniu.
-- Stan MLS jest zapisany w lokalnym pliku jako migawka magazynu (base64),
-  więc kryptografia odtwarza się po restarcie.
-- Ograniczenia MVP: mixnet nie przechowuje wiadomości (obie strony muszą być
-  online), brak rotacji kluczy przy wielu urządzeniach, lokalna baza nie jest
-  jeszcze szyfrowana hasłem. To etapy M1/M3.
+  (X25519 + ChaCha20-Poly1305 + Ed25519). A hybrid post-quantum suite
+  (ML-KEM-768 + X25519) is planned - OpenMLS already supports it behind a
+  feature flag that we still have to enable.
+- Handshake: A sends `hello` with its KeyPackage, B answers with its own.
+  The side with the smaller public key creates the group (deterministic, no
+  race of two groups) and sends `welcome`, the other side joins.
+- Messages written before the group exists wait as `Pending` and are encrypted
+  after joining.
+- MLS state is stored in the local database as a store snapshot (base64), so
+  cryptography survives restarts.
+- MVP limits: the mixnet stores nothing (both sides must be online), no key
+  rotation for multiple devices. This is M1/M3 work.
 
-### Tożsamość i weryfikacja
+### Identity and verification
 
-- Klucz główny MLS (Ed25519) + lokalny keystore; docelowo także secp256k1/Nostr
-  dla przenośności profilu.
-- `verified` to **credential**, nie flaga w profilu: issuer (np. rządowy/eIDAS)
-  podpisuje atestację („ten klucz należy do osoby pełnoletniej, obywatel PL”),
-  użytkownik ujawnia tylko potrzebne pola (selective disclosure).
-- Bez issuera nie ma weryfikacji. Dlatego w UI plakietka jest opisana jako
-  „w przygotowaniu”, a nie pokazywana jako osiągnięta.
-- Weryfikacja dowodu = przetwarzanie danych osobowych; wymaga RODO, umowy
-  z issuerem i testu bezpieczeństwa. Nie robimy tego „na skróty” w kliencie.
+- Main MLS key (Ed25519) + local keystore; eventually also secp256k1/Nostr for
+  profile portability.
+- `verified` is a **credential**, not a profile flag: an issuer (e.g.
+  government/eIDAS) signs an attestation ("this key belongs to an adult
+  citizen"), and the user discloses only the needed fields (selective
+  disclosure).
+- Without an issuer there is no verification. That is why the badge is shown
+  as "in preparation", not as achieved.
+- ID verification means processing personal data; it requires GDPR, an
+  agreement with the issuer and a security review. We do not do it "the short
+  way" in the client.
 
-### Płatności
+### Payments
 
-- Tylko non-custodial: Lightning Network, portfel użytkownika przez **Nostr Wallet
-  Connect (NIP-47)** lub LNURL; aplikacja nigdy nie trzyma środków.
-- Bariery: regulacje (VASP/KYC/AML przy pośrednictwie), podatki, App Store,
-  obsługa błędów płatności. Start: tipy/invoice, nie „bank w aplikacji”.
-- Żadnych fałszywych sald w UI.
+- Non-custodial only: Lightning Network, the user's wallet via **Nostr Wallet
+  Connect (NIP-47)** or LNURL; the app never holds funds.
+- Barriers: regulation (VASP/KYC/AML when intermediating), taxes, app stores,
+  payment error handling. Start with tips/invoices, not a "bank in the app".
+- No fake balances in the UI.
 
-## 4. Bezpieczeństwo i prywatność — model zagrożeń
+## 4. Security and privacy - threat model
 
-| Zagrożenie | Dziś | Docelowo |
+| Threat | Today | Target |
 |---|---|---|
-| podsłuch sieci | Nym mixnet + E2EE MLS (1:1) | + rotacja kluczy, grupy |
-| metadata (kto, kiedy) | Nym ukrywa IP i trasę; korelacja czasowa możliwa | padding, opóźnienia, batche |
-| kradzież telefonu | brak szyfrowania lokalnego pliku | SQLCipher/Argon2id + biometria systemowa |
-| podszycie się | MLS uwierzytelnia nadawcę w grupie | TOFU/QR z fingerprintem klucza |
-| spam/sybil | brak | koszt/allowlista, rate limit, blokady |
-| złośliwe media | brak obsługi | sandbox, limity, skanowanie po stronie klienta |
-| dostawca relay/skrzynki | brak | wybór wielu, treść E2EE, minimalne metadane |
-| prawo | brak płatności/weryfikacji | konsultacja prawna przed wdrożeniem |
+| network eavesdropping | Nym mixnet + MLS E2EE | + key rotation, groups |
+| metadata (who, when) | Nym hides IP and route; time correlation possible | padding, delays, batching |
+| phone theft | optional password encryption of the local DB | SQLCipher/Argon2id + system biometrics |
+| impersonation | MLS authenticates the sender in a group | TOFU/QR with key fingerprint |
+| spam/sybil | none | cost/allowlist, rate limits, blocking |
+| malicious media | none | sandboxing, limits, client-side scanning |
+| relay/mailbox provider | none | many choices, E2EE content, minimal metadata |
+| law | no payments/verification | legal advice before shipping |
 
-## 5. Roadmapa
+## 5. Roadmap
 
-### M0 — porządki (ten etap)
-- [x] kopia projektu, zachowanie historii git,
-- [x] rozdzielenie UI i sieci; web bez Nym (stub), natywnie Nym,
-- [x] lokalny stan (tożsamości, kontakty, wiadomości) z zapisem,
-- [x] wiele tożsamości i przełączanie,
-- [x] czat per kontakt (koniec globalnych wiadomości), statusy wysyłki,
-- [x] kontakty z adresem Nym + QR własnego adresu,
-- [x] shell 5 modułów + uczciwe statusy modułów,
-- [x] i18n PL/EN dla nowych ekranów,
-- [x] E2EE 1:1 przez MLS (OpenMLS): handshake przez mixnet, szyfrowanie wiadomości,
-- [x] hub usług w Odkrywaj (kontekstowy dolny pasek) + motywy (6) i wybór języka,
-- [x] rozmowa ze sobą (notatki) domyślnie dla każdej tożsamości, bez sieci,
-- [x] czat: Markdown (bez zależności), emoji, załączniki plikowe (limit mixnetu),
-- [x] jeden binarny plik bazy (`souls.db`, `postcard`, wersjonowany format),
-- [x] dokumentacja architektury i protokołu.
+### M0 - cleanup (done)
+- [x] project copy, git history preserved,
+- [x] UI/network split; web without Nym (stub), native Nym,
+- [x] local state (identities, contacts, messages) with persistence,
+- [x] many identities and switching,
+- [x] per-contact chat, delivery statuses,
+- [x] contacts with a Nym address + QR of our own address,
+- [x] 5-module shell + honest module statuses,
+- [x] i18n (12+ languages),
+- [x] 1:1 E2EE through MLS (OpenMLS): handshake through the mixnet,
+- [x] services hub in Discover + themes and language choice,
+- [x] self chat (notes) by default for every identity, no network,
+- [x] chat: Markdown (no dependencies), emoji, file attachments (mixnet limit),
+- [x] one binary database file (`souls.db`, `postcard`, versioned format),
+- [x] architecture and protocol documentation.
 
-### M1 — trwałość i zaufanie
-- SQLite (rusqlite) + migracje; szyfrowanie lokalne (Argon2id + ChaCha20-Poly1305).
-- QR z fingerprintem klucza MLS; TOFU i ostrzeżenie o zmianie klucza.
-- Eksport/import tożsamości (plik + QR), kopie zapasowe.
-- Testy jednostkowe store/protokołu; CI.
+### M1 - durability and trust
+- [x] local DB encryption with a password (ChaCha20-Poly1305 + iterated HKDF),
+- [x] export/import of conversations as one file (optionally encrypted),
+- [x] unit tests for store/protocol; CI,
+- [ ] QR with the MLS key fingerprint; TOFU and key-change warning,
+- [ ] identity export/import (file + QR), backups UI.
 
-### M2 — tożsamość publiczna (Nostr)
-- secp256k1, `npub`/`nsec`, kind 0, NIP-05, publikacja na wybranych relayach.
-- Eksport profilu do Nostr i import z Nostr; wiele tożsamości bez łączenia.
-- Media: szyfrowane pliki na Blossom; przez mixnet tylko wskaźnik.
+### M2 - public identity (Nostr)
+- secp256k1, `npub`/`nsec`, kind 0, NIP-05, publishing to chosen relays.
+- Export profile to Nostr and import from Nostr; many identities without linking.
+- Media: encrypted files on Blossom; only a pointer through the mixnet.
 
-### M3 — offline i niezawodność
-- Skrzynka (mailbox) jako osobny, wymienny proces/węzeł; store-and-forward.
-- Kolejka wychodząca z retry, potwierdzenia dostarczenia, idempotencja.
-- Wersjonowanie protokołu, migracje, obsługa wielu urządzeń.
+### M3 - offline and reliability
+- Mailbox as a separate, replaceable process/node; store-and-forward.
+- Outgoing queue with retry, delivery acknowledgements, idempotency.
+- Protocol versioning, migrations, multi-device support.
 
-### M4 — Iskra (randki)
-- Profil randkowy jako osobna, opcjonalna warstwa nad tożsamością.
-- Odkrywanie: (a) invite/QR, (b) opt-in katalog na relayu, (c) rekomendacje
-  po stronie klienta bez wysyłania całej bazy.
-- Dopasowanie = podpisane „tak” obu stron; czat przez mixnet; blokady/report.
+### M4 - Spark (dating)
+- Dating profile as a separate, optional layer over an identity.
+- Discovery: (a) invite/QR, (b) opt-in directory on a relay, (c) client-side
+  recommendations without uploading the whole database.
+- Match = signed "yes" from both sides; chat through the mixnet; blocking/reporting.
 
-### M5 — Społeczności
-- Publiczne feedy i grupy (NIP-28/29 lub MLS dla E2EE grup).
-- Profile społeczności, moderacja lokalna/community, brak globalnej cenzury.
-- Media E2EE: szyfrowane pliki na Blossom, klucz przez MLS.
+### M5 - Communities
+- Public feeds and groups (NIP-28/29 or MLS for E2EE groups).
+- Community profiles, local/community moderation, no global censorship.
+- E2EE media: encrypted files on Blossom, key through MLS.
 
-### M6 — Portfel
-- NWC (NIP-47) / LNURL; płatności i tipy; stany błędów; brak custody.
-- Konsultacja prawna i decyzja o zakresie (czy w ogóle pośredniczymy).
+### M6 - Wallet
+- NWC (NIP-47) / LNURL; payments and tips; error states; no custody.
+- Legal advice and a decision on scope (do we intermediate at all?).
 
-### M7 — Weryfikacja
-- Wybór issuera i formatu (OpenID4VC/SD-JWT), ZKP/selective disclosure.
-- Plakietka tylko po walidacji podpisu; polityka prywatności; RODO.
+### M7 - Verification
+- Issuer and format choice (OpenID4VC/SD-JWT), ZKP/selective disclosure.
+- Badge only after signature validation; privacy policy; GDPR.
 
-### M8 — Mobile
-- Android (cargo-ndk), iOS, keystore/Keychain, życie w tle, powiadomienia
-  (bez wycieku treści), bateria, ograniczenia systemowe dla mixnetu.
+### M8 - Mobile
+- [x] Android build (arm64) with real device testing,
+- [x] minimal permissions (camera/microphone requested on use),
+- [x] back button navigation,
+- [ ] iOS, keystore/Keychain, background life, notifications (without leaking
+  content), battery, foreground service for the mixnet.
 
-## 6. Decyzje, które należą do Ciebie
+## 6. Decisions that belong to you
 
-1. **Weryfikacja:** który issuer? (mObywatel, eIDAS, własny partner) — bez tego
-   plakietka pozostaje projektem.
-2. **Płatności:** czy aplikacja tylko wyświetla invoice (brak regulacji), czy
-   pośredniczy (VASP/KYC)?
-3. **Odkrywanie w randkach:** invite-only (prywatniej) czy opt-in katalog
-   (wygodniej, więcej metadanych)?
-4. **Skrzynka offline:** self-hosted dla społeczności czy komercyjna usługa?
-5. **Licencja i model:** AGPL (jak teraz) + darowizny/tipy?
-6. **App Store:** polityka Apple/Google wobec krypto i treści — plan B (APK/F-Droid).
+1. **Verification:** which issuer? (mObywatel, eIDAS, our own partner) - without
+   it the badge stays a design.
+2. **Payments:** does the app only display invoices (no regulation) or does it
+   intermediate (VASP/KYC)?
+3. **Dating discovery:** invite-only (more private) or an opt-in directory
+   (more convenient, more metadata)?
+4. **Offline mailbox:** self-hosted for the community or a commercial service?
+5. **License and model:** AGPL-3.0-or-later (as now) + donations/tips?
+6. **App Store:** Apple/Google policies on crypto and content - plan B
+   (APK/F-Droid).
 
-## 7. Czego świadomie nie ma (jeszcze)
+## 7. What is deliberately missing (yet)
 
-- prawdziwej weryfikacji dowodem i płatności,
-- rozmów audio/wideo P2P (plan WebRTC + STUN/TURN w §8),
-- gwarantowanej anonimowości (mixnet chroni trasę, nie błędy użytkownika),
-- przechowywania wiadomości dla offline (obie strony muszą być online),
-- szyfrowania lokalnej bazy hasłem (plan M1),
-- E2EE mediów i grup społeczności (czaty 1:1 i grupy/kanały są już przez MLS),
-- synchronizacji wielu urządzeń.
+- real government-ID verification and payments,
+- P2P audio/video calls (WebRTC + STUN/TURN plan in §8),
+- guaranteed anonymity (the mixnet hides the route, not user mistakes),
+- message storage for offline recipients (both sides must be online),
+- E2EE for community media (1:1 chats and groups/channels already use MLS),
+- multi-device sync.
 
-## 8. Plan transportu i skrzynki (po feedbacku użytkownika)
+## 8. Transport and mailbox plan
 
-### Wybór transportu: mixnet vs P2P
-- **Dziś:** tylko Nym mixnet. Adres tożsamości to adres Nym (`nymt1…`), nie IP.
-- **Dlaczego nie „zwykłe P2P” od razu:** bezpośrednie połączenie wymaga
-  osiągalnego adresu (IP:port), przejścia przez NAT (STUN/TURN) i utrzymania
-  gniazda w czasie rzeczywistym. Mixnet celowo ukrywa IP, więc P2P ujawniałby
-  adres sieciowy rozmówcy.
-- **Plan:** warstwa `Transport` z dwiema implementacjami:
-  1. `MixnetTransport` (jest),
-  2. `DirectTransport` (LAN/self-hosted relay, opcjonalny, wyraźny przełącznik
-     „użyj bezpośredniego połączenia” z ostrzeżeniem o ujawnieniu IP).
-  Wybór per rozmowa w ustawieniach; domyślnie mixnet.
+### Transport choice: mixnet vs P2P
+- **Today:** Nym mixnet only. The contact address is a Nym address
+  (`identity.encryption@gateway`), not an IP.
+- **Why not plain P2P right away:** a direct connection needs a reachable
+  address (IP:port), NAT traversal (STUN/TURN) and a socket kept in real time.
+  The mixnet deliberately hides IPs, so P2P would reveal the peer's network
+  address.
+- **Plan:** a `Transport` layer with two implementations:
+  1. `MixnetTransport` (exists),
+  2. `DirectTransport` (LAN/self-hosted relay, optional, with an explicit
+     "use direct connection" switch and an IP-exposure warning).
+  Choice per conversation in settings; mixnet by default.
 
-### Skrzynka offline (store-and-forward)
-- Mixnet nie przechowuje wiadomości. Propozycja: **skrzynka na relayu**
-  (self-hosted lub społecznościowym): nadawca składa zaszyfrowaną kopertę,
-  odbiorca pobiera ją przy połączeniu.
-- Koperta jest już zaszyfrowana MLS, więc relay widzi tylko rozmiar i czas.
-- Presence: odbiorca wysyła krótki „jestem online” do relayu, nadawca wysyła
-  wtedy zaległą pocztę. Bez ciągłego pingu (bateria).
+### Offline mailbox (store-and-forward)
+- The mixnet stores nothing. Proposal: **a mailbox on a relay** (self-hosted
+  or community): the sender deposits an encrypted envelope, the recipient
+  fetches it when online.
+- The envelope is already MLS-encrypted, so the relay sees only size and time.
+- Presence: the recipient sends a short "I'm online" to the relay, the sender
+  then delivers the backlog. No constant pinging (battery).
 
-### Media i historia
-- Załączniki są już przechowywane **binarnie** w bazie (`Vec<u8>`), nie jako
-  JSON/base64. Base64 powstaje tylko na czas wyświetlenia w dymku.
-- Historia: render ostatnich 40 wiadomości + „Pokaż starsze” (jak Matrix).
-  Wiadomości są już odszyfrowane lokalnie, więc „doczytywanie” to tylko
-  tanie wycinanie z pamięci, nie ponowne deszyfrowanie.
-- Docelowo: stronicowanie z bazy zamiast trzymania całej historii w RAM.
+### Media and history
+- Attachments are stored **binarily**; large ones on disk (`media/`) with a
+  SHA-256 reference in the database. Base64 exists only while rendering.
+- History: the last 40 messages are rendered, scrolling up loads more
+  (pagination from memory - messages are already decrypted locally).
+- Target: paging from the database instead of holding all history in RAM.
 
-### Szyfrowanie w spoczynku
-- Plan M1: hasło użytkownika + KDF (Argon2id) + AEAD (XChaCha20-Poly1305)
-  na pliku bazy; klucz trzymany tylko w pamięci sesji.
-- Na desktopie opcjonalnie klucz z Keychain/DPAPI/TPM jako „app lock”.
-- Do tego czasu baza jest binarna, ale **niezaszyfrowana** – nie udajemy inaczej.
+### Encryption at rest
+- Implemented: optional user password + KDF (iterated HKDF-SHA256) + AEAD
+  (ChaCha20-Poly1305) over the database body; the key lives only in the session.
+- On desktop, optionally a key from Keychain/DPAPI/TPM as "app lock".
+- Without a password the database is binary but **not encrypted** - we do not
+  pretend otherwise.
