@@ -124,6 +124,10 @@ pub fn Me() -> Element {
     let mut db_encrypted = use_signal(crate::store::is_encrypted);
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
+    // Blokada aplikacji PIN-em (niezależna od szyfrowania bazy).
+    let mut pin_draft = use_signal(String::new);
+    let mut pin_draft2 = use_signal(String::new);
+    let mut pin_msg = use_signal(|| Option::<(bool, &'static str)>::None);
     // Zgłoszenia: błąd, propozycja funkcji, inne - tworzą issue na GitHubie.
     let mut feedback_open = use_signal(|| false);
     let mut feedback_kind = use_signal(|| "bug".to_string());
@@ -552,6 +556,111 @@ pub fn Me() -> Element {
                         }
                     }
                     p { {tid!("me-verification-body")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("app-lock")} }
+                        InfoTip { text: tid!("app-lock-hint").to_string() }
+                    }
+                    if extensions.app_pin.is_some() {
+                        p { class: "muted", {tid!("app-lock-on")} }
+                        span { class: "eyebrow", {tid!("app-lock-timeout")} }
+                        div { class: "chip-row",
+                            for (secs, label) in [
+                                (0u64, tid!("app-lock-off").to_string()),
+                                (60, "1 min".to_string()),
+                                (300, "5 min".to_string()),
+                                (900, "15 min".to_string()),
+                            ] {
+                                button {
+                                    key: "{secs}",
+                                    class: if extensions.auto_lock_secs.unwrap_or(0) == secs { "filter-chip active" } else { "filter-chip" },
+                                    r#type: "button",
+                                    onclick: {
+                                        let mut state = state;
+                                        move |_| {
+                                            let mut extensions = state.peek().extensions();
+                                            extensions.auto_lock_secs = if secs == 0 { None } else { Some(secs) };
+                                            state.write().set_extensions(&extensions);
+                                        }
+                                    },
+                                    "{label}"
+                                }
+                            }
+                        }
+                        button {
+                            class: "btn btn-ghost btn-sm",
+                            r#type: "button",
+                            onclick: {
+                                let mut state = state;
+                                let mut nav = nav;
+                                move |_| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.app_pin = None;
+                                    extensions.auto_lock_secs = None;
+                                    state.write().set_extensions(&extensions);
+                                    nav.app_locked.set(false);
+                                    let _ = document::eval("window.__lockTimeout = 0;");
+                                }
+                            },
+                            {tid!("app-pin-remove")}
+                        }
+                    } else {
+                        div { class: "form",
+                            div { class: "field-row",
+                                input {
+                                    class: "input",
+                                    r#type: "password",
+                                    inputmode: "numeric",
+                                    autocomplete: "new-password",
+                                    maxlength: "8",
+                                    placeholder: tid!("app-pin"),
+                                    value: "{pin_draft}",
+                                    oninput: move |e| pin_draft.set(e.value()),
+                                }
+                                input {
+                                    class: "input",
+                                    r#type: "password",
+                                    inputmode: "numeric",
+                                    autocomplete: "new-password",
+                                    maxlength: "8",
+                                    placeholder: tid!("app-pin-confirm"),
+                                    value: "{pin_draft2}",
+                                    oninput: move |e| pin_draft2.set(e.value()),
+                                }
+                            }
+                            if let Some((ok, key)) = pin_msg() {
+                                div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
+                            }
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    move |_| {
+                                        let pin = pin_draft();
+                                        if pin.len() < 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
+                                            pin_msg.set(Some((false, "app-pin-too-short")));
+                                            return;
+                                        }
+                                        if pin != pin_draft2() {
+                                            pin_msg.set(Some((false, "app-pin-mismatch")));
+                                            return;
+                                        }
+                                        let mut extensions = state.peek().extensions();
+                                        extensions.app_pin = Some(crate::store::hash_pin(&pin));
+                                        extensions.auto_lock_secs = extensions.auto_lock_secs.or(Some(300));
+                                        state.write().set_extensions(&extensions);
+                                        pin_draft.set(String::new());
+                                        pin_draft2.set(String::new());
+                                        pin_msg.set(Some((true, "common-saved")));
+                                    }
+                                },
+                                {tid!("app-pin-set")}
+                            }
+                        }
+                    }
                 }
 
                 section { class: "card",

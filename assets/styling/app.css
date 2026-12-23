@@ -4434,3 +4434,62 @@ button:active,
         transform: none;
     }
 }
+
+/* ---------- blokada aplikacji PIN-em ---------- */
+
+.app-lock .pin-card {
+    max-width: 360px;
+}
+
+.pin-dots {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 8px 0 2px;
+}
+
+.pin-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-strong);
+    transition: background 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.pin-dot.filled {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 12px 0 14px;
+}
+
+.pin-key {
+    padding: 14px 0;
+    border-radius: 16px;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--soft);
+    border: 1px solid var(--line);
+}
+
+.pin-key.ghost {
+    font-size: 13px;
+    color: var(--muted);
+    background: transparent;
+}
+
+/* Ekran PIN-u zasłania całą aplikację (nie dokleja się pod treścią). */
+.app-lock {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    min-height: 0;
+    overflow-y: auto;
+}

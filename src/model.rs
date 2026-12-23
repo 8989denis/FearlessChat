@@ -472,6 +472,12 @@ pub struct Extensions {
     /// Zablokowane kontakty - ich wiadomości są odrzucane.
     #[serde(default)]
     pub blocked: Vec<Id>,
+    /// Skrót PIN-u blokady aplikacji (None = brak blokady).
+    #[serde(default)]
+    pub app_pin: Option<String>,
+    /// Automatyczna blokada po bezczynności w sekundach (None/0 = nigdy).
+    #[serde(default)]
+    pub auto_lock_secs: Option<u64>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
