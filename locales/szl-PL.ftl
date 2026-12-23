@@ -590,3 +590,7 @@ app-locked-title = Aplikacyjo zablokowano
 app-locked-sub = Wpisz PIN, by kōntynuować.
 app-pin-wrong = Zły PIN.
 app-unlock = Odblokuj
+
+presence-online = Online
+presence-just-now = Ôstatnio online przed chwilōm
+presence-last-seen = Ôstatnio online { $time } tymu

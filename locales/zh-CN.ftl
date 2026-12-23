@@ -550,3 +550,7 @@ app-locked-title = 应用已锁定
 app-locked-sub = 输入 PIN 继续。
 app-pin-wrong = PIN 错误。
 app-unlock = 解锁
+
+presence-online = 在线
+presence-just-now = 刚刚在线
+presence-last-seen = { $time }前在线

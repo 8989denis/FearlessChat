@@ -447,8 +447,29 @@ pub fn ChatWindow() -> Element {
     }
 
     let is_native = cfg!(feature = "native");
+    let presence_map = state.peek().extensions().presence;
+    let online = crate::model::is_online(&contact, &presence_map);
+    let last_seen = presence_map.get(&contact.id).copied().unwrap_or(0);
+    let presence = if online {
+        Some(tid!("presence-online").to_string())
+    } else if last_seen > 0 && !is_group && !is_channel {
+        let secs = (crate::model::now() - last_seen).max(0);
+        Some(if secs < 60 {
+            tid!("presence-just-now").to_string()
+        } else if secs < 3600 {
+            tid!("presence-last-seen", time: format!("{} min", secs / 60)).to_string()
+        } else if secs < 86_400 {
+            tid!("presence-last-seen", time: format!("{} h", secs / 3600)).to_string()
+        } else {
+            tid!("presence-last-seen", time: format!("{} d", secs / 86_400)).to_string()
+        })
+    } else {
+        None
+    };
     let subtitle = if is_self {
         tid!("chat-self-sub").to_string()
+    } else if let Some(presence) = presence {
+        presence
     } else if is_channel {
         if channel_readonly {
             tid!("chat-channel-sub").to_string()
@@ -708,7 +729,7 @@ pub fn ChatWindow() -> Element {
                         path { d: "M15 5 8 12l7 7" }
                     }
                 }
-                StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string(), online }
                 div {
                     class: "chat-head-main",
                     onclick: move |_| {

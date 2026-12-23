@@ -553,3 +553,7 @@ app-locked-title = App gesperrt
 app-locked-sub = Gib deine PIN ein, um fortzufahren.
 app-pin-wrong = Falsche PIN.
 app-unlock = Entsperren
+
+presence-online = Online
+presence-just-now = Zuletzt online: gerade eben
+presence-last-seen = Zuletzt online vor { $time }

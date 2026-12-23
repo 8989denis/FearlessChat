@@ -555,3 +555,7 @@ app-locked-title = Застосунок заблоковано
 app-locked-sub = Введіть PIN, щоб продовжити.
 app-pin-wrong = Неправильний PIN.
 app-unlock = Розблокувати
+
+presence-online = У мережі
+presence-just-now = Був(ла) в мережі щойно
+presence-last-seen = Був(ла) в мережі { $time } тому
