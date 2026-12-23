@@ -59,6 +59,20 @@ class MainActivity : WryActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Zapis pliku wybranego w systemowym oknie „zapisz jako”. */
+    private var pendingSave: Pair<String, ByteArray>? = null
+    private val savePicker =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+            val saved = pendingSave ?: return@registerForActivityResult
+            pendingSave = null
+            if (uri == null) return@registerForActivityResult
+            try {
+                contentResolver.openOutputStream(uri)?.use { it.write(saved.second) }
+            } catch (_: Exception) {
+                // Nie udało się zapisać - użytkownik może spróbować ponownie.
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
@@ -148,6 +162,20 @@ class MainActivity : WryActivity() {
         fun testNotify(title: String?, body: String?, tag: String?) {
             android.util.Log.d("FearlessChat", "testNotify tag=$tag")
             postNotification(title.orEmpty(), body.orEmpty(), tag.orEmpty(), force = true)
+        }
+
+        /** Zapis pliku (np. kodu QR) przez systemowe okno „zapisz jako”. */
+        @JavascriptInterface
+        fun saveFile(name: String?, mime: String?, base64Data: String?) {
+            runOnUiThread {
+                val bytes = try {
+                    android.util.Base64.decode(base64Data.orEmpty(), android.util.Base64.DEFAULT)
+                } catch (_: Exception) {
+                    return@runOnUiThread
+                }
+                pendingSave = Pair(mime ?: "application/octet-stream", bytes)
+                savePicker.launch(name ?: "file")
+            }
         }
     }
 

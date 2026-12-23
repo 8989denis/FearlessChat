@@ -4,6 +4,8 @@ mod markdown;
 mod modal;
 mod qr_code;
 mod status;
+mod story_avatar;
+mod story_viewer;
 
 pub use avatar::Avatar;
 pub use badge::VerifiedBadge;
@@ -11,6 +13,19 @@ pub use markdown::Markdown;
 pub use modal::Modal;
 pub use qr_code::QRCode;
 pub use status::NetPill;
+pub use story_avatar::StoryAvatar;
+pub use story_viewer::StoryViewer;
+
+/// Media w treści historii: `img:<url>` albo `vid:<url>` (bez zmiany modelu).
+pub fn story_frame(body: &str) -> Option<(&'static str, &str)> {
+    if let Some(url) = body.strip_prefix("img:") {
+        Some(("img", url))
+    } else if let Some(url) = body.strip_prefix("vid:") {
+        Some(("vid", url))
+    } else {
+        None
+    }
+}
 
 /// Pierwsza litera imienia do awatara awaryjnego.
 pub fn initial(name: &str) -> String {

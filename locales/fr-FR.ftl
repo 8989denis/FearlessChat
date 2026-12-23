@@ -148,10 +148,10 @@ qr-error = Impossible de générer le QR code.
 
 # --- état du réseau ---
 net-starting = Démarrage…
-net-connecting = Connexion au mixnet…
-net-ready = Connecté au mixnet
-net-error = Pas de connexion au mixnet
-net-preview = Aperçu (sans mixnet)
+net-connecting = Connexion…
+net-ready = Connecté
+net-error = Déconnecté
+net-preview = Aperçu
 
 # --- jours ---
 day-today = Aujourd'hui
@@ -447,6 +447,14 @@ material-glass = Verre liquide
 language-default = Par défaut ({ $language })
 material-frosted = Verre dépoli
 material-noir = Verre noir
+
+thought-placeholder = Quoi de neuf ?
+thought-send = Partager
+
+qr-save = Enregistrer le QR code
+qr-saved = Enregistré dans { $path }
+contact-qr-load = Charger un QR code
+contact-qr-invalid = Cette image ne contient pas de QR code.
 
 a11y-enter-sends = Entrée envoie le message
 a11y-enter-sends-hint = Si désactivé, Entrée crée une nouvelle ligne (Maj+Entrée toujours).

@@ -170,6 +170,10 @@ mod native {
             tokio::select! {
                 Some(msg) = client.next() => {
                     if let Some(envelope) = Envelope::parse(&msg.message) {
+                        let _ = crate::state::NET_BYTES_RECEIVED.fetch_add(
+                            envelope.payload.len() as u64,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
                         let _ = event_tx.send(NetEvent::Incoming {
                             from: Some(envelope.from),
                             name: Some(envelope.name),
@@ -187,6 +191,10 @@ mod native {
                                 Ok(recipient) => {
                                     let bytes = Envelope::new(kind, &my_address, &from_name, payload)
                                         .to_bytes();
+                                    let _ = crate::state::NET_BYTES_SENT.fetch_add(
+                                        bytes.len() as u64,
+                                        std::sync::atomic::Ordering::Relaxed,
+                                    );
                                     match client.send_plain_message(recipient, bytes).await {
                                         Ok(()) => {
                                             let _ = event_tx.send(NetEvent::Sent(message_id));
