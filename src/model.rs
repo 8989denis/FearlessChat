@@ -858,9 +858,9 @@ impl State {
 
     /// Znajduje grupę/kanał po wspólnym kluczu (dla odebranych wiadomości).
     pub fn group_by_key(&self, identity_id: &str, key: &str) -> Option<&Contact> {
-        self.contacts
-            .iter()
-            .find(|c| c.identity_id == identity_id && c.group_key == key)
+        self.contacts.iter().find(|c| {
+            c.identity_id == identity_id && c.is_collective() && c.group_key == key
+        })
     }
 
     /// Dodaj wiadomość story z TTL (czas życia w sekundach).

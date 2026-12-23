@@ -66,6 +66,9 @@ pub fn Shell() -> Element {
         // Nie zapisujemy, gdy baza jest zablokowana - inaczej nadpisalibyśmy
         // zaszyfrowany plik wersją jawną.
         if !loaded() || !nav.unlocked() {
+            // Unieważnij zadania w tle: po zablokowaniu bazy nie ma już klucza
+            // sesji, a oczekujący zapis zapisałby stan jawnie.
+            SAVE_GEN.fetch_add(1, Ordering::Relaxed);
             return;
         }
         // Zaszyfrowana baza musi być samowystarczalna (media w środku),
@@ -87,9 +90,16 @@ pub fn Shell() -> Element {
         ));
         spawn(async move {
             if let Ok(done) = eval.recv::<String>().await
-                && done == generation.to_string() && SAVE_GEN.load(Ordering::Relaxed) == generation {
+                && done == generation.to_string() && SAVE_GEN.load(Ordering::Relaxed) == generation
+                // Stan mógł się zmienić w czasie oczekiwania: zablokowanie bazy
+                // albo zmiana hasła oznacza, że ten snapshot jest nieaktualny.
+                && nav.unlocked()
+                && crate::store::has_session() == encrypted {
                     match crate::store::save(&snapshot, save_seq) {
-                        Ok(true) => crate::media::gc(&snapshot),
+                        // GC liczymy na żywym stanie (z referencjami do plików),
+                        // nie na snapshocie z mediami w środku - inaczej kasujemy
+                        // pliki, do których aplikacja nadal się odwołuje.
+                        Ok(true) => crate::media::gc(&state.read()),
                         // Nowszy stan już zapisany - nie ruszamy mediów.
                         Ok(false) => {}
                         Err(error) => {

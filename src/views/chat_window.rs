@@ -2908,12 +2908,16 @@ fn save_bytes(name: &str, mime: &str, bytes: &[u8]) -> Option<String> {
         .chars()
         .map(|c| if matches!(c, '"' | '/' | '\\') { '_' } else { c })
         .collect();
-    let mime: String = mime.chars().filter(|c| *c != '"').collect();
+    // MIME pochodzi od nadawcy - do kodu JS trafia tylko oczyszczony
+    // i zacytowany (nigdy wstawiany surowo w cudzysłów).
+    let mime = safe_mime(mime);
     #[cfg(target_os = "android")]
     {
         let base64 = STANDARD.encode(bytes);
         let _ = document::eval(&format!(
-            "window.FearlessAndroid && window.FearlessAndroid.saveFile(\"{name}\", \"{mime}\", \"{base64}\");"
+            "window.FearlessAndroid && window.FearlessAndroid.saveFile({}, {}, \"{base64}\");",
+            crate::clipboard::js_string(&name),
+            crate::clipboard::js_string(&mime),
         ));
         None
     }
@@ -2930,8 +2934,11 @@ fn save_bytes(name: &str, mime: &str, bytes: &[u8]) -> Option<String> {
     #[cfg(all(not(target_os = "android"), target_arch = "wasm32"))]
     {
         let base64 = STANDARD.encode(bytes);
+        let url = format!("data:{mime};base64,{base64}");
         let _ = document::eval(&format!(
-            "const a = document.createElement('a'); a.href = 'data:{mime};base64,{base64}'; a.download = \"{name}\"; a.click();"
+            "const a = document.createElement('a'); a.href = {}; a.download = {}; a.click();",
+            crate::clipboard::js_string(&url),
+            crate::clipboard::js_string(&name),
         ));
         None
     }

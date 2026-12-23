@@ -1087,7 +1087,23 @@ fn route_group(
             .addresses
             .iter()
             .any(|a| !known_addresses.contains(a));
-        if (needs_key && !group_id.is_empty()) || missing {
+        // Zmieniać grupę może tylko jej członek: sam klucz grupy jedzie jawnym
+        // tekstem w każdej wiadomości grupy, więc nie jest dowodem przynależności.
+        let sender_is_member = {
+            let snapshot = state();
+            match (
+                snapshot.contact(sender_contact_id),
+                snapshot.contact(&existing_id),
+            ) {
+                (Some(sender), Some(contact)) => {
+                    contact.members.contains(&sender.id)
+                        || (!sender.address.is_empty()
+                            && contact.member_addresses.contains(&sender.address))
+                }
+                _ => false,
+            }
+        };
+        if sender_is_member && ((needs_key && !group_id.is_empty()) || missing) {
             let mut guard = state.write();
             if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == existing_id) {
                 if contact.mls_group_id.is_empty() && !group_id.is_empty() {
@@ -1101,6 +1117,21 @@ fn route_group(
             }
         }
         return existing_id;
+    }
+
+    // Pusty klucz albo wiadomość przyszła kanałem 1:1 (grupa MLS należy do
+    // zwykłego kontaktu) nie tworzy nowej grupy - to zwykła wiadomość od
+    // nadawcy, nie dowód istnienia grupy. Chroni to m.in. czat ze sobą.
+    let is_direct_channel = {
+        let snapshot = state();
+        snapshot.contacts.iter().any(|c| {
+            c.identity_id == identity_id
+                && !c.is_collective()
+                && c.mls_group_id.as_slice() == group_id
+        })
+    };
+    if group.key.is_empty() || is_direct_channel {
+        return sender_contact_id.to_string();
     }
 
     let mut guard = state.write();
@@ -1420,6 +1451,9 @@ pub fn handle_incoming(
                         contact.mls_welcome.clear();
                     }
                     *NET_LAST_ERROR.write() = None;
+                    // KeyPackage MLS jest jednorazowy: po dołączeniu wysyłamy
+                    // świeży, żeby rozmówca mógł nas dodać do kolejnej grupy.
+                    send_hello(&mut state, &identity_id, &contact_id);
                     flush_pending(&mut state, &contact_id);
                 }
                 Err(code) => {
