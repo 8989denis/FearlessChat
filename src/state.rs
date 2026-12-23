@@ -29,9 +29,6 @@ pub static NET_LAST_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None
 /// Liczniki ruchu sieci w bajtach (ładunki wysłane i odebrane przez mixnet).
 pub static NET_BYTES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static NET_BYTES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Ostatnie odezwanie się kontaktu (unix) - zielona kropka „online”.
-pub static PRESENCE: GlobalSignal<std::collections::HashMap<String, i64>> =
-    Signal::global(std::collections::HashMap::new);
 /// Plik wybrany natywnym mostem: (id pola, ścieżka, nazwa, mime).
 pub static PICKED_FILE: GlobalSignal<Option<(String, String, String, String)>> =
     Signal::global(|| None);
