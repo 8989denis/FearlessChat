@@ -507,3 +507,10 @@ invites-empty = Aucune invitation en attente.
 invite-from = Invitation de { $name }
 invite-accept = Accepter
 invite-decline = Refuser
+
+disappearing = Messages éphémères
+disappearing-hint = Les messages de cette conversation disparaissent après la durée choisie (des deux côtés si les deux l'activent).
+disappearing-off = Désactivé
+disappearing-1h = 1 heure
+disappearing-24h = 24 heures
+disappearing-7d = 7 jours

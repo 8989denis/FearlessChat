@@ -466,6 +466,9 @@ pub struct Extensions {
     /// Zaproszenia do grup/kanałów czekające na decyzję.
     #[serde(default)]
     pub invites: Vec<GroupInvite>,
+    /// Znikające wiadomości: id kontaktu → czas życia w sekundach.
+    #[serde(default)]
+    pub disappearing: std::collections::HashMap<Id, u64>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
@@ -1047,6 +1050,23 @@ impl State {
 
     fn mark_identity_self_contacts(&mut self, identity_id: &str) {
         self.ensure_self_contact(identity_id);
+    }
+
+    /// Usuwa wiadomości starsze niż czas życia ustawiony dla rozmowy.
+    /// Zwraca liczbę usuniętych (żeby nie zapisywać bazy bez potrzeby).
+    pub fn expire_messages(&mut self, now: i64) -> usize {
+        let settings = self.extensions().disappearing;
+        if settings.is_empty() {
+            return 0;
+        }
+        let before = self.messages.len();
+        self.messages.retain(|m| {
+            let Some(ttl) = settings.get(&m.contact_id) else {
+                return true;
+            };
+            *ttl == 0 || m.ts + *ttl as i64 > now
+        });
+        before - self.messages.len()
     }
 
     /// Aktywne (niewygasłe) historie dla kontaktu.

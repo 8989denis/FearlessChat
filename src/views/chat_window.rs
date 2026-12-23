@@ -243,6 +243,7 @@ pub fn ChatWindow() -> Element {
     // Wyszukiwanie w otwartym czacie: Some(zapytanie) = pasek widoczny.
     let mut chat_search = use_signal(|| Option::<String>::None);
     let mut files_open = use_signal(|| false);
+    let mut ttl_open = use_signal(|| false);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -458,6 +459,19 @@ pub fn ChatWindow() -> Element {
     } else {
         tid!("chat-preview-mode").to_string()
     };
+    // Znikające wiadomości w tej rozmowie (0 = wyłączone).
+    let disappearing = state
+        .peek()
+        .extensions()
+        .disappearing
+        .get(&contact_id)
+        .copied()
+        .unwrap_or(0);
+    let subtitle = if disappearing > 0 {
+        format!("{subtitle} · ⏱ {}", crate::views::time_left(disappearing as i64))
+    } else {
+        subtitle
+    };
 
     let cid = contact_id.clone();
     // Android: własny most plikowy z MainActivity. WebView na tym urządzeniu
@@ -556,6 +570,23 @@ pub fn ChatWindow() -> Element {
         if last_spoken() != id {
             last_spoken.set(id);
             speak(&body);
+        }
+    });
+
+    // Znikające wiadomości: sprzątamy tylko wtedy, gdy coś faktycznie wygasło
+    // (każdy zapis stanu to zapis całej bazy).
+    use_effect(move || {
+        let _ = state();
+        let now = crate::model::now();
+        let settings = state.peek().extensions().disappearing;
+        let expired = state.peek().messages.iter().any(|m| {
+            settings
+                .get(&m.contact_id)
+                .map(|ttl| *ttl > 0 && m.ts + *ttl as i64 <= now)
+                .unwrap_or(false)
+        });
+        if expired {
+            state.write().expire_messages(now);
         }
     });
 
@@ -729,6 +760,25 @@ pub fn ChatWindow() -> Element {
                         stroke_linecap: "round",
                         circle { cx: "11", cy: "11", r: "7" }
                         path { d: "m20 20-3.5-3.5" }
+                    }
+                }
+                button {
+                    class: if disappearing > 0 { "icon-btn ttl-active" } else { "icon-btn" },
+                    r#type: "button",
+                    aria_label: tid!("disappearing"),
+                    title: tid!("disappearing"),
+                    onclick: move |_| ttl_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        circle { cx: "12", cy: "12", r: "9" }
+                        path { d: "M12 7v5l3 2" }
                     }
                 }
                 button {
@@ -1382,6 +1432,38 @@ pub fn ChatWindow() -> Element {
                     group_id: contact_id.clone(),
                     existing: contact.member_addresses.clone(),
                     on_close: move |_| members_open.set(false),
+                }
+            }
+
+            if ttl_open() {
+                Modal {
+                    title: tid!("disappearing"),
+                    on_close: move |_| ttl_open.set(false),
+                    p { class: "hint", {tid!("disappearing-hint")} }
+                    div { class: "chip-row",
+                        for (seconds, key) in [(0u64, "disappearing-off"), (3600, "disappearing-1h"), (86_400, "disappearing-24h"), (604_800, "disappearing-7d")] {
+                            button {
+                                key: "{key}",
+                                class: if disappearing == seconds { "filter-chip active" } else { "filter-chip" },
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    let cid = contact_id.clone();
+                                    move |_| {
+                                        let mut extensions = state.peek().extensions();
+                                        if seconds == 0 {
+                                            extensions.disappearing.remove(&cid);
+                                        } else {
+                                            extensions.disappearing.insert(cid.clone(), seconds);
+                                        }
+                                        state.write().set_extensions(&extensions);
+                                        ttl_open.set(false);
+                                    }
+                                },
+                                {tid!(key)}
+                            }
+                        }
+                    }
                 }
             }
 

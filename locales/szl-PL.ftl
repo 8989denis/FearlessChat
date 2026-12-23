@@ -544,3 +544,10 @@ invites-empty = Brak czekajōncych zaproszyniōw.
 invite-from = Zaproszynie ôd { $name }
 invite-accept = Przyjmij
 invite-decline = Ôdrzuć
+
+disappearing = Znikajōnce wiadōmości
+disappearing-hint = Wiadōmości w tyj rozmowie znikajōm po wybranym czasie (u ôbōch strōn, jeśli ôbje majōm nastawione).
+disappearing-off = Wyłōnczone
+disappearing-1h = 1 godzina
+disappearing-24h = 24 godziny
+disappearing-7d = 7 dni

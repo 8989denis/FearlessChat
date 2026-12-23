@@ -504,3 +504,10 @@ invites-empty = 没有待处理的邀请。
 invite-from = 来自 { $name } 的邀请
 invite-accept = 接受
 invite-decline = 拒绝
+
+disappearing = 阅后即焚
+disappearing-hint = 此对话中的消息会在所选时间后消失（双方都设置时两边都会消失）。
+disappearing-off = 关闭
+disappearing-1h = 1 小时
+disappearing-24h = 24 小时
+disappearing-7d = 7 天

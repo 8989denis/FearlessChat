@@ -507,3 +507,10 @@ invites-empty = Nessun invito in sospeso.
 invite-from = Invito da { $name }
 invite-accept = Accetta
 invite-decline = Rifiuta
+
+disappearing = Messaggi a scomparsa
+disappearing-hint = I messaggi di questa chat scompaiono dopo il tempo scelto (su entrambi i lati se entrambi lo impostano).
+disappearing-off = Disattivato
+disappearing-1h = 1 ora
+disappearing-24h = 24 ore
+disappearing-7d = 7 giorni

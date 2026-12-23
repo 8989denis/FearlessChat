@@ -542,3 +542,10 @@ invites-empty = No pending invitations.
 invite-from = Invitation from { $name }
 invite-accept = Accept
 invite-decline = Decline
+
+disappearing = Disappearing messages
+disappearing-hint = Messages in this chat disappear after the chosen time (on both sides if both set it).
+disappearing-off = Off
+disappearing-1h = 1 hour
+disappearing-24h = 24 hours
+disappearing-7d = 7 days
