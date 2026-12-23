@@ -32,7 +32,7 @@ jobs:
         run: dx build --platform web --release
       - name: Package
         run: tar -czf fearlesschat-web.tar.gz -C target/dx/FearlessChat/release/web/public .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-web
           path: fearlesschat-web.tar.gz
@@ -63,7 +63,7 @@ jobs:
           mkdir -p dist
           find target/dx/FearlessChat -type f \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" \) -exec cp -v {} dist/ \;
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-linux
           path: dist/*
@@ -92,7 +92,7 @@ jobs:
           mkdir -p dist
           find target/dx/FearlessChat -type f \( -name "*.exe" -o -name "*.msi" \) -exec cp -v {} dist/ \;
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-windows
           path: dist/*
@@ -135,7 +135,7 @@ jobs:
         run: |
           cp target/dx/FearlessChat/release/android/app/app/build/outputs/apk/release/app-release.apk \
              fearlesschat-android-arm64.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-android
           path: fearlesschat-android-arm64.apk
