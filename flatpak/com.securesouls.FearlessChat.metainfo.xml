@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.securesouls.FearlessChat</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>FearlessChat</name>
+  <summary>Private messenger over the Nym mixnet</summary>
+  <summary xml:lang="pl">Prywatny komunikator w sieci Nym mixnet</summary>
+  <developer id="com.securesouls">
+    <name>Secure Your Soul</name>
+  </developer>
+  <description>
+    <p>
+      FearlessChat is an end-to-end encrypted messenger built in Rust and
+      Dioxus. Messages travel through the Nym mixnet, so the network does not
+      learn who talks to whom.
+    </p>
+    <p>
+      Chats, groups and channels are encrypted with MLS. Files, voice messages,
+      stories and QR-code invites stay on the device, and there is no central
+      account server.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.securesouls.FearlessChat.desktop</launchable>
+  <url type="homepage">https://securesouls.com</url>
+  <url type="bugtracker">https://github.com/Secure-Your-Soul/FearlessChat/issues</url>
+  <url type="vcs-browser">https://github.com/Secure-Your-Soul/FearlessChat</url>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+    <category>InstantMessaging</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.4.0-beta.5" date="2026-12-23"/>
+  </releases>
+</component>

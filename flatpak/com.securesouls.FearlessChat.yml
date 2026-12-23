@@ -25,6 +25,12 @@ modules:
       - mv /app/usr/bin/FearlessChat /app/bin/
       - if [ -d /app/usr/share/applications ]; then mv /app/usr/share/applications /app/share/; fi
       - if [ -d /app/usr/share/icons ]; then mv /app/usr/share/icons /app/share/; fi
+      # Flatpak wymaga .desktop i ikon nazwanych od app-id, a .deb ma FearlessChat.*.
+      - mv /app/share/applications/FearlessChat.desktop /app/share/applications/com.securesouls.FearlessChat.desktop
+      - for icon in /app/share/icons/hicolor/*/apps/FearlessChat.png; do mv "$icon" "${icon%FearlessChat.png}com.securesouls.FearlessChat.png"; done
+      - sed -i 's/^Icon=FearlessChat$/Icon=com.securesouls.FearlessChat/' /app/share/applications/com.securesouls.FearlessChat.desktop
+      - sed -i 's/^Categories=$/Categories=Network;Chat;InstantMessaging;/' /app/share/applications/com.securesouls.FearlessChat.desktop
+      - install -Dm644 com.securesouls.FearlessChat.metainfo.xml /app/share/metainfo/com.securesouls.FearlessChat.metainfo.xml
       - rm -rf /app/usr
     sources:
       - type: dir
