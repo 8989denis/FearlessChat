@@ -478,3 +478,9 @@ chat-reply = Reply
 chat-edit = Edit
 chat-edited = edited
 common-saved = Saved
+
+search-title = Search
+search-placeholder = Search contacts and messages…
+search-contacts = Contacts
+search-messages = Messages
+search-empty = No results.

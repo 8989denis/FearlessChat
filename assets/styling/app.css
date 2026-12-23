@@ -3315,3 +3315,14 @@ button {
     0%, 100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); }
     50% { box-shadow: 0 0 0 9px rgba(251, 113, 133, 0); }
 }
+
+/* Wyszukiwanie: wynik jako klikalny wiersz */
+.search-hit {
+    text-align: left;
+    cursor: pointer;
+    gap: 8px;
+}
+
+.search-hit .row-preview {
+    flex: 1;
+}

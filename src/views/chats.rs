@@ -418,6 +418,7 @@ pub fn Chats() -> Element {
     let mut adding = use_signal(|| false);
     let mut filter = use_signal(|| 0usize);
     let mut creating = use_signal(|| Option::<bool>::None);
+    let mut search_open = use_signal(|| false);
 
     if let Some(chat_id) = nav.chat()
         && state().contact(&chat_id).is_some() {
@@ -502,7 +503,27 @@ pub fn Chats() -> Element {
                     h1 { class: "page-title", {tid!("chats-title")} }
                     p { class: "page-sub", {tid!("onboarding-badge")} }
                 }
-                div { class: "page-actions", crate::components::NetPill {} }
+                div { class: "page-actions",
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        aria_label: tid!("search-title"),
+                        title: tid!("search-title"),
+                        onclick: move |_| search_open.set(true),
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "20",
+                            height: "20",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            circle { cx: "11", cy: "11", r: "7" }
+                            path { d: "m20 20-3.5-3.5" }
+                        }
+                    }
+                    crate::components::NetPill {}
+                }
             }
 
             StoriesBar { self_contact }
@@ -595,7 +616,11 @@ pub fn Chats() -> Element {
             }
 
             if let Some(channel) = creating() {
-                GroupCreateModal {
+                if search_open() {
+            SearchModal { on_close: move |_| search_open.set(false) }
+        }
+
+        GroupCreateModal {
                     channel,
                     on_close: move |_| creating.set(None),
                     on_created: move |group_id: String| {
@@ -736,6 +761,108 @@ fn GroupCreateModal(
                         disabled: name().trim().is_empty(),
                         if channel { {tid!("channels-create")} } else { {tid!("groups-create")} }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Wyszukiwanie w całej lokalnej historii: kontakty po nazwie, wiadomości po
+/// treści. Dotknięcie wyniku otwiera rozmowę. Bez indeksu – przy naszej skali
+/// liniowe przejrzenie historii jest natychmiastowe i nie trzyma kopii danych.
+#[component]
+fn SearchModal(on_close: EventHandler<()>) -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
+    let mut query = use_signal(String::new);
+
+    let needle = query().trim().to_lowercase();
+    let (contacts, hits) = {
+        let snapshot = state.read();
+        let identity = snapshot.active_identity_id().cloned();
+        let contacts: Vec<(String, String)> = snapshot
+            .contacts
+            .iter()
+            .filter(|c| identity.as_ref() == Some(&c.identity_id))
+            .filter(|c| !c.is_self)
+            .filter(|c| needle.is_empty() || c.name.to_lowercase().contains(&needle))
+            .take(8)
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        let mut hits: Vec<(String, String, String, i64)> = Vec::new();
+        if !needle.is_empty() {
+            for message in snapshot.messages.iter().rev() {
+                if !message.body.to_lowercase().contains(&needle) {
+                    continue;
+                }
+                let name = snapshot
+                    .contact(&message.contact_id)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default();
+                let snippet: String = message.body.chars().take(90).collect();
+                hits.push((message.contact_id.clone(), name, snippet, message.ts));
+                if hits.len() >= 30 {
+                    break;
+                }
+            }
+        }
+        (contacts, hits)
+    };
+
+    let no_results = !needle.is_empty() && contacts.is_empty() && hits.is_empty();
+
+    rsx! {
+        Modal { title: tid!("search-title"), on_close,
+            div { class: "form",
+                input {
+                    class: "input",
+                    r#type: "search",
+                    placeholder: tid!("search-placeholder"),
+                    aria_label: tid!("search-title"),
+                    autofocus: true,
+                    value: "{query}",
+                    oninput: move |e| query.set(e.value()),
+                }
+                if !contacts.is_empty() {
+                    h3 { class: "eyebrow", {tid!("search-contacts")} }
+                    for (id, name) in contacts {
+                        button {
+                            key: "{id}",
+                            class: "row search-hit",
+                            r#type: "button",
+                            onclick: {
+                                let id = id.clone();
+                                move |_| {
+                                    nav.chat.set(Some(id.clone()));
+                                    on_close.call(());
+                                }
+                            },
+                            span { class: "row-name", "{name}" }
+                        }
+                    }
+                }
+                if !hits.is_empty() {
+                    h3 { class: "eyebrow", {tid!("search-messages")} }
+                    for (contact_id, name, snippet, ts) in hits {
+                        button {
+                            key: "{contact_id}-{ts}-{snippet}",
+                            class: "row search-hit",
+                            r#type: "button",
+                            onclick: {
+                                let contact_id = contact_id.clone();
+                                move |_| {
+                                    nav.chat.set(Some(contact_id.clone()));
+                                    on_close.call(());
+                                }
+                            },
+                            span { class: "row-name", "{name}" }
+                            span { class: "row-preview", "{snippet}" }
+                            span { class: "row-time", "{format_time(ts)}" }
+                        }
+                    }
+                }
+                if no_results {
+                    p { class: "hint", {tid!("search-empty")} }
                 }
             }
         }
