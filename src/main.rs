@@ -12,6 +12,7 @@ mod crypto;
 mod devlog;
 mod media;
 mod messaging;
+mod notifications;
 mod model;
 mod nav;
 mod network;

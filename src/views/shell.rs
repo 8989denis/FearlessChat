@@ -163,6 +163,32 @@ pub fn Shell() -> Element {
 
     use_hook(move || crate::state::init_network(state, nav));
 
+    // Linux: WebKitGTK domyślnie blokuje kamerę i mikrofon. Włączamy strumień
+    // mediów i zezwalamy na żądanie uprawnienia - inaczej podgląd połączeń
+    // kończy się komunikatem „Could not start camera/microphone”.
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    use_hook(|| {
+        use dioxus::desktop::window;
+        use webkit2gtk::glib::ObjectExt;
+        use webkit2gtk::{
+            PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt,
+        };
+        use dioxus::desktop::wry::WebViewExtUnix;
+        let webview = window().webview.webview();
+        if let Some(settings) = webview.settings() {
+            settings.set_enable_media_stream(true);
+            settings.set_enable_mediasource(true);
+            settings.set_enable_webrtc(true);
+        }
+        webview.connect_permission_request(|_, request| {
+            if request.is::<UserMediaPermissionRequest>() {
+                request.allow();
+                return true;
+            }
+            false
+        });
+    });
+
     let has_identity = !state().identities.is_empty();
     let theme = state().theme;
     let accent = state().accent.clone();

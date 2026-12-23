@@ -26,6 +26,7 @@ dependencies = [
  "sys-locale",
  "tokio",
  "web-sys",
+ "webkit2gtk",
 ]
 
 [[package]]

@@ -39,6 +39,9 @@ getrandom = { version = "0.2", features = ["js"] }
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
 notify-rust = "4.19.1"
 
+[target.'cfg(all(target_os = "linux", not(target_arch = "wasm32")))'.dependencies]
+webkit2gtk = "2.0"
+
 [features]
 default = ["web"]
 web = ["dioxus/web"]
