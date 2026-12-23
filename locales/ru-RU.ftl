@@ -554,3 +554,5 @@ app-locked-title = Приложение заблокировано
 app-locked-sub = Введите PIN, чтобы продолжить.
 app-pin-wrong = Неверный PIN.
 app-unlock = Разблокировать
+
+chats-mark-read = Отметить как прочитанное

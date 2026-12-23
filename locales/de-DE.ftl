@@ -553,3 +553,5 @@ app-locked-title = App gesperrt
 app-locked-sub = Gib deine PIN ein, um fortzufahren.
 app-pin-wrong = Falsche PIN.
 app-unlock = Entsperren
+
+chats-mark-read = Als gelesen markieren

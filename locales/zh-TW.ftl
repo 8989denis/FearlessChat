@@ -550,3 +550,5 @@ app-locked-title = 應用程式已鎖定
 app-locked-sub = 輸入 PIN 繼續。
 app-pin-wrong = PIN 錯誤。
 app-unlock = 解鎖
+
+chats-mark-read = 標為已讀

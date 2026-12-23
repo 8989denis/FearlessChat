@@ -588,3 +588,5 @@ app-locked-title = App locked
 app-locked-sub = Enter your PIN to continue.
 app-pin-wrong = Wrong PIN.
 app-unlock = Unlock
+
+chats-mark-read = Mark as read

@@ -590,3 +590,5 @@ app-locked-title = Aplikacyjo zablokowano
 app-locked-sub = Wpisz PIN, by kōntynuować.
 app-pin-wrong = Zły PIN.
 app-unlock = Odblokuj
+
+chats-mark-read = Zaznacz jako przeczytane
