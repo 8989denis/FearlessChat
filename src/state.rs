@@ -26,6 +26,12 @@ pub enum NetStatus {
 pub static NET_STATUS: GlobalSignal<NetStatus> = Signal::global(|| NetStatus::Starting);
 pub static NET_ADDRESS: GlobalSignal<String> = Signal::global(String::new);
 pub static NET_LAST_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None);
+/// Liczniki ruchu sieci w bajtach (ładunki wysłane i odebrane przez mixnet).
+pub static NET_BYTES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static NET_BYTES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Otwarte relacje: (id kontaktu, numer relacji). Jeden podgląd dla całej
+/// aplikacji - pasek relacji i obwódki na awatarach otwierają to samo.
+pub static STORY_VIEWER: GlobalSignal<Option<(String, usize)>> = Signal::global(|| None);
 
 /// Zaproszenie `souls://chat/<adres>` przekazane z linii poleceń przy starcie.
 static STARTUP_INVITE: std::sync::OnceLock<String> = std::sync::OnceLock::new();

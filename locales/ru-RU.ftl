@@ -149,10 +149,10 @@ qr-error = Не удалось создать QR-код.
 
 # --- состояние сети ---
 net-starting = Запуск…
-net-connecting = Подключение к mixnet…
-net-ready = Подключено к mixnet
-net-error = Нет соединения с mixnet
-net-preview = Предпросмотр (без mixnet)
+net-connecting = Подключение…
+net-ready = Подключено
+net-error = Отключено
+net-preview = Просмотр
 
 # --- дни ---
 day-today = Сегодня
@@ -448,6 +448,14 @@ material-glass = Жидкое стекло
 language-default = По умолчанию ({ $language })
 material-frosted = Матовое стекло
 material-noir = Чёрное стекло
+
+thought-placeholder = Что нового?
+thought-send = Поделиться
+
+qr-save = Сохранить QR-код
+qr-saved = Сохранено в { $path }
+contact-qr-load = Загрузить QR-код
+contact-qr-invalid = На этом изображении нет QR-кода.
 
 a11y-enter-sends = Enter отправляет сообщение
 a11y-enter-sends-hint = Если выключено, Enter создаёт новую строку (Shift+Enter всегда).

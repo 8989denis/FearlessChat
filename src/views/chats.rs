@@ -1,4 +1,5 @@
-use crate::components::{Avatar, Modal, VerifiedBadge};
+use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, story_frame};
+use crate::state::STORY_VIEWER;
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
 use crate::nav::use_navigation;
@@ -18,7 +19,7 @@ const STORY_TTLS: &[(u64, &str)] = &[
 ];
 
 /// Ile czasu zostało do wygaśnięcia, po ludzku.
-fn time_left(secs: i64) -> String {
+pub fn time_left(secs: i64) -> String {
     if secs <= 0 {
         tid!("story-expired").to_string()
     } else if secs < 3600 {
@@ -72,7 +73,7 @@ fn ChatRow(
                     }
                 }
             },
-            Avatar { name: contact.name.clone(), seed: contact.seed, size: "md".to_string() }
+            StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "md".to_string() }
             div { class: "row-main",
                 div { class: "row-top",
                     span { class: "row-name", "{contact.name}" }
@@ -132,17 +133,6 @@ fn ChatSection(
     }
 }
 
-/// Media w treści historii: `img:<url>` albo `vid:<url>` (bez zmiany modelu).
-fn story_frame(body: &str) -> Option<(&'static str, &str)> {
-    if let Some(url) = body.strip_prefix("img:") {
-        Some(("img", url))
-    } else if let Some(url) = body.strip_prefix("vid:") {
-        Some(("vid", url))
-    } else {
-        None
-    }
-}
-
 /// Pasek relacji: jedna obwódka na osobę (własna + znajomi z aktywnymi
 /// relacjami). Klik wchodzi w przegląd relacji tej osoby - segmenty postępu,
 /// poprzednia/następna - jak na Instagramie.
@@ -151,8 +141,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut composer_open = use_signal(|| false);
     // (id kontaktu, numer relacji w przeglądzie)
-    let mut viewer = use_signal(|| Option::<(String, usize)>::None);
     let mut draft = use_signal(String::new);
+    // Krótka „myśl” (tekst) publikowana prosto z paska nad relacjami.
+    let mut thought = use_signal(String::new);
     let mut ttl = use_signal(|| 86_400u64);
     // Zdjęcie/film do stories („img:data:…” / „vid:data:…”), zamiast samego tekstu.
     let mut story_media = use_signal(|| Option::<String>::None);
@@ -176,6 +167,8 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let self_id = self_contact.id.clone();
     let avatar_name = self_contact.name.clone();
     let avatar_seed = self_contact.seed;
+    let self_id_thought = self_id.clone();
+    let self_id_button = self_id.clone();
 
     // Obwódki: pierwsza zawsze własna, potem znajomi z aktywnymi relacjami.
     let snapshot = state();
@@ -202,31 +195,48 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         }
     }
 
-    let viewing = viewer();
-    let viewer_ring = viewing
-        .as_ref()
-        .and_then(|(id, _)| rings.iter().find(|ring| &ring.0 == id).cloned());
-    let viewer_index = viewing.as_ref().map(|(_, index)| *index).unwrap_or(0);
-    let viewer_total = viewer_ring.as_ref().map(|ring| ring.3.len()).unwrap_or(0);
-    let viewer_story = viewer_ring
-        .as_ref()
-        .and_then(|ring| ring.3.get(viewer_index))
-        .cloned();
-    let viewer_is_self = viewing.as_ref().map(|(id, _)| id == &self_id).unwrap_or(false);
-    let viewer_name = viewer_ring
-        .as_ref()
-        .map(|ring| ring.1.clone())
-        .unwrap_or_default();
-    let viewer_ring_id = viewer_ring
-        .as_ref()
-        .map(|ring| ring.0.clone())
-        .unwrap_or_default();
-    // Osobne klony, bo każdy przycisk przeglądu przejmuje swój.
-    let ring_prev = viewer_ring_id.clone();
-    let ring_next = viewer_ring_id.clone();
-    let ring_delete = viewer_ring_id.clone();
 
     rsx! {
+        // Myśl nad relacjami: krótki tekst, który od razu idzie do znajomych.
+        div { class: "thought-bar",
+            input {
+                class: "input thought-input",
+                r#type: "text",
+                maxlength: "200",
+                placeholder: tid!("thought-placeholder"),
+                value: "{thought}",
+                oninput: move |e| thought.set(e.value()),
+                onkeydown: {
+                    let mut state = state;
+                    let self_id = self_id_thought.clone();
+                    move |e: KeyboardEvent| {
+                        if e.key() == Key::Enter && !thought().trim().is_empty() {
+                            let id = state.write().add_story_message(&self_id, thought().trim(), 86_400);
+                            crate::messaging::send_story(state, &id);
+                            thought.set(String::new());
+                        }
+                    }
+                },
+            }
+            button {
+                class: "btn btn-primary btn-sm",
+                r#type: "button",
+                disabled: thought().trim().is_empty(),
+                onclick: {
+                    let mut state = state;
+                    let self_id = self_id_button.clone();
+                    move |_| {
+                        if thought().trim().is_empty() {
+                            return;
+                        }
+                        let id = state.write().add_story_message(&self_id, thought().trim(), 86_400);
+                        crate::messaging::send_story(state, &id);
+                        thought.set(String::new());
+                    }
+                },
+                {tid!("thought-send")}
+            }
+        }
         div { class: "stories",
             for (contact_id, name, seed, items) in rings.iter() {
                 {
@@ -238,6 +248,11 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                     let is_self = contact_id == &self_id;
                     let empty = items.is_empty();
                     let shown_name = if is_self { tid!("story-yours").to_string() } else { name.clone() };
+                    // Najnowsza myśl (tekst) kontaktu - widoczna nad jego kółkiem.
+                    let latest_thought = items
+                        .last()
+                        .filter(|s| story_frame(&s.body).is_none())
+                        .map(|s| s.body.clone());
                     rsx! {
                         button {
                             key: "{contact_id}",
@@ -247,7 +262,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 if is_self && empty {
                                     composer_open.set(true);
                                 } else {
-                                    viewer.set(Some((cid.clone(), 0)));
+                                    *STORY_VIEWER.write() = Some((cid.clone(), 0));
                                 }
                             },
                             div {
@@ -270,8 +285,15 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                         },
                                     }
                                 }
+                                // „+” w rogu własnego kółka: można i dodać, i odczytać.
+                                if is_self {
+                                    span { class: "story-add-badge", "+" }
+                                }
                             }
                             span { class: "story-name", "{shown_name}" }
+                            if let Some(text) = latest_thought {
+                                span { class: "story-thought", "{text}" }
+                            }
                         }
                     }
                 }
@@ -401,97 +423,6 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
             }
         }
 
-        if let Some(story) = viewer_story {
-            Modal {
-                title: if viewer_is_self { tid!("story-yours") } else { viewer_name.clone() },
-                on_close: move |_| viewer.set(None),
-                div { class: "story-view",
-                    // Segmenty postępu: jedna kreska na relację, wypełnione do bieżącej.
-                    div { class: "story-progress",
-                        for index in 0..viewer_total {
-                            div {
-                                class: if index <= viewer_index { "story-seg done" } else { "story-seg" },
-                            }
-                        }
-                    }
-                    if let Some((kind, url)) = story_frame(&story.body) {
-                        div { class: "story-view-media",
-                            if kind == "img" {
-                                img { src: "{url}", alt: "" }
-                            } else {
-                                video { src: "{url}", controls: true, autoplay: true, playsinline: true }
-                            }
-                        }
-                    } else {
-                        p { class: "story-view-body", "{story.body}" }
-                    }
-                    p { class: "hint",
-                        {tid!("story-expires-in", time: time_left(story.ts + story.ttl as i64 - now()))}
-                    }
-                    // Przewijanie między relacjami tej osoby (jak na Instagramie).
-                    div { class: "story-nav",
-                        button {
-                            class: "btn btn-ghost btn-sm",
-                            r#type: "button",
-                            disabled: viewer_index == 0,
-                            onclick: move |_| {
-                                if viewer_index > 0 {
-                                    viewer.set(Some((ring_prev.clone(), viewer_index - 1)));
-                                }
-                            },
-                            "‹"
-                        }
-                        span { class: "hint", "{viewer_index + 1} / {viewer_total}" }
-                        button {
-                            class: "btn btn-ghost btn-sm",
-                            r#type: "button",
-                            disabled: viewer_index + 1 >= viewer_total,
-                            onclick: move |_| {
-                                if viewer_index + 1 < viewer_total {
-                                    viewer.set(Some((ring_next.clone(), viewer_index + 1)));
-                                }
-                            },
-                            "›"
-                        }
-                    }
-                }
-                div { class: "form-actions",
-                    if viewer_is_self {
-                        button {
-                            class: "btn btn-soft",
-                            r#type: "button",
-                            onclick: move |_| {
-                                viewer.set(None);
-                                composer_open.set(true);
-                            },
-                            {tid!("story-new-title")}
-                        }
-                        button {
-                            class: "btn btn-danger",
-                            r#type: "button",
-                            onclick: move |_| {
-                                state.write().remove_story(&story.id);
-                                let next = if viewer_index + 1 < viewer_total {
-                                    Some(viewer_index)
-                                } else if viewer_index > 0 {
-                                    Some(viewer_index - 1)
-                                } else {
-                                    None
-                                };
-                                viewer.set(next.map(|index| (ring_delete.clone(), index)));
-                            },
-                            {tid!("common-delete")}
-                        }
-                    }
-                    button {
-                        class: "btn btn-ghost",
-                        r#type: "button",
-                        onclick: move |_| viewer.set(None),
-                        {tid!("common-close")}
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -504,6 +435,9 @@ pub fn Chats() -> Element {
     let mut filter = use_signal(|| 0usize);
     let mut creating = use_signal(|| Option::<bool>::None);
     let mut search_open = use_signal(|| false);
+    let mut search_query = use_signal(String::new);
+    let mut search_modal_open = use_signal(|| false);
+    let mut fab_open = use_signal(|| false);
 
     if let Some(chat_id) = nav.chat()
         && state().contact(&chat_id).is_some() {
@@ -563,6 +497,19 @@ pub fn Chats() -> Element {
         4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),
         _ => contacts.clone(),
     };
+    // Wpisywanie w okrągłej wyszukiwarce zawęża listę na żywo.
+    let query = search_query().trim().to_lowercase();
+    let filtered: Vec<Contact> = if query.is_empty() {
+        filtered
+    } else {
+        filtered
+            .into_iter()
+            .filter(|c| {
+                c.name.to_lowercase().contains(&query)
+                    || c.address.to_lowercase().contains(&query)
+            })
+            .collect()
+    };
     let notes: Vec<Contact> = filtered.iter().filter(|c| c.is_self).cloned().collect();
     let channels: Vec<Contact> = filtered.iter().filter(|c| c.is_channel).cloned().collect();
     let groups: Vec<Contact> = filtered
@@ -585,28 +532,9 @@ pub fn Chats() -> Element {
         div { class: "page",
             header { class: "page-head",
                 div {
-                    h1 { class: "page-title", {tid!("chats-title")} }
-                    p { class: "page-sub", {tid!("onboarding-badge")} }
+                    h1 { class: "page-title", {crate::APP_NAME} }
                 }
                 div { class: "page-actions",
-                    button {
-                        class: "icon-btn",
-                        r#type: "button",
-                        aria_label: tid!("search-title"),
-                        title: tid!("search-title"),
-                        onclick: move |_| search_open.set(true),
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "20",
-                            height: "20",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            circle { cx: "11", cy: "11", r: "7" }
-                            path { d: "m20 20-3.5-3.5" }
-                        }
-                    }
                     crate::components::NetPill {}
                 }
             }
@@ -682,36 +610,15 @@ pub fn Chats() -> Element {
                         ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone() }
                     }
                 }
-                div { class: "list-foot",
-                    div { class: "list-foot-row",
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| creating.set(Some(false)),
-                            "+ " {tid!("groups-new")}
-                        }
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| creating.set(Some(true)),
-                            "+ " {tid!("channels-new")}
-                        }
-                    }
-                    button {
-                        class: "btn btn-ghost btn-block",
-                        r#type: "button",
-                        onclick: move |_| adding.set(true),
-                        "+ " {tid!("chats-add")}
-                    }
-                }
+                div { class: "list-foot" }
+            }
+
+            if search_modal_open() {
+                SearchModal { on_close: move |_| search_modal_open.set(false) }
             }
 
             if let Some(channel) = creating() {
-                if search_open() {
-            SearchModal { on_close: move |_| search_open.set(false) }
-        }
-
-        GroupCreateModal {
+                GroupCreateModal {
                     channel,
                     on_close: move |_| creating.set(None),
                     on_created: move |group_id: String| {
@@ -731,6 +638,99 @@ pub fn Chats() -> Element {
                         nav.go(crate::nav::Tab::Chats);
                         nav.open_chat(contact_id);
                     },
+                }
+            }
+
+            // Okrągłe akcje nad nawigacją: „+” rozwija grupę/kanał/kontakt,
+            // lupa rozwija pole wyszukiwania w lewo od kółka.
+            div { class: "chat-fabs",
+                div { class: "fab-row",
+                    if fab_open() {
+                        button {
+                            class: "fab-chip",
+                            r#type: "button",
+                            onclick: move |_| creating.set(Some(false)),
+                            {tid!("groups-new")}
+                        }
+                        button {
+                            class: "fab-chip",
+                            r#type: "button",
+                            onclick: move |_| creating.set(Some(true)),
+                            {tid!("channels-new")}
+                        }
+                        button {
+                            class: "fab-chip",
+                            r#type: "button",
+                            onclick: move |_| adding.set(true),
+                            {tid!("chats-add")}
+                        }
+                    }
+                    button {
+                        class: "fab fab-primary",
+                        r#type: "button",
+                        aria_label: tid!("chats-add"),
+                        onclick: move |_| fab_open.toggle(),
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "24",
+                            height: "24",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            path { d: "M12 5v14M5 12h14" }
+                        }
+                    }
+                }
+                div { class: "fab-row",
+                    if search_open() {
+                        input {
+                            id: "chats-search",
+                            class: "input fab-search-input",
+                            r#type: "search",
+                            placeholder: tid!("search-placeholder"),
+                            value: "{search_query}",
+                            oninput: move |e| search_query.set(e.value()),
+                            onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter {
+                                    // Enter = pełne wyszukiwanie (także w treści wiadomości).
+                                    search_modal_open.set(true);
+                                    document::eval(
+                                        "const el = document.getElementById('chats-search'); if (el) el.blur();",
+                                    );
+                                }
+                            },
+                        }
+                    }
+                    button {
+                        class: "fab",
+                        r#type: "button",
+                        aria_label: tid!("search-title"),
+                        onclick: move |_| {
+                            let opening = !search_open();
+                            search_open.set(opening);
+                            if opening {
+                                spawn(async move {
+                                    // Fokus po renderze pola - klawiatura otwiera się sama.
+                                    let _ = document::eval(
+                                        "setTimeout(() => { const el = document.getElementById('chats-search'); if (el) el.focus(); }, 60);",
+                                    )
+                                    .await;
+                                });
+                            }
+                        },
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "22",
+                            height: "22",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            circle { cx: "11", cy: "11", r: "7" }
+                            path { d: "m20 20-3.5-3.5" }
+                        }
+                    }
                 }
             }
         }

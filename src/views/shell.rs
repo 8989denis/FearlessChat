@@ -99,6 +99,13 @@ pub fn Shell() -> Element {
     // przeglądarki zgodnie z naszą nawigacją i reagujemy na `popstate`.
     use_hook(move || {
         let mut nav = nav;
+        // Przeglądarka: zapytaj raz o zgodę na powiadomienia (na komputerze
+        // powiadomienia idą natywnie przez system, bez Notification API).
+        if cfg!(target_arch = "wasm32") {
+            let _ = document::eval(
+                "if (window.Notification && Notification.permission === 'default') Notification.requestPermission();",
+            );
+        }
         spawn(async move {
             let mut eval = document::eval(
                 r#"
@@ -155,6 +162,32 @@ pub fn Shell() -> Element {
     });
 
     use_hook(move || crate::state::init_network(state, nav));
+
+    // Linux: WebKitGTK domyślnie blokuje kamerę i mikrofon. Włączamy strumień
+    // mediów i zezwalamy na żądanie uprawnienia - inaczej podgląd połączeń
+    // kończy się komunikatem „Could not start camera/microphone”.
+    #[cfg(all(feature = "desktop", target_os = "linux"))]
+    use_hook(|| {
+        use dioxus::desktop::window;
+        use webkit2gtk::glib::ObjectExt;
+        use webkit2gtk::{
+            PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt,
+        };
+        use dioxus::desktop::wry::WebViewExtUnix;
+        let webview = window().webview.webview();
+        if let Some(settings) = webview.settings() {
+            settings.set_enable_media_stream(true);
+            settings.set_enable_mediasource(true);
+            settings.set_enable_webrtc(true);
+        }
+        webview.connect_permission_request(|_, request| {
+            if request.is::<UserMediaPermissionRequest>() {
+                request.allow();
+                return true;
+            }
+            false
+        });
+    });
 
     let has_identity = !state().identities.is_empty();
     let theme = state().theme;
@@ -220,6 +253,8 @@ pub fn Shell() -> Element {
                         },
                     }
                 }
+                // Relacje otwarte z dowolnego awatara (lista, czat, pasek).
+                crate::components::StoryViewer {}
             }
         }
     }

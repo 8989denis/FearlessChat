@@ -1440,35 +1440,9 @@ fn notify_incoming(state: &Signal<State>, contact_id: &str, body: &str) {
         .map(|c| c.name.clone())
         .unwrap_or_default();
     let preview: String = body.chars().take(140).collect();
-    let script = format!(
-        "window.FearlessAndroid && window.FearlessAndroid.notify({}, {}, {});",
-        js_string(&title),
-        js_string(&preview),
-        js_string(contact_id),
-    );
-    spawn(async move {
-        let _ = document::eval(&script).await;
-    });
+    crate::notifications::show(&title, &preview, contact_id);
 }
 
-/// Bezpieczny literał tekstowy w JS (cudzysłowy, odwrotne ukośniki, nowe linie).
-fn js_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for ch in value.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
 
 #[cfg(test)]
 mod tests {

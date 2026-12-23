@@ -14,6 +14,7 @@ mod wallet;
 pub use add_contact::AddContactModal;
 pub use chat_window::ChatWindow;
 pub use chats::Chats;
+pub use chats::time_left;
 pub use communities::Communities;
 pub use contacts::Contacts;
 pub use discover::Discover;

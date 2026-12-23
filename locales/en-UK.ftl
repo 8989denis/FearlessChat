@@ -9,6 +9,14 @@ language-default = Default ({ $language })
 material-frosted = Frosted glass
 material-noir = Noir glass
 
+thought-placeholder = What's happening?
+thought-send = Share
+
+qr-save = Save QR code
+qr-saved = Saved to { $path }
+contact-qr-load = Load QR code
+contact-qr-invalid = No QR code in this image.
+
 me-reset = Reset
 common-saved = Saved
 story-ttl-48h = 48 hours
@@ -411,6 +419,5 @@ wall-mint = Mint
 nav-communities = Communities
 discover-title = Discover
 update-error = Could not check or download the update.
-
 code-wrap = Wrap lines
 code-unwrap = Unwrap
