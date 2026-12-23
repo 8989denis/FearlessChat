@@ -30,6 +30,8 @@ pub static NET_LAST_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None
 /// Zaproszenie `souls://chat/<adres>` przekazane z linii poleceń przy starcie.
 static STARTUP_INVITE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// Ustawia deep link z linii poleceń (używane tylko poza Androidem).
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn set_startup_invite(invite: String) {
     let _ = STARTUP_INVITE.set(invite);
 }
