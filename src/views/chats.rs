@@ -403,12 +403,16 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 div { class: "form",
                     div { class: "field",
                         span { class: "eyebrow", {tid!("wall-media")} }
-                        input {
-                            id: "story-file-input",
-                            r#type: "file",
-                            accept: "image/*,video/*",
-                            style: "display: none;",
-                            onchange: move |evt: FormEvent| {
+                        // Nakładka na etykietę: Android otwiera wybór plików tylko
+                        // przy prawdziwym dotknięciu elementu input.
+                        label { class: "btn btn-soft btn-sm attach-btn",
+                            {tid!("wall-pick-file")}
+                            input {
+                                id: "story-file-input",
+                                class: "attach-input",
+                                r#type: "file",
+                                accept: "image/*,video/*",
+                                onchange: move |evt: FormEvent| {
                                 let files = evt.files();
                                 spawn(async move {
                                     let mut story_media = story_media;
@@ -443,12 +447,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                     }
                                 });
                             },
+                            }
                         }
-                        label {
-                            class: "btn btn-soft btn-sm",
-                            r#for: "story-file-input",
-                            {tid!("wall-pick-file")}
-                        }
+
                         if let Some(body) = story_media() {
                             div { class: "story-media-preview",
                                 if let Some(url) = body.strip_prefix("img:") {
