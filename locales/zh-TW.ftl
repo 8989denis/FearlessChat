@@ -442,3 +442,5 @@ material-default = 預設
 material-matte = 霧面
 material-glass = 液態玻璃
 language-default = 預設（{ $language }）
+material-frosted = 霧面玻璃
+material-noir = 黑色玻璃

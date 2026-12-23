@@ -445,3 +445,5 @@ material-default = Padrão
 material-matte = Fosco
 material-glass = Vidro líquido
 language-default = Padrão ({ $language })
+material-frosted = Vidro fosco
+material-noir = Vidro preto

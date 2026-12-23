@@ -184,6 +184,8 @@ pub fn Shell() -> Element {
         match extensions.material.as_deref() {
             Some("matte") => " material-matte",
             Some("glass") => " material-glass",
+            Some("frosted") => " material-frosted",
+            Some("noir") => " material-noir",
             _ => "",
         }
     );

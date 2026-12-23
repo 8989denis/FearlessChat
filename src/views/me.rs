@@ -397,7 +397,7 @@ pub fn Me() -> Element {
                     h2 { class: "section-title", {tid!("me-material")} }
                     p { class: "muted", {tid!("me-material-hint")} }
                     div { class: "chip-row",
-                        for (value, key) in [("", "material-default"), ("matte", "material-matte"), ("glass", "material-glass")] {
+                        for (value, key) in [("", "material-default"), ("matte", "material-matte"), ("glass", "material-glass"), ("frosted", "material-frosted"), ("noir", "material-noir")] {
                             button {
                                 key: "{key}",
                                 class: if extensions.material.clone().unwrap_or_default() == value { "filter-chip active" } else { "filter-chip" },

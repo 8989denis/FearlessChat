@@ -517,3 +517,5 @@ search-messages = Wiadomości
 search-empty = Brak wyników.
 
 language-default = Domyślny ({ $language })
+material-frosted = Szkło mrożone
+material-noir = Czarne szkło

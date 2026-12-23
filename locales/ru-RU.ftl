@@ -446,3 +446,5 @@ material-default = По умолчанию
 material-matte = Матовый
 material-glass = Жидкое стекло
 language-default = По умолчанию ({ $language })
+material-frosted = Матовое стекло
+material-noir = Чёрное стекло

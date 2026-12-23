@@ -445,3 +445,5 @@ material-default = Predeterminado
 material-matte = Mate
 material-glass = Cristal líquido
 language-default = Predeterminado ({ $language })
+material-frosted = Cristal esmerilado
+material-noir = Cristal negro

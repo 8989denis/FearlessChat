@@ -515,3 +515,5 @@ search-messages = Messages
 search-empty = No results.
 
 language-default = Default ({ $language })
+material-frosted = Frosted glass
+material-noir = Noir glass

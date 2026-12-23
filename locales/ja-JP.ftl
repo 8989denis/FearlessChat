@@ -442,3 +442,5 @@ material-default = デフォルト
 material-matte = マット
 material-glass = リキッドグラス
 language-default = デフォルト（{ $language }）
+material-frosted = フロステッドガラス
+material-noir = ノワールガラス

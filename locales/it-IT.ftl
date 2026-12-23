@@ -445,3 +445,5 @@ material-default = Predefinito
 material-matte = Opaco
 material-glass = Vetro liquido
 language-default = Predefinito ({ $language })
+material-frosted = Vetro smerigliato
+material-noir = Vetro nero

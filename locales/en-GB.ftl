@@ -6,3 +6,5 @@ material-default = Default
 material-matte = Matte
 material-glass = Liquid glass
 language-default = Default ({ $language })
+material-frosted = Frosted glass
+material-noir = Noir glass

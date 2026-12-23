@@ -447,3 +447,5 @@ material-default = Типовий
 material-matte = Матовий
 material-glass = Рідке скло
 language-default = Типовий ({ $language })
+material-frosted = Матове скло
+material-noir = Чорне скло
