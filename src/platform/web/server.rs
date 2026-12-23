@@ -8,11 +8,11 @@
 //! - `GET  /api/address` – adres Nym relay-a,
 //! - reszta ścieżek – zbudowana strona web (`--web-dir`).
 //!
-//! Uruchamiany tylko tam, gdzie strona ma działać w przeglądarce - aplikacja
-//! desktop/mobile ma własny mixnet i tego programu nie używa.
+//! Wkompilowany tylko z feature "server" (i nigdy do wasm) - aplikacja
+//! desktop/mobile ma własny mixnet i tego modułu nie używa.
 //!
 //! ```bash
-//! cargo run --release -- --web-dir ../target/dx/FearlessChat/release/web/public
+//! cargo run --release --features server -- --relay --web-dir target/dx/FearlessChat/release/web/public
 //! ```
 
 use axum::extract::State as AxumState;
@@ -116,8 +116,19 @@ struct SendRequest {
     from_name: String,
 }
 
-#[tokio::main]
-async fn main() {
+/// Uruchamia relay (wywoływane z main przy `--relay`).
+pub fn run() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("nie mogę uruchomić runtime: {error}");
+            return;
+        }
+    };
+    runtime.block_on(async_main());
+}
+
+async fn async_main() {
     let mut web_dir: Option<PathBuf> = None;
     let mut storage_dir: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);

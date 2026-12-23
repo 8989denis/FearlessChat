@@ -30,6 +30,12 @@ image = { version = "0.25.10", features = ["png"] }
 nym-sdk = { version = "1", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "sync"], optional = true }
 futures = { version = "0.3", optional = true }
+# Relay mixnetu dla wersji web (feature "server") - tylko natywnie.
+axum = { version = "0.8", optional = true }
+tower-http = { version = "0.6", features = ["fs"], optional = true }
+async-stream = { version = "0.3", optional = true }
+serde_json = { version = "1", optional = true }
+getrandom = "0.3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", features = ["Window", "Storage"] }
@@ -49,7 +55,8 @@ default = ["web"]
 web = ["dioxus/web"]
 desktop = ["dioxus/desktop", "native"]
 mobile = ["dioxus/mobile", "native"]
-server = ["dioxus/server"]
+# Serwer relay dla wersji web: ten sam binarny kod, uruchamiany z --relay.
+server = ["dioxus/server", "native", "dep:axum", "dep:tower-http", "dep:async-stream", "dep:serde_json"]
 native = ["dep:nym-sdk", "dep:tokio", "dep:futures"]
 # Włącza dziennik deweloperski w buildzie release (tylko do testów na telefonie –
 # NIGDY w publicznym wydaniu).
@@ -77,3 +84,8 @@ strip = false
 # Lokalny zamiennik (vendor/) weryfikuje certyfikaty korzeniami Mozilli.
 [patch.crates-io]
 rustls-platform-verifier = { path = "vendor/rustls-platform-verifier" }
+
+# Jeden workspace na całe repo: wspólny Cargo.lock i target (worker też).
+[workspace]
+members = [".", "worker"]
+resolver = "2"

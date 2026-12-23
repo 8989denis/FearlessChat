@@ -701,7 +701,7 @@ pub fn Me() -> Element {
                     }
                 }
 
-                {crate::update::card()}
+                {crate::platform::update_card()}
 
                 section { class: "card",
                     div { class: "section-head",
