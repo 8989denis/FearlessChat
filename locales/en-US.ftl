@@ -231,6 +231,15 @@ wall-rose = Rose
 wall-amber = Amber
 
 me-stats = Conversations on this device
+me-updates = Updates
+update-current = Installed version: {$version}
+update-check = Check for updates
+update-checking = Checking for updates…
+update-available = Version {$version} is available.
+update-ready = Downloaded and verified. Install and restart?
+update-restart = Install and restart
+update-latest = You are on the latest version.
+update-error = Could not check or download the update.
 me-stats-hint = Size covers message content and attachments stored in the local database.
 me-stats-line = { $count ->
     [one] { $count } message • { $size }

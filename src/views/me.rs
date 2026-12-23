@@ -586,6 +586,8 @@ pub fn Me() -> Element {
                     }
                 }
 
+                {crate::update::card()}
+
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("db-security")} }

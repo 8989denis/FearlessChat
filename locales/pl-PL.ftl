@@ -232,6 +232,15 @@ wall-rose = Róż
 wall-amber = Bursztyn
 
 me-stats = Rozmowy na tym urządzeniu
+me-updates = Aktualizacje
+update-current = Zainstalowana wersja: {$version}
+update-check = Sprawdź aktualizacje
+update-checking = Sprawdzam aktualizacje…
+update-available = Dostępna jest wersja {$version}.
+update-ready = Pobrano i zweryfikowano. Zainstalować i uruchomić ponownie?
+update-restart = Zainstaluj i uruchom ponownie
+update-latest = Masz najnowszą wersję.
+update-error = Nie udało się sprawdzić lub pobrać aktualizacji.
 me-stats-hint = Rozmiar obejmuje treść wiadomości i załączników zapisanych w lokalnej bazie.
 me-stats-line = { $count ->
     [one] { $count } wiadomość • { $size }
