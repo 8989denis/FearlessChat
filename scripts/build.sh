@@ -28,8 +28,14 @@ case "$PLATFORM" in
         ;;
     android)
         # Ścieżki narzędzi: ze środowiska, a gdy ich brak – typowe lokalizacje.
-        if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/.local/share/jdk" ]; then
-            JAVA_HOME="$(find "$HOME/.local/share/jdk" -maxdepth 1 -mindepth 1 -type d | head -1)"
+        # JAVA_HOME bywa przestarzały (wskazuje usunięty JDK) – wtedy szukamy
+        # prawdziwego java, zamiast poddawać się.
+        if [ ! -x "${JAVA_HOME:-/nonexistent}/bin/java" ]; then
+            for candidate in "$HOME/.local/share/jdk"/*/; do
+                if [ -x "$candidate/bin/java" ]; then
+                    JAVA_HOME="$candidate"
+                fi
+            done
             export JAVA_HOME
         fi
         export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
