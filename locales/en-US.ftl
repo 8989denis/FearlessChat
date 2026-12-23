@@ -517,3 +517,6 @@ search-empty = No results.
 language-default = Default ({ $language })
 material-frosted = Frosted glass
 material-noir = Noir glass
+
+code-wrap = Wrap lines
+code-unwrap = Unwrap
