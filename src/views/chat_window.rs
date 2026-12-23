@@ -160,6 +160,38 @@ async fn read_attachment(attachment: Attachment) -> Vec<u8> {
 }
 
 /// Czyta tekst na głos syntezą mowy systemu (bez zależności).
+/// Wiąże element audio głosówki z ikoną, czasem, suwakiem i postępem.
+/// Idempotentne - każde kliknięcie może je bezpiecznie wywołać.
+const VOICE_HELPER_JS: &str = r#"
+window.__voice = window.__voice || ((id) => {
+    const a = document.getElementById('media-' + id);
+    if (!a) return null;
+    if (!a.__bound) {
+        a.__bound = true;
+        const fmt = (t) => {
+            t = Math.max(0, Math.floor(t || 0));
+            return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+        };
+        const upd = () => {
+            const time = document.getElementById('voice-time-' + id);
+            if (time) time.textContent = fmt(a.currentTime);
+            const dur = document.getElementById('voice-dur-' + id);
+            if (dur && isFinite(a.duration)) dur.textContent = fmt(a.duration);
+            const seek = document.getElementById('voice-seek-' + id);
+            if (seek && isFinite(a.duration) && a.duration > 0) {
+                seek.value = a.currentTime / a.duration * 100;
+            }
+            const btn = document.getElementById('voice-btn-' + id);
+            if (btn) btn.classList.toggle('playing', !a.paused);
+        };
+        ['timeupdate', 'loadedmetadata', 'play', 'pause', 'ended'].forEach((ev) =>
+            a.addEventListener(ev, upd));
+        upd();
+    }
+    return a;
+});
+"#;
+
 fn speak(text: &str) {
     let b64 = STANDARD.encode(text.as_bytes());
     let _ = document::eval(&format!(
@@ -696,6 +728,10 @@ pub fn ChatWindow() -> Element {
         });
     });
 
+    use_hook(|| {
+        let _ = document::eval(VOICE_HELPER_JS);
+    });
+
     let back = move |_| nav.chat.set(None);
     let e2ee_ready = self_ready(&state, &contact_id);
 
@@ -959,29 +995,76 @@ pub fn ChatWindow() -> Element {
                                                             div { class: "voice-msg",
                                                                 button {
                                                                     class: "icon-btn voice-play",
+                                                                    id: "voice-btn-{message.id}",
                                                                     r#type: "button",
                                                                     aria_label: tid!("chat-play"),
                                                                     onclick: {
                                                                         let mid = message.id.clone();
                                                                         move |_| {
                                                                             let _ = document::eval(&format!(
-                                                                                "const a = document.getElementById('media-{mid}'); if (a) {{ if (a.paused) a.play(); else a.pause(); }}"
+                                                                                "const a = window.__voice && window.__voice('{mid}'); if (a) {{ if (a.paused) a.play(); else a.pause(); }}"
                                                                             ));
                                                                         }
                                                                     },
                                                                     svg {
+                                                                        class: "voice-icon play",
                                                                         view_box: "0 0 24 24",
                                                                         width: "20",
                                                                         height: "20",
                                                                         fill: "currentColor",
                                                                         path { d: "M8 5v14l11-7z" }
                                                                     }
+                                                                    svg {
+                                                                        class: "voice-icon stop",
+                                                                        view_box: "0 0 24 24",
+                                                                        width: "20",
+                                                                        height: "20",
+                                                                        fill: "currentColor",
+                                                                        rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }
+                                                                    }
                                                                 }
-                                                                canvas {
-                                                                    class: "voice-wave",
-                                                                    id: "wave-{message.id}",
-                                                                    width: "220",
-                                                                    height: "34",
+                                                                div { class: "voice-body",
+                                                                    canvas {
+                                                                        class: "voice-wave",
+                                                                        id: "wave-{message.id}",
+                                                                        width: "220",
+                                                                        height: "34",
+                                                                    }
+                                                                    input {
+                                                                        class: "voice-seek",
+                                                                        id: "voice-seek-{message.id}",
+                                                                        r#type: "range",
+                                                                        min: "0",
+                                                                        max: "100",
+                                                                        value: "0",
+                                                                        oninput: {
+                                                                            let mid = message.id.clone();
+                                                                            move |_| {
+                                                                                let _ = document::eval(&format!(
+                                                                                    "const a = document.getElementById('media-{mid}'); const r = document.getElementById('voice-seek-{mid}'); if (a && isFinite(a.duration)) a.currentTime = a.duration * (r.value / 100);"
+                                                                                ));
+                                                                            }
+                                                                        },
+                                                                    }
+                                                                    div { class: "voice-times",
+                                                                        span { id: "voice-time-{message.id}", "0:00" }
+                                                                        span { class: "voice-dur", id: "voice-dur-{message.id}", "" }
+                                                                    }
+                                                                }
+                                                                button {
+                                                                    class: "voice-speed",
+                                                                    id: "voice-speed-{message.id}",
+                                                                    r#type: "button",
+                                                                    aria_label: tid!("chat-play"),
+                                                                    onclick: {
+                                                                        let mid = message.id.clone();
+                                                                        move |_| {
+                                                                            let _ = document::eval(&format!(
+                                                                                "window.__voice && window.__voice('{mid}'); const a = document.getElementById('media-{mid}'); const b = document.getElementById('voice-speed-{mid}'); if (a && b) {{ const rates = [1, 1.5, 2]; const next = rates[(rates.indexOf(a.playbackRate) + 1) % rates.length]; a.playbackRate = next; b.textContent = next + '×'; }}"
+                                                                            ));
+                                                                        }
+                                                                    },
+                                                                    "1×"
                                                                 }
                                                                 audio { id: "media-{message.id}", class: "voice-audio" }
                                                             }
