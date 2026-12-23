@@ -1,5 +1,5 @@
 use crate::clipboard::copy_text;
-use crate::components::{Avatar, Modal, NetPill, VerifiedBadge};
+use crate::components::{Avatar, Modal, NetPill};
 use crate::model::{Identity, State, Theme, format_bytes};
 use crate::nav::use_navigation;
 use crate::state::NET_ADDRESS;
@@ -92,11 +92,10 @@ fn InfoTip(text: String) -> Element {
 /// Ikona kategorii ustawień (dekoracyjna).
 fn category_icon(index: usize) -> Element {
     let path = match index {
-        0 => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
-        1 => "M12 3a9 9 0 1 0 0 18c1.7 0 2.5-1 2.5-2.2 0-1.4-1.3-1.8-1.3-3 0-1 .8-1.8 2-1.8h1.6A4.2 4.2 0 0 0 21 9.8C21 6 17 3 12 3Z",
-        2 => "M4 5h16M4 12h16M4 19h10",
-        3 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
-        4 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
+        0 => "M12 3a9 9 0 1 0 0 18c1.7 0 2.5-1 2.5-2.2 0-1.4-1.3-1.8-1.3-3 0-1 .8-1.8 2-1.8h1.6A4.2 4.2 0 0 0 21 9.8C21 6 17 3 12 3Z",
+        1 => "M4 5h16M4 12h16M4 19h10",
+        2 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
+        3 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
         _ => "M12 5v14M5 12h14",
     };
     rsx! {
@@ -116,7 +115,6 @@ fn category_icon(index: usize) -> Element {
 
 /// Sekcje ustawień (zakładka Ja). Pierwsza pokazuje wszystko naraz.
 const SECTIONS: &[&str] = &[
-    "settings-account",
     "settings-appearance",
     "settings-language",
     "settings-privacy",
@@ -131,8 +129,6 @@ pub fn Me() -> Element {
     let mut i18n = use_context::<I18n>();
 
     let mut section = use_signal(|| 0usize);
-    let mut hold_gen = use_signal(|| 0u32);
-    let mut suppress_click = use_signal(|| false);
     let mut edit_open = use_signal(|| false);
     let mut edit_id = use_signal(String::new);
     let mut edit_name = use_signal(String::new);
@@ -364,83 +360,8 @@ pub fn Me() -> Element {
                 }
             }
 
-            // ---------- KONTO ----------
-            if show(1) {
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-identities")} }
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| adding.set(true),
-                            "+ " {tid!("me-add-identity")}
-                        }
-                    }
-                    div { class: "identity-list",
-                        for item in identities.clone() {
-                            {
-                                let active = item.id == identity.id;
-                                let id_click = item.id.clone();
-                                let id_edit = item.id.clone();
-                                let id_hold = item.id.clone();
-                                rsx! {
-                                    button {
-                                        key: "{item.id}",
-                                        class: if active { "identity-chip active" } else { "identity-chip" },
-                                        r#type: "button",
-                                        aria_pressed: if active { "true" } else { "false" },
-                                        onpointerdown: move |_| {
-                                            let generation = hold_gen() + 1;
-                                            hold_gen.set(generation);
-                                            suppress_click.set(false);
-                                            let target = id_hold.clone();
-                                            spawn(async move {
-                                                let mut ev = document::eval(
-                                                    "setTimeout(() => dioxus.send('hold'), 500);",
-                                                );
-                                                if ev.recv::<String>().await.is_ok() && hold_gen() == generation {
-                                                    state.write().active_identity = Some(target);
-                                                    suppress_click.set(true);
-                                                }
-                                            });
-                                        },
-                                        onpointerup: move |_| hold_gen.set(hold_gen() + 1),
-                                        onpointerleave: move |_| hold_gen.set(hold_gen() + 1),
-                                        onclick: move |_| {
-                                            if suppress_click() {
-                                                suppress_click.set(false);
-                                                return;
-                                            }
-                                            state.write().active_identity = Some(id_click.clone());
-                                            let identity = state()
-                                                .identities
-                                                .iter()
-                                                .find(|i| i.id == id_edit)
-                                                .cloned()
-                                                .unwrap_or_default();
-                                            edit_id.set(id_edit.clone());
-                                            edit_name.set(identity.name);
-                                            edit_surname.set(identity.surname);
-                                            edit_bio.set(identity.bio);
-                                            edit_open.set(true);
-                                        },
-                                        Avatar { name: item.name.clone(), seed: item.seed, size: "sm".to_string() }
-                                        span { class: "identity-chip-name", "{item.name}" }
-                                        VerifiedBadge { verified: item.verified }
-                                        if active {
-                                            span { class: "identity-chip-check", "✓" }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    p { class: "hint", {tid!("me-identities-hint")} }
-                }
-            }
-
             // ---------- WYGLĄD ----------
-            if show(2) {
+            if show(1) {
                 // Podgląd na żywo: motyw, akcent, materiał i czcionka
                 // składają się na przykładowy czat - jak w Telegramie.
                 section { class: "card chat-preview-card",
@@ -566,7 +487,7 @@ pub fn Me() -> Element {
             }
 
             // ---------- JĘZYK ----------
-            if show(3) {
+            if show(2) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-language")} }
                     InfoTip { text: tid!("me-language-hint").to_string() }
@@ -605,7 +526,7 @@ pub fn Me() -> Element {
             }
 
             // ---------- PRYWATNOŚĆ ----------
-            if show(4) {
+            if show(3) {
                 section { class: "card verify-card",
                     div { class: "verify-head",
                         span { class: "info-icon", "✓" }
@@ -1161,7 +1082,7 @@ pub fn Me() -> Element {
             }
 
             // ---------- DANE ----------
-            if show(5) {
+            if show(4) {
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("me-stats")} }

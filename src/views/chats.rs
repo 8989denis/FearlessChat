@@ -253,7 +253,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         for contact in snapshot.contacts_for(&identity_id) {
-            if contact.id == self_id {
+            if contact.id == self_id || contact.is_group || contact.is_channel {
                 continue;
             }
             let items: Vec<StoryMessage> = snapshot
@@ -357,7 +357,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty && is_self { "story-ring add" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else if empty { "story-ring seen" } else { "story-ring" },
                             r#type: "button",
                             onclick: {
                                 let chat_id = contact_id.clone();
@@ -759,6 +759,10 @@ pub fn Chats() -> Element {
             }
 
             if invites_open() {
+                div {
+                    class: "notify-scrim",
+                    onclick: move |_| invites_open.set(false),
+                }
                 div { class: "notify-pop",
                     div { class: "notify-head",
                         span { class: "notify-title", {tid!("invites-title")} }
