@@ -300,11 +300,6 @@ impl Contact {
         matches!(self.kind(), ContactType::Group | ContactType::Channel)
     }
 
-    /// Sets the contact type by writing the stored flags.
-    pub fn set_kind(&mut self, kind: ContactType) {
-        self.is_group = kind == ContactType::Group;
-        self.is_channel = kind == ContactType::Channel;
-    }
 }
 
 /// Załącznik plikowy w wiadomości (małe pliki — mixnet ma ograniczoną przepustowość).
@@ -564,6 +559,10 @@ pub struct Extensions {
     /// Skrót PIN-u blokady aplikacji (None = brak blokady).
     #[serde(default)]
     pub app_pin: Option<String>,
+    /// Długość PIN-u (None = brak PIN-u; potrzebna, by nie liczyć KDF
+    /// przy każdym wciśnięciu w sztyfie PIN-u).
+    #[serde(default)]
+    pub app_pin_len: Option<usize>,
     /// Automatyczna blokada po bezczynności w sekundach (None/0 = nigdy).
     #[serde(default)]
     pub auto_lock_secs: Option<u64>,
@@ -733,13 +732,6 @@ impl State {
             .collect();
         list.sort_by_key(|m| m.ts);
         list
-    }
-
-    pub fn last_message(&self, contact_id: &str) -> Option<&ChatMessage> {
-        self.messages
-            .iter()
-            .filter(|m| m.contact_id == contact_id)
-            .max_by_key(|m| m.ts)
     }
 
     pub fn add_identity(&mut self, name: &str) -> Id {
@@ -1154,21 +1146,6 @@ impl State {
         self.set_extensions(&extensions);
     }
 
-    /// Czytelny rozmiar rozmowy: (liczba wiadomości, bajty treści + załączników).
-    pub fn chat_stats(&self, contact_id: &str) -> (usize, u64) {
-        let mut count = 0usize;
-        let mut bytes = 0u64;
-        for message in self.messages.iter().filter(|m| m.contact_id == contact_id) {
-            count += 1;
-            bytes += message.body.len() as u64;
-            if let Some(attachment) = &message.attachment {
-                bytes += attachment.size_bytes();
-                bytes += attachment.name.len() as u64;
-            }
-        }
-        (count, bytes)
-    }
-
     /// Statystyki wszystkich rozmów w jednym przebiegu:
     /// id kontaktu → (liczba wiadomości, bajty treści + załączników).
     pub fn chat_stats_all(&self) -> std::collections::HashMap<&str, (usize, u64)> {
@@ -1543,7 +1520,7 @@ mod tests {
         state.add_message(&id, &c2, "hej", false, Delivery::Sent, Some(20));
         assert_eq!(state.messages_for(&c1).len(), 1);
         assert_eq!(state.messages_for(&c2).len(), 1);
-        assert_eq!(state.last_message(&c1).unwrap().body, "cześć");
+        assert_eq!(state.messages_for(&c1)[0].body, "cześć");
     }
 
     #[test]
@@ -1683,7 +1660,8 @@ mod tests {
         // (booleans only) keep working without any migration.
         let mut legacy = state.contact(&channel).unwrap().clone();
         assert_eq!(legacy.kind(), ContactType::Channel);
-        legacy.set_kind(ContactType::Group);
+        legacy.is_group = true;
+        legacy.is_channel = false;
         assert!(legacy.is_group && !legacy.is_channel);
         assert_eq!(legacy.kind(), ContactType::Group);
     }
@@ -1843,5 +1821,16 @@ mod tests {
         extensions.blocked.push("ct-1".to_string());
         state.set_extensions(&extensions);
         assert_eq!(state.extensions_ref().blocked, vec!["ct-1".to_string()]);
+    }
+
+    #[test]
+    fn app_pin_len_is_stored_with_the_hash() {
+        let mut state = State::default();
+        let mut extensions = state.extensions();
+        extensions.app_pin = Some(crate::store::hash_pin("1234"));
+        extensions.app_pin_len = Some(4);
+        state.set_extensions(&extensions);
+        assert_eq!(state.extensions().app_pin, extensions.app_pin);
+        assert_eq!(state.extensions().app_pin_len, Some(4));
     }
 }
