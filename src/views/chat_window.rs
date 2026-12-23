@@ -691,6 +691,10 @@ pub fn ChatWindow() -> Element {
     };
 
     let extensions = state.read().extensions();
+    // Wiadomość wybrana przytrzymaniem albo przesunięciem - pokazywana
+    // w dolnym arkuszu akcji (poza listą, bo wiersze mają contain).
+    let action_message = actions_for()
+        .and_then(|id| state.read().messages.iter().find(|m| m.id == id).cloned());
     rsx! {
         div { class: "chat-shell",
             header { class: "chat-head",
@@ -1155,92 +1159,110 @@ pub fn ChatWindow() -> Element {
                                                 }
                                                 span { class: "meta-status", "{size_label(done)} / {size_label(total)}" }
                                             }
-                                        {
-                                            let mid_delete = message.id.clone();
-                                            let mid_reply = message.id.clone();
-                                            let mid_edit = message.id.clone();
-                                            let body_copy = message.body.clone();
-                                            let body_edit = message.body.clone();
-                                            let body_reply = message.body.clone();
-                                            let reply_name = if message.outgoing {
-                                                tid!("chats-you-prefix").to_string()
-                                            } else {
-                                                contact.name.clone()
-                                            };
-                                            let can_edit = message.outgoing && message.attachment.is_none();
-                                            rsx! {
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-copy"),
-                                                    title: tid!("chat-copy"),
-                                                    onclick: move |_| {
-                                                        let b64 = STANDARD.encode(body_copy.as_bytes());
-                                                        let _ = document::eval(&format!(
-                                                            "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
-                                                        ));
-                                                    },
-                                                    "⧉"
-                                                }
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("a11y-read-message"),
-                                                    title: tid!("a11y-read-message"),
-                                                    onclick: {
-                                                        let spoken = message.body.clone();
-                                                        move |_| speak(&spoken)
-                                                    },
-                                                    "🔊"
-                                                }
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-reply"),
-                                                    title: tid!("chat-reply"),
-                                                    onclick: {
-                                                        let mut reply_target = reply_target;
-                                                        move |_| {
-                                                            reply_target.set(Some(ReplyInfo {
-                                                                to: mid_reply.clone(),
-                                                                name: reply_name.clone(),
-                                                                snippet: short_text(&body_reply),
-                                                            }));
-                                                        }
-                                                    },
-                                                    "↪"
-                                                }
-                                                if can_edit {
-                                                    button {
-                                                        class: "msg-action",
-                                                        r#type: "button",
-                                                        aria_label: tid!("chat-edit"),
-                                                        title: tid!("chat-edit"),
-                                                        onclick: {
-                                                            let mut editing = editing;
-                                                            let mut edit_draft = edit_draft;
-                                                            move |_| {
-                                                                editing.set(Some(mid_edit.clone()));
-                                                                edit_draft.set(body_edit.clone());
-                                                            }
-                                                        },
-                                                        "✎"
-                                                    }
-                                                }
-                                                button {
-                                                    class: "msg-action danger",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-delete-message"),
-                                                    title: tid!("chat-delete-message"),
-                                                    onclick: move |_| state.write().delete_message(&mid_delete),
-                                                    "✕"
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if let Some(message) = action_message {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| actions_for.set(None),
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title",
+                        if message.outgoing { {tid!("chats-you-prefix")} } else { "{contact.name}" }
+                    }
+                    div { class: "sheet-quote", "{short_text(&message.body)}" }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let body = message.body.clone();
+                            move |_| {
+                                let b64 = STANDARD.encode(body.as_bytes());
+                                let _ = document::eval(&format!(
+                                    "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
+                                ));
+                                actions_for.set(None);
+                            }
+                        },
+                        "⧉ " {tid!("chat-copy")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let spoken = message.body.clone();
+                            move |_| {
+                                speak(&spoken);
+                                actions_for.set(None);
+                            }
+                        },
+                        "🔊 " {tid!("a11y-read-message")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let mut reply_target = reply_target;
+                            let mid = message.id.clone();
+                            let name = if message.outgoing {
+                                tid!("chats-you-prefix").to_string()
+                            } else {
+                                contact.name.clone()
+                            };
+                            let snippet = short_text(&message.body);
+                            move |_| {
+                                reply_target.set(Some(ReplyInfo {
+                                    to: mid.clone(),
+                                    name: name.clone(),
+                                    snippet: snippet.clone(),
+                                }));
+                                actions_for.set(None);
+                            }
+                        },
+                        "↪ " {tid!("chat-reply")}
+                    }
+                    if message.outgoing && message.attachment.is_none() {
+                        button {
+                            class: "sheet-row",
+                            r#type: "button",
+                            onclick: {
+                                let mut editing = editing;
+                                let mut edit_draft = edit_draft;
+                                let mid = message.id.clone();
+                                let body = message.body.clone();
+                                move |_| {
+                                    editing.set(Some(mid.clone()));
+                                    edit_draft.set(body.clone());
+                                    actions_for.set(None);
+                                }
+                            },
+                            "✎ " {tid!("chat-edit")}
+                        }
+                    }
+                    button {
+                        class: "sheet-row danger",
+                        r#type: "button",
+                        onclick: {
+                            let id = message.id.clone();
+                            move |_| {
+                                state.write().delete_message(&id);
+                                actions_for.set(None);
+                            }
+                        },
+                        "✕ " {tid!("chat-delete-message")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: move |_| actions_for.set(None),
+                        {tid!("common-cancel")}
                     }
                 }
             }
