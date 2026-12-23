@@ -2184,6 +2184,35 @@ code {
     white-space: pre;
 }
 
+/* Zawijanie długich linii: „brzydki” kod staje się czytelny bez przewijania. */
+.md-code.wrapped pre {
+    overflow-x: hidden;
+}
+
+.md-code.wrapped code {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.md-code-actions {
+    display: flex;
+    gap: 6px;
+}
+
+/* Kolorowanie składni (tokenizer w components/markdown.rs). */
+.md-code .tok-com { color: #7d8590; font-style: italic; }
+.md-code .tok-str { color: #7ee787; }
+.md-code .tok-kw  { color: #ff7b72; }
+.md-code .tok-num { color: #79c0ff; }
+.md-code .tok-fn  { color: #d2a8ff; }
+.md-code .tok-type { color: #ffa657; }
+.theme-light .md-code .tok-com { color: #6e7781; }
+.theme-light .md-code .tok-str { color: #0a7a2f; }
+.theme-light .md-code .tok-kw  { color: #cf222e; }
+.theme-light .md-code .tok-num { color: #0550ae; }
+.theme-light .md-code .tok-fn  { color: #8250df; }
+.theme-light .md-code .tok-type { color: #953800; }
+
 /* ---------- ustawienia: sekcje ---------- */
 
 .settings-tabs {
@@ -2676,6 +2705,30 @@ code {
 .story-view-body {
     white-space: pre-wrap;
     line-height: 1.5;
+}
+
+/* Segmenty postępu w przeglądzie relacji (jak na Instagramie). */
+.story-progress {
+    display: flex;
+    gap: 4px;
+}
+
+.story-seg {
+    flex: 1;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.story-seg.done {
+    background: var(--text);
+}
+
+.story-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .story-ring.add {

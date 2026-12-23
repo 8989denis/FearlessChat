@@ -326,15 +326,36 @@ pub fn ChatWindow() -> Element {
     });
 
     // Przewinięcie historii na górę doczytuje starsze wiadomości (jak w Matrix).
+    // Ten sam skrypt pilnuje też, żeby lista została przy najnowszych: treść
+    // rośnie po wczytaniu obrazków i podświetlenia kodu, więc dosuwamy do dołu,
+    // dopóki użytkownik sam nie odjedzie w górę.
     use_hook(move || {
         let mut visible = visible;
         spawn(async move {
             let mut eval = document::eval(
                 r#"
-                const el = document.getElementById('messages');
-                if (el) el.addEventListener('scroll', () => {
-                    if (el.scrollTop < 60) dioxus.send('top');
+                window.__soulsPin = window.__soulsPin || ((el) => {
+                    if (!el) return;
+                    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+                        el.scrollTop = el.scrollHeight;
+                    }
                 });
+                (function bind(attempts) {
+                    const el = document.getElementById('messages');
+                    if (!el) {
+                        if (attempts > 0) setTimeout(() => bind(attempts - 1), 100);
+                        return;
+                    }
+                    if (el.__soulsBound) return;
+                    el.__soulsBound = true;
+                    el.addEventListener('scroll', () => {
+                        if (el.scrollTop < 60) dioxus.send('top');
+                    });
+                    new MutationObserver(() => window.__soulsPin(el))
+                        .observe(el, { childList: true, subtree: true });
+                    // Obrazki i filmy rosną po załadowaniu.
+                    el.addEventListener('load', () => window.__soulsPin(el), true);
+                })(20);
                 "#,
             );
             while eval.recv::<String>().await.is_ok() {
@@ -531,12 +552,22 @@ pub fn ChatWindow() -> Element {
         }
     });
 
-    // Po każdej zmianie stanu przewiń listę na dół (nowa wiadomość, otwarcie czatu).
+    // Po każdej zmianie stanu przewiń listę na dół (nowa wiadomość, otwarcie
+    // czatu). Od razu, po klatce i po chwili - treść (obrazy, kod) rośnie
+    // dopiero po pierwszym renderze.
     use_effect(move || {
         let _ = state();
         let _ = nav.chat();
         let _ = document::eval(
-            "const el = document.getElementById('messages'); if (el) el.scrollTop = el.scrollHeight;",
+            r#"
+            const jump = () => {
+                const el = document.getElementById('messages');
+                if (el) el.scrollTop = el.scrollHeight;
+            };
+            jump();
+            requestAnimationFrame(jump);
+            setTimeout(jump, 150);
+            "#,
         );
     });
 

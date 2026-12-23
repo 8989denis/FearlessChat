@@ -701,18 +701,33 @@ impl State {
     }
 
     /// Dodaj wiadomość story z TTL (czas życia w sekundach).
-    /// Story znika po upływie ttl sekund od wysłania.
+    /// Story znika po upływie ttl sekund od wysłania. Zwraca id relacji.
     pub fn add_story_message(&mut self, contact_id: &str, body: &str, ttl: u64) -> Id {
         let story = StoryMessage {
-            id: format!("story-{}", chrono::Utc::now().timestamp_millis()),
+            id: new_id("story"),
             contact_id: contact_id.to_string(),
             body: body.trim().to_string(),
             ts: now(),
             ttl,
         };
-        let msg_id = self.add_message(contact_id, contact_id, body, false, Delivery::Sent, None);
+        let story_id = story.id.clone();
+        self.add_message(contact_id, contact_id, body, false, Delivery::Sent, None);
         self.story_messages.push(story);
-        msg_id
+        story_id
+    }
+
+    /// Zapisuje relację odebraną od kontaktu (bez duplikatów - po id nadawcy).
+    pub fn add_received_story(&mut self, contact_id: &str, id: &str, body: &str, ts: i64, ttl: u64) {
+        if self.story_messages.iter().any(|s| s.id == id) {
+            return;
+        }
+        self.story_messages.push(StoryMessage {
+            id: id.to_string(),
+            contact_id: contact_id.to_string(),
+            body: body.to_string(),
+            ts,
+            ttl,
+        });
     }
 
     /// Usuń wygasłe historie story (wywoływane periodycznie).

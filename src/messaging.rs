@@ -12,7 +12,7 @@
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
 
 use crate::crypto;
-use crate::model::{Attachment, Contact, Delivery, State};
+use crate::model::{Attachment, Contact, Delivery, State, StoryMessage};
 use crate::nav::{Navigation, Tab};
 use crate::network::{Kind, NetCommand};
 use crate::state::{NET_LAST_ERROR, send_mixnet_command};
@@ -146,6 +146,29 @@ pub const CHANNEL_PREFIX: &str = "\u{1}ch2\u{1}";
 /// Stara wersja (bez adresów) - tylko odczyt.
 const GROUP_PREFIX_V1: &str = "\u{1}grp\u{1}";
 const CHANNEL_PREFIX_V1: &str = "\u{1}chn\u{1}";
+
+/// Ukryty znacznik treści: relacja (story) rozesłana kontaktom.
+/// Format: `\u{1}str\u{1}<id>\u{1}<ts>\u{1}<ttl>\u{1}<treść>`.
+pub const STORY_PREFIX: &str = "\u{1}str\u{1}";
+
+/// Koduje relację do wysłania (treść może zawierać dowolne znaki).
+fn encode_story_text(story: &StoryMessage) -> String {
+    format!(
+        "{STORY_PREFIX}{}\u{1}{}\u{1}{}\u{1}{}",
+        story.id, story.ts, story.ttl, story.body
+    )
+}
+
+/// Odczytuje znacznik relacji: (id nadawcy, czas, TTL, treść).
+fn decode_story_text(text: &str) -> Option<(String, i64, u64, String)> {
+    let rest = text.strip_prefix(STORY_PREFIX)?;
+    let mut parts = rest.splitn(4, '\u{1}');
+    let id = parts.next()?.to_string();
+    let ts = parts.next()?.parse().ok()?;
+    let ttl = parts.next()?.parse().ok()?;
+    let body = parts.next()?.to_string();
+    Some((id, ts, ttl, body))
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupText {
@@ -362,6 +385,77 @@ pub fn maybe_create_group(state: &mut Signal<State>, identity_id: &str, contact_
         contact.mls_welcome = welcome;
     }
     flush_pending(state, contact_id);
+}
+
+/// Rozsyła nową relację wszystkim kontaktom z gotową grupą MLS.
+///
+/// Relacja jedzie zaszyfrowana przez mixnet (bez serwera) i jest zapisywana
+/// lokalnie u odbiorcy; duże relacje (zdjęcia) dzielimy na kawałki. Kontakty
+/// bez gotowej grupy dostaną ją przy następnym otwarciu rozmowy.
+pub fn send_story(mut state: Signal<State>, story_id: &str) {
+    let Some(identity_id) = active_identity(&state()) else {
+        return;
+    };
+    let Some(story) = state
+        .read()
+        .story_messages
+        .iter()
+        .find(|s| s.id == story_id)
+        .cloned()
+    else {
+        return;
+    };
+    let text = encode_story_text(&story);
+    let sender_name = my_name(&state());
+    let my_address = crate::state::NET_ADDRESS();
+    let targets: Vec<Contact> = {
+        let snapshot = state();
+        snapshot
+            .contacts_for(&identity_id)
+            .into_iter()
+            .filter(|c| !c.is_self && crypto::is_ready(c))
+            .cloned()
+            .collect()
+    };
+    for contact in targets {
+        if contact.is_group {
+            // Grupa ze wspólnym kluczem MLS: jeden szyfrogram dla wszystkich.
+            if contact.mls_group_id.is_empty() {
+                continue;
+            }
+            for chunk in split_into_chunks(text.as_bytes()) {
+                let encrypted = {
+                    let mut guard = state.write();
+                    match crypto::encrypt_in_group(
+                        &mut guard,
+                        &identity_id,
+                        &contact.mls_group_id,
+                        &chunk,
+                    ) {
+                        Ok(payload) => payload,
+                        Err(_) => break,
+                    }
+                };
+                for address in &contact.member_addresses {
+                    if !valid_address(address) || address == &my_address {
+                        continue;
+                    }
+                    send(Kind::Mls, address, &encrypted, &sender_name);
+                }
+            }
+        } else if valid_address(&contact.address) {
+            for chunk in split_into_chunks(text.as_bytes()) {
+                let encrypted = {
+                    let mut guard = state.write();
+                    match crypto::encrypt(&mut guard, &identity_id, &contact.id, &chunk) {
+                        Ok(payload) => payload,
+                        Err(_) => break,
+                    }
+                };
+                send(Kind::Mls, &contact.address, &encrypted, &sender_name);
+            }
+        }
+    }
 }
 
 /// Szyfruje i wysyła wszystkie oczekujące wiadomości kontaktu (jeśli grupa gotowa).
@@ -1276,14 +1370,26 @@ fn handle_chat_payload(
                     route_group(state, identity_id, contact_id, &group, &gid);
                 // Pusta treść = wiadomość systemowa o składzie grupy.
                 if !group.body.is_empty() {
-                    state
-                        .write()
-                        .receive_from_contact(&group_contact, &group.body, ts);
-                    notify_incoming(state, &group_contact, &group.body);
-                    if nav.chat() == Some(group_contact.clone()) && nav.tab() == Tab::Chats {
-                        state.write().mark_read(&group_contact);
+                    // Relacja w grupie: zapisz przy grupie zamiast wiadomości.
+                    if let Some((id, story_ts, ttl, body)) = decode_story_text(&group.body) {
+                        state
+                            .write()
+                            .add_received_story(&group_contact, &id, &body, story_ts, ttl);
+                    } else {
+                        state
+                            .write()
+                            .receive_from_contact(&group_contact, &group.body, ts);
+                        notify_incoming(state, &group_contact, &group.body);
+                        if nav.chat() == Some(group_contact.clone()) && nav.tab() == Tab::Chats {
+                            state.write().mark_read(&group_contact);
+                        }
                     }
                 }
+            } else if let Some((id, story_ts, ttl, body)) = decode_story_text(&text) {
+                // Relacja od osoby: ląduje w pasku relacji, nie w czacie.
+                state
+                    .write()
+                    .add_received_story(contact_id, &id, &body, story_ts, ttl);
             } else {
                 state
                     .write()
