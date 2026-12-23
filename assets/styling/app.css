@@ -3303,3 +3303,15 @@ button {
     display: block;
     margin: 0 auto;
 }
+
+/* Nagrywanie głosówki: mikrofon zamienia się w czerwony przycisk stop. */
+.rec-btn.recording {
+    color: #fff;
+    background: var(--err);
+    animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); }
+    50% { box-shadow: 0 0 0 9px rgba(251, 113, 133, 0); }
+}
