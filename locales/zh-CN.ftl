@@ -529,3 +529,8 @@ feedback-open-github = 在 GitHub 打开
 
 contact-block = 屏蔽
 contact-unblock = 取消屏蔽
+
+preview-title = 预览
+preview-them = 嗨！最近怎么样？
+preview-me = 不错 – 聊天会是这样。
+me-theme-hint = 主题会改变整个应用的颜色 – 上方预览会实时更新。

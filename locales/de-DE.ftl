@@ -532,3 +532,8 @@ feedback-open-github = Auf GitHub öffnen
 
 contact-block = Blockieren
 contact-unblock = Entsperren
+
+preview-title = Vorschau
+preview-them = Hey! Wie läuft’s?
+preview-me = Super – so wird der Chat aussehen.
+me-theme-hint = Das Thema ändert die Farben der ganzen App – die Vorschau oben zeigt es live.

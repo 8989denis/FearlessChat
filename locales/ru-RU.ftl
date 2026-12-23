@@ -533,3 +533,8 @@ feedback-open-github = Открыть на GitHub
 
 contact-block = Заблокировать
 contact-unblock = Разблокировать
+
+preview-title = Предпросмотр
+preview-them = Привет! Как дела?
+preview-me = Отлично – так будет выглядеть чат.
+me-theme-hint = Тема меняет цвета всего приложения – предпросмотр выше обновляется сразу.
