@@ -17,3 +17,6 @@ worker/target
 
 # Logi
 *.log
+
+# Baza SQLite dla makr sqlx (scripts/nym_sqlx_fixture.py)
+/sqlx-fixture.db
