@@ -22,6 +22,7 @@ import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 // Wymagane przez pozostałe pliki szablonu (Logger.kt itd.).
 typealias BuildConfig = com.securesouls.BuildConfig
@@ -42,6 +43,9 @@ class MainActivity : WryActivity() {
     private lateinit var appWebView: WebView
     /** Czy aktywność jest na pierwszym planie (wtedy nie pokazujemy powiadomień). */
     private var resumed = false
+
+    /** Kopiowanie wybranych plików poza wątkiem UI - duże media nie zamrażają ekranu. */
+    private val fileCopy = Executors.newSingleThreadExecutor()
 
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -128,6 +132,11 @@ class MainActivity : WryActivity() {
     override fun onPause() {
         resumed = false
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        fileCopy.shutdown()
+        super.onDestroy()
     }
 
     private fun applySecureScreen() {
@@ -244,16 +253,26 @@ class MainActivity : WryActivity() {
     }
 
     private fun deliverPickedFile(uri: Uri) {
-        try {
+        fileCopy.execute {
             val name = displayName(uri)
             val mime = contentResolver.getType(uri) ?: "application/octet-stream"
             val dir = File(filesDir, "picked").apply { mkdirs() }
             val safeName = name.replace('/', '_').replace('"', '_')
             val target = File(dir, "${System.currentTimeMillis()}-$safeName")
-            contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            try {
+                val input = contentResolver.openInputStream(uri) ?: return@execute
+                input.use { source ->
+                    target.outputStream().use { output -> source.copyTo(output) }
+                }
+            } catch (_: Exception) {
+                target.delete()
+                return@execute
             }
+            // Dopiero po udanej kopii przekazujemy ścieżkę - inaczej Rust
+            // czytałby nieistniejący plik.
             appWebView.post {
+                // Aktywność mogła zniknąć w trakcie kopiowania dużego pliku.
+                if (isFinishing || isDestroyed) return@post
                 appWebView.evaluateJavascript(
                     "window.__fileSink && window.__fileSink(" +
                         JSONObject.quote(target.absolutePath) + "," +
@@ -262,8 +281,6 @@ class MainActivity : WryActivity() {
                     null
                 )
             }
-        } catch (_: Exception) {
-            // Nie udało się odczytać pliku - użytkownik może spróbować ponownie.
         }
     }
 

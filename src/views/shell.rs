@@ -66,6 +66,9 @@ pub fn Shell() -> Element {
         // Nie zapisujemy, gdy baza jest zablokowana - inaczej nadpisalibyśmy
         // zaszyfrowany plik wersją jawną.
         if !loaded() || !nav.unlocked() {
+            // Unieważnij zadania w tle: po zablokowaniu bazy nie ma już klucza
+            // sesji, a oczekujący zapis zapisałby stan jawnie.
+            SAVE_GEN.fetch_add(1, Ordering::Relaxed);
             return;
         }
         // Zaszyfrowana baza musi być samowystarczalna (media w środku),
@@ -79,14 +82,33 @@ pub fn Shell() -> Element {
             crate::media::inline_all(&mut snapshot);
         }
         let generation = SAVE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        // Numer zapisu bierzemy już teraz: nowszy zapis wygra nawet wtedy, gdy
+        // to (starsze) zadanie wykona się później.
+        let save_seq = crate::store::next_save_seq();
         let mut eval = document::eval(&format!(
             "setTimeout(() => dioxus.send('{generation}'), 300);"
         ));
         spawn(async move {
             if let Ok(done) = eval.recv::<String>().await
-                && done == generation.to_string() && SAVE_GEN.load(Ordering::Relaxed) == generation {
-                    crate::store::save(&snapshot);
-                    crate::media::gc(&snapshot);
+                && done == generation.to_string() && SAVE_GEN.load(Ordering::Relaxed) == generation
+                // Stan mógł się zmienić w czasie oczekiwania: zablokowanie bazy
+                // albo zmiana hasła oznacza, że ten snapshot jest nieaktualny.
+                && nav.unlocked()
+                && crate::store::has_session() == encrypted {
+                    match crate::store::save(&snapshot, save_seq) {
+                        // GC liczymy na żywym stanie (z referencjami do plików),
+                        // nie na snapshocie z mediami w środku - inaczej kasujemy
+                        // pliki, do których aplikacja nadal się odwołuje.
+                        Ok(true) => crate::media::gc(&state.read()),
+                        // Nowszy stan już zapisany - nie ruszamy mediów.
+                        Ok(false) => {}
+                        Err(error) => {
+                            // Błąd zapisu nie ginie: pasek sieci pokazuje go
+                            // użytkownikowi, a media zostają na dysku.
+                            crate::devlog::log(format!("store: {error}"));
+                            *crate::state::NET_LAST_ERROR.write() = Some(error);
+                        }
+                    }
                 }
         });
     });

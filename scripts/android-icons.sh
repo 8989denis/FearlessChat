@@ -70,16 +70,32 @@ cat > "$RES/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
 </adaptive-icon>
 XML
 
-# Kolor tła + numer wersji (versionCode rośnie z semver: MAJOR*10000+MINOR*100+PATCH).
+# Kolor tła + numer wersji. versionCode musi rosnąć z semver, także między
+# przedwersjami: MAJOR*1_000_000_000 + MINOR*1_000_000 + PATCH*1_000 + PRE.
+# Minor, patch i PRE mają własne trzy cyfry (patch >= 100 nie wchodzi na pole
+# minor), a PRE to 999 dla wersji stabilnej albo numer przedwersji z wagą
+# etykiety (alpha=0, beta=100, rc=200; np. beta.5 -> 105).
 VERSION="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
 python3 - "$RES/values/colors.xml" "$APP_DIR/app/build.gradle.kts" "$VERSION" "$BG" <<'PY'
 import re, sys
 colors_path, gradle_path, version, bg = sys.argv[1:5]
-core = version.split('-')[0]
+core, _, prerelease = version.partition('-')
 if core.count('.') != 2:
     sys.exit(f'zła wersja: {version}')
 major, minor, patch = (int(part) for part in core.split('.'))
-code = major * 10000 + minor * 100 + patch
+if minor >= 1000 or patch >= 1000:
+    sys.exit(f'wersja nie mieści się w versionCode: {version}')
+if prerelease:
+    # Etykieta decyduje o kolejności (alpha < beta < rc), numer o kolejności w niej.
+    label = prerelease.split('.')[0]
+    number = re.search(r'(\d+)$', prerelease)
+    ordinal = int(number.group(1)) if number else 0
+    weight = {'alpha': 0, 'beta': 1, 'rc': 2}.get(label, 3)
+    pre = min(weight * 100 + ordinal, 998)
+else:
+    # Stabilna wersja musi być nowsza niż każda przedwersja tej samej wersji.
+    pre = 999
+code = major * 1_000_000_000 + minor * 1_000_000 + patch * 1_000 + pre
 rgb = re.findall(r'\d+', bg)[:3]
 hex_color = '#%02x%02x%02x' % tuple(int(value) for value in rgb) if len(rgb) == 3 else '#0b0d12'
 

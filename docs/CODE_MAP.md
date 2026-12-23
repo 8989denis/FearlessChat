@@ -40,7 +40,7 @@ user click (views/*)
 | `assets/styling/app.css` | All styles: themes, chat wallpapers, media, stories, settings. |
 | `worker/` | Separate crate: **Rust Web Worker** for image compression (WASM). `worker/build.sh` builds `out/*.js` + `out/*.wasm`, embedded by `chat_window.rs` with `include_str!`/`include_bytes!`. |
 | `vendor/rustls-platform-verifier/` | Local replacement (Cargo patch) of the TLS verifier: Mozilla roots (`webpki-roots`) instead of the JVM bridge the original needs on Android (dx does not generate the Kotlin component). |
-| `update.rs` | Self-update of the AppImage through GitHub Releases: `curl` for HTTPS, SHA-256 verification (OpenMLS), swap the running file and restart. Hidden where the package manager handles updates. |
+| `platform/desktop/linux.rs` | Self-update of the AppImage through GitHub Releases: `curl` for HTTPS, SHA-256 verification (OpenMLS), swap the running file and restart. Hidden where the package manager handles updates. |
 | `scripts/` | `build.sh` (web/desktop/android), `release.sh` (semver bump + tag), `android-icons.sh` (real launcher icon + versionCode). |
 
 ## Platforms
@@ -66,9 +66,10 @@ user click (views/*)
   so the closure stays `Fn` instead of `FnMut`.
 - UI strings only through `tid!("key")`; keys are added to `locales/pl-PL.ftl`
   and `locales/en-US.ftl` (other languages fall back to English).
-- Network limits: `MAX_TEXT_CHARS` (network.rs), 32 KB per attachment through
-  the mixnet (chat_window.rs). Local notes/self chat have no limit. Oversized
-  images are compressed before sending instead of being rejected.
+- Network limits: one mixnet packet is about 32 KB, so payloads are split into
+  `CHUNK_DATA` (24 KB) chunks (messaging.rs). Local notes/self chat have no
+  limit. Oversized images are compressed before sending instead of being
+  rejected.
 - Groups and channels: `Contact::is_group` / `is_channel`, `group_key`,
   `member_addresses` (Nym addresses of members) and `mls_group_id` (the shared
   MLS group). `messaging::start_group` creates **one MLS group** with all

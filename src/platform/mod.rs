@@ -23,9 +23,14 @@ pub mod web;
 pub fn notify(title: &str, body: &str, contact_id: &str) {
     #[cfg(target_os = "android")]
     mobile::android::notify(title, body, contact_id);
+    #[cfg(target_os = "ios")]
+    {
+        let _ = contact_id;
+        mobile::ios::notify(title, body);
+    }
     #[cfg(target_arch = "wasm32")]
     web::notify(title, body);
-    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     {
         let _ = contact_id;
         desktop::notify(title, body);
