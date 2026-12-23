@@ -557,3 +557,7 @@ app-unlock = Desbloquear
 presence-online = En línea
 presence-just-now = Visto por última vez ahora mismo
 presence-last-seen = Visto por última vez hace { $time }
+chats-mark-read = Marcar como leído
+attach-media = Foto o vídeo
+attach-file = Archivo
+attach-location = Ubicación
