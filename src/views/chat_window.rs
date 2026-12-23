@@ -244,6 +244,8 @@ pub fn ChatWindow() -> Element {
     let mut chat_search = use_signal(|| Option::<String>::None);
     let mut files_open = use_signal(|| false);
     let mut ttl_open = use_signal(|| false);
+    // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
+    let mut actions_for = use_signal(|| Option::<String>::None);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -995,7 +997,29 @@ pub fn ChatWindow() -> Element {
                                 div { class: "day-sep", span { "{label}" } }
                             }
                             div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
-                                div { class: "bubble",
+                                div {
+                                    class: "bubble",
+                                    onpointerdown: {
+                                        let mid = message.id.clone();
+                                        move |_| {
+                                            let mid = mid.clone();
+                                            spawn(async move {
+                                                // Krótkie czekanie; puszczenie palca anuluje.
+                                                let mut eval = document::eval(
+                                                    "window.__holdCancel = false; setTimeout(() => { if (!window.__holdCancel) dioxus.send('hold'); }, 420);",
+                                                );
+                                                if eval.recv::<String>().await.is_ok() {
+                                                    actions_for.set(Some(mid));
+                                                }
+                                            });
+                                        }
+                                    },
+                                    onpointerup: move |_| {
+                                        let _ = document::eval("window.__holdCancel = true;");
+                                    },
+                                    onpointerleave: move |_| {
+                                        let _ = document::eval("window.__holdCancel = true;");
+                                    },
                                     if let Some(reply) = extensions.replies.get(&message.id) {
                                         div { class: "reply-quote",
                                             span { class: "reply-name", "{reply.name}" }
@@ -1158,7 +1182,8 @@ pub fn ChatWindow() -> Element {
                                             }
                                         }
                                     }
-                                    div { class: "bubble-meta",
+                                    div {
+                                        class: if actions_for() == Some(message.id.clone()) { "bubble-meta open" } else { "bubble-meta" },
                                         span { "{format_time(message.ts)}" }
                                         if extensions.edited.contains_key(&message.id) {
                                             span { class: "meta-status", "· ", {tid!("chat-edited")} }

@@ -3825,3 +3825,12 @@ textarea::selection {
     line-height: 16px;
     text-align: center;
 }
+
+/* Akcje wiadomości po przytrzymaniu dymka (jak w Messengerze). */
+.bubble-meta .msg-action {
+    display: none;
+}
+
+.bubble-meta.open .msg-action {
+    display: inline-flex;
+}
