@@ -170,7 +170,7 @@ jobs:
         with:
           merge-multiple: true
       - name: Checksums (SHA-256)
-        run: sha256sum fearlesschat-* FearlessChat* > SHA256SUMS
+        run: sha256sum fearlesschat* FearlessChat* > SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
@@ -181,6 +181,6 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           # dx nazywa część plików z wielkiej litery (FearlessChat_*.AppImage).
           files: |
-            fearlesschat-*
+            fearlesschat*
             FearlessChat*
             SHA256SUMS
