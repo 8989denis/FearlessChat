@@ -1,11 +1,24 @@
 # FearlessChat
 
-[![License: AGPL-3.0+](https://img.shields.io/badge/LICENSE-AGPL--3.0%2B-8b5cf6?style=for-the-badge)](LICENSE.md)
-[![Rust](https://img.shields.io/badge/RUST-1.85%2B-orange?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Dioxus](https://img.shields.io/badge/DIOXUS-0.7-664aff?style=for-the-badge)](https://dioxuslabs.com)
-[![Platforms](https://img.shields.io/badge/ANDROID%20%7C%20LINUX%20%7C%20WEB-10b981?style=for-the-badge)](https://github.com/8989denis/FearlessChat)
-[![CI](https://img.shields.io/github/actions/workflow/status/8989denis/FearlessChat/ci.yml?style=for-the-badge&label=CI)](https://github.com/8989denis/FearlessChat/actions)
+<div align="center">
+
+![FearlessChat Header](https://shieldcn.dev/header/transparent.svg?title=8989denis%2FFearlessChat&size=square&mode=dark&font=geist&subtitle=Private+messenger+in+Rust%3A+MLS+end-to-end+encryption+over+the+Nym+mixnet.&image=https%3A%2F%2Fraw.githubusercontent.com%2F8989denis%2FFearlessChat%2Fstable%2Flogo.jpg&overlay=0.6)
+
+[![GitHub Stars](https://www.shieldcn.dev/github/stars/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/stargazers)
+[![GitHub Forks](https://www.shieldcn.dev/github/forks/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/forks)
+[![Watchers](https://www.shieldcn.dev/github/watchers/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/watchers)
+[![Branches](https://www.shieldcn.dev/github/branches/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/branches)
+[![Contributors](https://www.shieldcn.dev/github/contributors/8989denis/FearlessChat?theme=emerald&variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/graphs/contributors)
+[![Last commit](https://www.shieldcn.dev/github/last-commit/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/commits/stable/)
+[![Open issues](https://www.shieldcn.dev/github/open-issues/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/issues)
+[![Open PRs](https://www.shieldcn.dev/github/open-prs/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/pulls)
+[![Merged PRs](https://www.shieldcn.dev/github/merged-prs/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/pulls?q=is%3Apr+state%3Amerged)
+[![Release](https://www.shieldcn.dev/github/release/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/releases/latest)
+[![CI](https://www.shieldcn.dev/github/ci/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/actions/workflows/ci.yml?query=branch%3Astable)
+[![License](https://www.shieldcn.dev/github/license/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/blob/stable/LICENSE.md)
 [![Sponsor](https://img.shields.io/badge/SPONSOR-8989denis-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/8989denis)
+
+</div>
 
 **Private messaging that belongs to you.** Local-first: identities, contacts
 and history live on your device. Messages travel through the **Nym mixnet** and
