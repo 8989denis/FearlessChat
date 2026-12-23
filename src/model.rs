@@ -454,6 +454,9 @@ pub struct Extensions {
     /// Większe cele dotykowe.
     #[serde(default)]
     pub large_targets: Option<bool>,
+    /// Blokada zrzutów ekranu (FLAG_SECURE); None = włączona.
+    #[serde(default)]
+    pub secure_screen: Option<bool>,
 }
 
 /// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową

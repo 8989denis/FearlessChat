@@ -380,6 +380,20 @@ fn db_path() -> Option<std::path::PathBuf> {
     Some(data_dir()?.join(DB_FILE))
 }
 
+/// Przekazuje aktywności Androida ustawienie blokady zrzutów ekranu
+/// (MainActivity czyta `settings/secure_screen`: brak pliku = włączona).
+pub fn apply_secure_screen(enabled: bool) {
+    #[cfg(target_os = "android")]
+    {
+        if let Some(dir) = data_dir().map(|dir| dir.join("settings")) {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("secure_screen"), if enabled { "on" } else { "off" });
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = enabled;
+}
+
 /// Katalog danych aplikacji.
 ///
 /// Na Androidzie `ProjectDirs` wskazuje ścieżkę, w której nie mamy prawa

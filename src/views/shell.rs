@@ -34,6 +34,9 @@ pub fn Shell() -> Element {
         for id in identity_ids {
             restored.ensure_self_contact(&id);
         }
+        // FLAG_SECURE: aktywność Androida czyta znacznik z katalogu danych.
+        crate::store::apply_secure_screen(restored.extensions().secure_screen.unwrap_or(true));
+
         // Język: zapisany wybór, a jeśli go nie ma — język systemowy.
         // Dopiero po hydratacji, żeby SSR i pierwszy render klienta były zgodne.
         let selected = restored

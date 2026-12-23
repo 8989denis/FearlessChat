@@ -567,6 +567,26 @@ pub fn Me() -> Element {
                     }
                     label { class: "toggle-row",
                         div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-secure-screen")} }
+                            span { class: "row-sub", {tid!("a11y-secure-screen-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.secure_screen.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.secure_screen = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                    crate::store::apply_secure_screen(e.checked());
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
                             span { class: "row-name", {tid!("a11y-large-targets")} }
                             span { class: "row-sub", {tid!("a11y-large-targets-hint")} }
                         }
