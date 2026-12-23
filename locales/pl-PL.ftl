@@ -480,3 +480,9 @@ chat-reply = Odpowiedz
 chat-edit = Edytuj
 chat-edited = edytowano
 common-saved = Zapisano
+
+search-title = Szukaj
+search-placeholder = Szukaj kontaktów i wiadomości…
+search-contacts = Kontakty
+search-messages = Wiadomości
+search-empty = Brak wyników.
