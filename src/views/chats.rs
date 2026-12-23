@@ -1002,6 +1002,34 @@ pub fn Chats() -> Element {
                             "✓ " {tid!("chats-mark-read")}
                         }
                     }
+                    {
+                        let id = contact.id.clone();
+                        let blocked = state
+                            .peek()
+                            .extensions()
+                            .blocked
+                            .contains(&contact.id);
+                        rsx! {
+                            button {
+                                class: "sheet-row",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let mut extensions = state.peek().extensions();
+                                    if extensions.blocked.contains(&id) {
+                                        extensions.blocked.retain(|blocked| blocked != &id);
+                                    } else {
+                                        extensions.blocked.push(id.clone());
+                                    }
+                                    state.write().set_extensions(&extensions);
+                                },
+                                if blocked {
+                                    "🔓 " {tid!("contact-unblock")}
+                                } else {
+                                    "🚫 " {tid!("contact-block")}
+                                }
+                            }
+                        }
+                    }
                     button {
                         class: "sheet-row danger",
                         r#type: "button",
