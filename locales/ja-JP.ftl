@@ -550,3 +550,7 @@ app-locked-title = アプリはロックされています
 app-locked-sub = PINを入力して続行してください。
 app-pin-wrong = PINが違います。
 app-unlock = ロック解除
+
+presence-online = オンライン
+presence-just-now = たった今オンライン
+presence-last-seen = { $time }前にオンライン

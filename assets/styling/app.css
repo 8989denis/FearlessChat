@@ -4612,4 +4612,48 @@ button:active,
     font-size: 20px;
     font-weight: 750;
     letter-spacing: -0.01em;
+/* ---------- kropki online i mniejszy dymek myśli ---------- */
+
+.avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+}
+
+.online-dot {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #34d399;
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+    pointer-events: none;
+}
+
+.avatar-wrap:has(.avatar.lg) .online-dot {
+    width: 14px;
+    height: 14px;
+}
+
+/* Dymek myśli mniejszy, bardziej przezroczysty i mocniej na kółku. */
+.thought-bubble,
+.thought-pop {
+    top: -4px;
+    left: 18px;
+    max-width: min(40%, 180px);
+    padding: 5px 10px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+    backdrop-filter: blur(9px);
+    -webkit-backdrop-filter: blur(9px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.thought-pop {
+    left: 8px;
+    max-width: min(70%, 260px);
+    padding: 8px 10px;
 }

@@ -478,6 +478,11 @@ pub struct Extensions {
     /// Automatyczna blokada po bezczynności w sekundach (None/0 = nigdy).
     #[serde(default)]
     pub auto_lock_secs: Option<u64>,
+    /// Ostatnia aktywność od kontaktu (sekundy) - podstawa statusu online.
+    /// Extensions to nazwana mapa MessagePack z `serde(default)` na każdym
+    /// polu, więc dodanie kolejnego pola nie psuje odczytu starszych baz.
+    #[serde(default)]
+    pub presence: std::collections::HashMap<Id, i64>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
@@ -917,6 +922,27 @@ impl State {
     }
 
     /// Oznacz rozmowę jako przeczytaną./// Oznacz rozmowę jako przeczytaną.
+    /// Ktoś jest „online”, gdy dawał znać życia w ostatnich 5 minutach.
+    pub fn is_online_contact(&self, contact_id: &str) -> bool {
+        let presence = self.extensions().presence;
+        self.contacts
+            .iter()
+            .find(|c| c.id == contact_id)
+            .map(|c| is_online(c, &presence))
+            .unwrap_or(false)
+    }
+
+    /// Zapisuje ostatnią aktywność kontaktu (przy odbiorze czegokolwiek).
+    pub fn touch_contact(&mut self, contact_id: &str, ts: i64) {
+        let mut extensions = self.extensions();
+        let entry = extensions
+            .presence
+            .entry(contact_id.to_string())
+            .or_insert(ts);
+        *entry = (*entry).max(ts);
+        self.set_extensions(&extensions);
+    }
+
     pub fn mark_read(&mut self, contact_id: &str) {
         if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
             contact.unread = 0;
@@ -1167,6 +1193,15 @@ pub fn short_address(address: &str) -> String {
     format!("{head}…{tail}")
 }
 
+/// Ktoś jest „online”, gdy dawał znać życia w ostatnich 5 minutach
+/// (ostatni odebrany ładunek z jego urządzenia).
+pub fn is_online(contact: &Contact, presence: &std::collections::HashMap<Id, i64>) -> bool {
+    !contact.is_self
+        && presence
+            .get(&contact.id)
+            .is_some_and(|ts| now() - *ts < 300)
+}
+
 pub fn format_time(ts: i64) -> String {
     chrono::Local
         .timestamp_opt(ts, 0)
@@ -1343,5 +1378,18 @@ mod tests {
         state.cleanup_expired_stories(now() + 2);
         // Po upływie czasu (2 sekundy po dodaniu przy TTL=1) historia powinna zostać usunięta
         assert_eq!(state.story_messages.len(), 0);
+    }
+
+    #[test]
+    fn presence_marks_a_contact_online() {
+        let mut state = State::default();
+        let id = state
+            .create_contact("me", "Ala", "souls://chat/abcdefghijklmnop", "")
+            .unwrap();
+        assert!(!state.is_online_contact(&id), "brak aktywności = offline");
+        state.touch_contact(&id, now() - 400);
+        assert!(!state.is_online_contact(&id), "stara aktywność = offline");
+        state.touch_contact(&id, now());
+        assert!(state.is_online_contact(&id), "świeża aktywność = online");
     }
 }
