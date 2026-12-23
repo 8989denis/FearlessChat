@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue (private)
+    url: mailto:deniskontek@securesouls.com
+    about: Please report serious vulnerabilities privately, not as public issues.
+  - name: Documentation
+    url: https://github.com/8989denis/FearlessChat#readme
+    about: Read the README, architecture and code map first.

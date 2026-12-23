@@ -58,7 +58,7 @@ kliknięcie użytkownika (views/*)
 - Sygnały Dioxusa są `Copy`; w domknięciach kopiujemy je do `let mut x = x;`,
   żeby domknięcie było `Fn`, a nie `FnMut`.
 - Teksty UI wyłącznie przez `tid!("klucz")`; klucze dodajemy do
-  `locales/pl-PL.flt` i `locales/en-US.flt` (reszta języków dziedziczy EN).
+  `locales/pl-PL.ftl` i `locales/en-US.ftl` (reszta języków dziedziczy EN).
 - Limity sieci: `MAX_TEXT_CHARS` (network.rs), 32 KB na załącznik przez mixnet
   (chat_window.rs). Lokalnie/notatki bez limitu. Za duże obrazy są zmniejszane
   (canvas) przed wysłaniem, zamiast odrzucane.
