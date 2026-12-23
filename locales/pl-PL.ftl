@@ -527,3 +527,6 @@ qr-save = Zapisz kod QR
 qr-saved = Zapisano w { $path }
 contact-qr-load = Wczytaj kod QR
 contact-qr-invalid = Ten obraz nie zawiera kodu QR.
+
+code-wrap = Zawijaj linie
+code-unwrap = Nie zawijaj

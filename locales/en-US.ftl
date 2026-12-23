@@ -525,3 +525,6 @@ qr-save = Save QR code
 qr-saved = Saved to { $path }
 contact-qr-load = Load QR code
 contact-qr-invalid = No QR code in this image.
+
+code-wrap = Wrap lines
+code-unwrap = Unwrap
