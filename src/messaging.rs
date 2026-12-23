@@ -1098,11 +1098,6 @@ fn route_group(
         wallpaper: String::new(),
         is_group: !group.channel,
         is_channel: group.channel,
-        contact_type: if group.channel {
-            crate::model::ContactType::Channel
-        } else {
-            crate::model::ContactType::Group
-        },
         group_key: group.key.clone(),
         members: vec![sender_contact_id.to_string()],
         member_addresses: group.addresses.clone(),

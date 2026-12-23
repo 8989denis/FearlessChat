@@ -205,7 +205,9 @@ pub struct Identity {
 }
 
 /// Contact type: separates ordinary contacts from groups and channels.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// In-memory only: the database keeps the legacy `is_group`/`is_channel`
+/// booleans, so adding this enum cannot invalidate existing databases.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ContactType {
     /// Ordinary one-to-one contact.
     #[default]
@@ -270,28 +272,18 @@ pub struct Contact {
     /// Właściciel kanału (id kontaktu nadawcy); pusty = to ja.
     #[serde(default)]
     pub owner: String,
-    /// Explicit contact type. Deliberately last in the struct: old databases
-    /// don't have it and deserialize as `Regular`, and [`Contact::kind`]
-    /// fills that in from the legacy `is_group`/`is_channel` flags.
-    #[serde(default)]
-    pub contact_type: ContactType,
 }
 
 impl Contact {
-    /// Effective contact type: the new field, falling back to the old flags
-    /// (databases from before [`ContactType`] only have the booleans).
+    /// Effective contact type, derived from the stored flags.
+    /// Kept as an enum so call sites never juggle two booleans.
     pub fn kind(&self) -> ContactType {
-        match self.contact_type {
-            ContactType::Regular => {
-                if self.is_channel {
-                    ContactType::Channel
-                } else if self.is_group {
-                    ContactType::Group
-                } else {
-                    ContactType::Regular
-                }
-            }
-            other => other,
+        if self.is_channel {
+            ContactType::Channel
+        } else if self.is_group {
+            ContactType::Group
+        } else {
+            ContactType::Regular
         }
     }
 
@@ -308,10 +300,8 @@ impl Contact {
         matches!(self.kind(), ContactType::Group | ContactType::Channel)
     }
 
-    /// Sets the contact type (also updates the legacy flags so older app
-    /// versions keep reading the database correctly).
+    /// Sets the contact type by writing the stored flags.
     pub fn set_kind(&mut self, kind: ContactType) {
-        self.contact_type = kind;
         self.is_group = kind == ContactType::Group;
         self.is_channel = kind == ContactType::Channel;
     }
@@ -756,7 +746,6 @@ impl State {
             members: Vec::new(),
             member_addresses: Vec::new(),
             owner: String::new(),
-            contact_type: ContactType::Regular,
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -796,11 +785,6 @@ impl State {
             members,
             member_addresses,
             owner: String::new(),
-            contact_type: if channel {
-                ContactType::Channel
-            } else {
-                ContactType::Group
-            },
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -969,7 +953,6 @@ impl State {
             members: Vec::new(),
             member_addresses: Vec::new(),
             owner: String::new(),
-            contact_type: ContactType::Regular,
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -1496,12 +1479,10 @@ mod tests {
         assert!(state.contact(&group).unwrap().is_collective());
         assert!(!state.contact(&person).unwrap().is_collective());
 
-        // Old database: only the booleans, no contact_type field.
+        // The type is derived from the stored flags, so old databases
+        // (booleans only) keep working without any migration.
         let mut legacy = state.contact(&channel).unwrap().clone();
-        legacy.contact_type = ContactType::Regular;
-        legacy.is_channel = true;
         assert_eq!(legacy.kind(), ContactType::Channel);
-        // set_kind keeps the legacy flags in sync for older app versions.
         legacy.set_kind(ContactType::Group);
         assert!(legacy.is_group && !legacy.is_channel);
         assert_eq!(legacy.kind(), ContactType::Group);
