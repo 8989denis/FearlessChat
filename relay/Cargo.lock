@@ -2037,6 +2037,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "futures",
+ "getrandom 0.3.3",
  "nym-sdk",
  "postcard",
  "serde",
