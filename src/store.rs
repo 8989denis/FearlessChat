@@ -18,6 +18,7 @@ use crate::model::State;
 use openmls::prelude::{AeadType, HashType, OpenMlsCrypto, OpenMlsProvider, OpenMlsRand};
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Nagłówek pliku bazy.
 const MAGIC: &[u8; 4] = b"SCDB";
@@ -50,6 +51,34 @@ struct DbKey {
 }
 
 static SESSION: Mutex<Option<DbKey>> = Mutex::new(None);
+
+/// Jeden zapis naraz: zadanie debounce i `set_password` nie mogą pisać do tego
+/// samego pliku tymczasowego (współbieżny zapis uszkadzał bazę).
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Kolejność zapisów. Numer bierzemy przy planowaniu zapisu, a wewnątrz
+/// blokady porównujemy z ostatnio zapisanym: starsze zadanie w tle nie nadpisze
+/// nowszego stanu, nawet gdy wykona się później.
+static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+static LAST_SAVED_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn save_guard() -> std::sync::MutexGuard<'static, ()> {
+    SAVE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Numer następnego zapisu (rosnąco). Przekaż go do [`save`].
+pub fn next_save_seq() -> u64 {
+    SAVE_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Zapis bazy z numerem kolejności (starszy zapis nie nadpisze nowszego).
+/// `Ok(false)` = zapis pominięty, bo nowszy stan już jest na dysku.
+pub fn save(state: &State, seq: u64) -> Result<bool, String> {
+    let _guard = save_guard();
+    save_seq_locked(state, seq)
+}
 
 fn session() -> Option<DbKey> {
     SESSION.lock().ok().and_then(|guard| *guard)
@@ -165,19 +194,76 @@ fn decode_body(bytes: &[u8], version: u8, session: Option<DbKey>) -> Option<Stat
 /// Dekoduje `State` z ciała bazy.
 ///
 /// Format Postcard jest bez samoopisu, więc baza v4 (bez pola `ext` na końcu
-/// `State`) kończy się wcześniej, niż oczekuje dzisiejsza struktura. Dopełniamy
-/// wejście zerami: serde czyta je jako puste wartości (Vec/String = "", Option
-/// = None). Nowe zapisy są w v5 i czytane ściśle.
+/// `State`) ma krótszy układ niż dzisiejsza struktura. Czytamy ją przez jawny
+/// [`StateV4`] i wymagamy zużycia całego wejścia. Dopełnianie zerami było
+/// niebezpieczne: Postcard nie wymaga zużycia całego bufora, a zera są
+/// poprawnym kodowaniem pustych wartości - obcięty albo uszkodzony plik
+/// wczytywał się jako częściowy stan i następny zapis utrwalał go jako v5.
 fn decode_state(body: &[u8], version: u8) -> Option<State> {
     if version == FORMAT_VERSION {
         return postcard::from_bytes(body).ok();
     }
-    if let Ok(state) = postcard::from_bytes(body) {
-        return Some(state);
+    let (old, rest) = postcard::take_from_bytes::<StateV4>(body).ok()?;
+    if !rest.is_empty() {
+        return None;
     }
-    let mut padded = body.to_vec();
-    padded.resize(body.len() + 64 * 1024, 0);
-    postcard::from_bytes(&padded).ok()
+    Some(old.into())
+}
+
+/// Układ bazy v4: dzisiejszy [`State`] bez pola `ext` na końcu (Postcard nie
+/// ma nazw pól, więc migracja musi znać dokładnie stary układ).
+#[derive(serde::Deserialize)]
+struct StateV4 {
+    schema: u32,
+    identities: Vec<crate::model::Identity>,
+    active_identity: Option<crate::model::Id>,
+    contacts: Vec<crate::model::Contact>,
+    messages: Vec<crate::model::ChatMessage>,
+    mixnet_address: Option<String>,
+    liked_demo: Vec<String>,
+    theme: crate::model::Theme,
+    language: Option<String>,
+    enabled_services: Vec<crate::model::Service>,
+    accent: String,
+    blocked_demo: Vec<String>,
+    story_messages: Vec<crate::model::StoryMessage>,
+    ml_groups: Vec<crate::model::MlsGroup>,
+    wallet_cards: Vec<crate::model::WalletCard>,
+    sensitive_data: Vec<crate::model::SensitiveData>,
+    block_gifs: bool,
+    reduce_motion: bool,
+    compact: bool,
+    font_scale: u8,
+    servers: Vec<crate::model::CommunityServer>,
+}
+
+impl From<StateV4> for State {
+    fn from(old: StateV4) -> Self {
+        State {
+            schema: old.schema,
+            identities: old.identities,
+            active_identity: old.active_identity,
+            contacts: old.contacts,
+            messages: old.messages,
+            mixnet_address: old.mixnet_address,
+            liked_demo: old.liked_demo,
+            theme: old.theme,
+            language: old.language,
+            enabled_services: old.enabled_services,
+            accent: old.accent,
+            blocked_demo: old.blocked_demo,
+            story_messages: old.story_messages,
+            ml_groups: old.ml_groups,
+            wallet_cards: old.wallet_cards,
+            sensitive_data: old.sensitive_data,
+            block_gifs: old.block_gifs,
+            reduce_motion: old.reduce_motion,
+            compact: old.compact,
+            font_scale: old.font_scale,
+            servers: old.servers,
+            ..State::default()
+        }
+    }
 }
 
 fn encode(state: &State) -> Option<Vec<u8>> {
@@ -227,31 +313,47 @@ pub fn unlock(password: &str) -> bool {
 }
 
 /// Ustawia (albo usuwa, `None`) hasło do bazy i od razu ją zapisuje.
-pub fn set_password(state: &State, password: Option<&str>) -> bool {
+/// Cała zmiana to jeden krok pod blokadą zapisu: żaden zapis w tle nie wsunie
+/// się między zmianę klucza sesji a zapis pliku. Błąd zapisu przywraca
+/// poprzedni klucz - UI nie może twierdzić, że baza jest zaszyfrowana, gdy na
+/// dysku została stara wersja.
+pub fn set_password(state: &State, password: Option<&str>) -> Result<(), String> {
+    let _guard = save_guard();
     match password {
         None => {
+            let previous = session();
             set_session(None);
-            save(state);
-            true
+            match save_seq_locked(state, next_save_seq()) {
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    set_session(previous);
+                    Err(error)
+                }
+            }
         }
         Some(password) => {
             let provider = OpenMlsRustCrypto::default();
-            let Ok(salt_vec) = provider.rand().random_vec(SALT_LEN) else {
-                return false;
-            };
-            let Ok(salt) = <[u8; SALT_LEN]>::try_from(salt_vec.as_slice()) else {
-                return false;
-            };
-            let Some(key) = derive_key(password, &salt) else {
-                return false;
-            };
+            let salt_vec = provider
+                .rand()
+                .random_vec(SALT_LEN)
+                .map_err(|_| "Nie udało się wylosować soli".to_string())?;
+            let salt = <[u8; SALT_LEN]>::try_from(salt_vec.as_slice())
+                .map_err(|_| "Nieprawidłowa sól".to_string())?;
+            let key = derive_key(password, &salt)
+                .ok_or_else(|| "Nie udało się wyprowadzić klucza".to_string())?;
+            let previous = session();
             set_session(Some(DbKey { key, salt }));
             // Zaszyfrowana baza jest jednym plikiem: media z dysku wracają do
             // niej przed zapisem (inaczej zostałyby obok jako jawne pliki).
             let mut full = state.clone();
             crate::media::inline_all(&mut full);
-            save(&full);
-            true
+            match save_seq_locked(&full, next_save_seq()) {
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    set_session(previous);
+                    Err(error)
+                }
+            }
         }
     }
 }
@@ -345,20 +447,38 @@ pub fn load() -> State {
     }
 }
 
+/// Zapis do pliku bazy (wywołujący trzyma [`SAVE_LOCK`]).
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
-pub fn save(state: &State) {
+fn save_seq_locked(state: &State, seq: u64) -> Result<bool, String> {
+    // Starsze zadanie debounce nie nadpisze nowszego zapisu.
+    if seq < LAST_SAVED_SEQ.load(Ordering::Relaxed) {
+        return Ok(false);
+    }
     let Some(path) = db_path() else {
-        return;
+        return Err("Brak katalogu danych aplikacji".to_string());
     };
-    if let Some(dir) = path.parent()
-        && std::fs::create_dir_all(dir).is_err() {
-            return;
-        }
-    let Some(bytes) = encode(state) else {
-        crate::devlog::log("store: kodowanie nieudane");
-        return;
-    };
-    let tmp = path.with_extension("db.tmp");
+    save_locked(&path, state)?;
+    LAST_SAVED_SEQ.store(seq, Ordering::Relaxed);
+    Ok(true)
+}
+
+/// Zapis do wskazanego pliku. Wywołujący trzyma [`SAVE_LOCK`].
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+fn save_locked(path: &std::path::Path, state: &State) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|error| format!("Nie można utworzyć katalogu danych: {error}"))?;
+    }
+    let bytes =
+        encode(state).ok_or_else(|| "Nie udało się zakodować bazy".to_string())?;
+    // Unikalna nazwa pliku tymczasowego: nawet bez blokady dwa zapisy nie
+    // trafią do tego samego pliku.
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = path.with_extension(format!(
+        "db.tmp.{}.{}",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     // 1) zapis do pliku tymczasowego + fsync: dane naprawdę na dysku.
     let written = (|| -> std::io::Result<()> {
         use std::io::Write;
@@ -367,23 +487,34 @@ pub fn save(state: &State) {
         file.sync_all()?;
         Ok(())
     })();
-    if written.is_err() {
+    if let Err(error) = written {
         let _ = std::fs::remove_file(&tmp);
-        crate::devlog::log("store: zapis nieudany");
-        return;
+        return Err(format!("Nie udało się zapisać bazy: {error}"));
     }
     crate::devlog::log(format!("store: zapisano {} B", bytes.len()));
     // 2) kopia poprzedniej wersji (szybki powrót po uszkodzeniu).
     let backup = path.with_extension("db.bak");
     if path.exists() {
-        let _ = std::fs::copy(&path, &backup);
+        let _ = std::fs::copy(path, &backup);
     }
     // 3) atomowa podmiana i fsync katalogu.
-    if std::fs::rename(&tmp, &path).is_ok()
-        && let Some(dir) = path.parent()
-            && let Ok(handle) = std::fs::File::open(dir) {
-                let _ = handle.sync_all();
-            }
+    std::fs::rename(&tmp, path).map_err(|error| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Nie udało się podmienić bazy: {error}")
+    })?;
+    if let Some(dir) = path.parent()
+        && let Ok(handle) = std::fs::File::open(dir)
+    {
+        let _ = handle.sync_all();
+    }
+    Ok(())
+}
+
+/// Zapis do dowolnej ścieżki w testach (ta sama blokada co [`save`]).
+#[cfg(all(test, not(target_arch = "wasm32"), not(feature = "server")))]
+fn save_to(path: &std::path::Path, state: &State) -> Result<(), String> {
+    let _guard = save_guard();
+    save_locked(path, state)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
@@ -490,14 +621,21 @@ pub fn load() -> State {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn save(state: &State) {
+fn save_seq_locked(state: &State, seq: u64) -> Result<bool, String> {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
-    let Some(storage) = web_storage() else {
-        return;
-    };
-    if let Some(bytes) = encode(state) {
-        let _ = storage.set_item(WEB_KEY, &STANDARD.encode(bytes));
+    if seq < LAST_SAVED_SEQ.load(Ordering::Relaxed) {
+        return Ok(false);
     }
+    let storage =
+        web_storage().ok_or_else(|| "Brak localStorage w przeglądarce".to_string())?;
+    let bytes = encode(state).ok_or_else(|| "Nie udało się zakodować bazy".to_string())?;
+    // Najczęstszy błąd localStorage to przekroczony limit miejsca
+    // (QuotaExceededError) - musi dotrzeć do użytkownika, nie zginąć.
+    storage
+        .set_item(WEB_KEY, &STANDARD.encode(bytes))
+        .map_err(|_| "Brak miejsca w pamięci przeglądarki - baza nie została zapisana".to_string())?;
+    LAST_SAVED_SEQ.store(seq, Ordering::Relaxed);
+    Ok(true)
 }
 
 #[cfg(feature = "server")]
@@ -511,7 +649,10 @@ pub fn load() -> State {
 }
 
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
-pub fn save(_state: &State) {}
+fn save_seq_locked(_state: &State, seq: u64) -> Result<bool, String> {
+    LAST_SAVED_SEQ.store(seq, Ordering::Relaxed);
+    Ok(false)
+}
 
 #[cfg(test)]
 mod tests {
@@ -608,5 +749,62 @@ mod tests {
         let migrated = decode_with(&old, None).expect("migracja v4");
         assert!(migrated.ext.is_empty());
         assert_eq!(migrated, state);
+    }
+
+    #[test]
+    fn rejects_truncated_or_extended_v4_database() {
+        let state = sample_state();
+        let body = postcard::to_allocvec(&state).unwrap();
+        let ext_len = postcard::to_allocvec(&Vec::<u8>::new()).unwrap().len();
+        let mut old = Vec::new();
+        old.extend_from_slice(MAGIC);
+        old.push(PREVIOUS_VERSION);
+        old.push(FLAG_PLAIN);
+        old.extend_from_slice(&body[..body.len() - ext_len]);
+        assert!(decode_with(&old, None).is_some(), "pełna baza v4 działa");
+
+        // Obcięta baza nie może wczytać się jako częściowy stan.
+        assert!(decode_with(&old[..old.len() / 2], None).is_none());
+        // Nadmiarowe bajty też odrzucamy (Postcard sam by je zignorował).
+        let mut extended = old;
+        extended.push(0);
+        assert!(decode_with(&extended, None).is_none());
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+    #[test]
+    fn overlapping_saves_keep_the_database_readable() {
+        let dir =
+            std::env::temp_dir().join(format!("fearlesschat-save-{}", std::process::id()));
+        let path = dir.join("souls.db");
+        let first = sample_state();
+        let mut second = sample_state();
+        second.add_identity("Druga");
+        std::thread::scope(|scope| {
+            for state in [&first, &second] {
+                scope.spawn(move || {
+                    for _ in 0..8 {
+                        save_to(&path, state).expect("zapis");
+                    }
+                });
+            }
+        });
+        let bytes = std::fs::read(&path).unwrap();
+        let loaded = decode_with(&bytes, None).expect("baza po równoległych zapisach");
+        assert!(loaded == first || loaded == second);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+    #[test]
+    fn save_reports_write_errors() {
+        let dir =
+            std::env::temp_dir().join(format!("fearlesschat-save-err-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Ścieżka, której nie da się utworzyć: „katalog” jest zwykłym plikiem.
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert!(save_to(&blocker.join("souls.db"), &sample_state()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
