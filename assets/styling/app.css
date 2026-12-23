@@ -3834,3 +3834,35 @@ textarea::selection {
 .bubble-meta.open .msg-action {
     display: inline-flex;
 }
+
+/* Profil kontaktu / grupy / kanału */
+.profile-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.profile-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.profile-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.profile-name {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.profile-info .mono {
+    font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    font-size: 11px;
+    word-break: break-all;
+}

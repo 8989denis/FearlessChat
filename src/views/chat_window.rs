@@ -244,6 +244,8 @@ pub fn ChatWindow() -> Element {
     let mut chat_search = use_signal(|| Option::<String>::None);
     let mut files_open = use_signal(|| false);
     let mut ttl_open = use_signal(|| false);
+    let mut profile_open = use_signal(|| false);
+    let mut profile_confirm = use_signal(|| false);
     // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
     let mut actions_for = use_signal(|| Option::<String>::None);
     let mut lightbox_max = use_signal(|| false);
@@ -728,7 +730,12 @@ pub fn ChatWindow() -> Element {
                     }
                 }
                 StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
-                div { class: "chat-head-main",
+                div {
+                    class: "chat-head-main",
+                    onclick: move |_| {
+                        profile_confirm.set(false);
+                        profile_open.set(true);
+                    },
                     div { class: "chat-head-name",
                         span { "{contact.name}" }
                         VerifiedBadge { verified: contact.verified }
@@ -1457,6 +1464,83 @@ pub fn ChatWindow() -> Element {
                     group_id: contact_id.clone(),
                     existing: contact.member_addresses.clone(),
                     on_close: move |_| members_open.set(false),
+                }
+            }
+
+            if profile_open() {
+                Modal {
+                    title: contact.name.clone(),
+                    on_close: move |_| profile_open.set(false),
+                    div { class: "profile-card",
+                        div { class: "profile-head",
+                            StoryAvatar {
+                                contact_id: contact.id.clone(),
+                                name: contact.name.clone(),
+                                seed: contact.seed,
+                                size: "lg".to_string(),
+                            }
+                            div { class: "profile-info",
+                                h2 { class: "profile-name", "{contact.name}" }
+                                span { class: "hint", "{subtitle}" }
+                                if !contact.address.is_empty() {
+                                    span { class: "hint mono", "{contact.address}" }
+                                }
+                            }
+                        }
+                        div { class: "form-actions",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    wallpaper_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                {tid!("chat-wallpaper")}
+                            }
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    export_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                {tid!("transfer-export")}
+                            }
+                        }
+                        if !is_self {
+                            if profile_confirm() {
+                                p { class: "hint", {tid!("contacts-delete-confirm", name: contact.name.clone())} }
+                                div { class: "form-actions",
+                                    button {
+                                        class: "btn btn-danger",
+                                        r#type: "button",
+                                        onclick: {
+                                            let cid = contact.id.clone();
+                                            move |_| {
+                                                state.write().remove_contact(&cid);
+                                                profile_open.set(false);
+                                                profile_confirm.set(false);
+                                            }
+                                        },
+                                        {tid!("common-delete")}
+                                    }
+                                    button {
+                                        class: "btn btn-ghost",
+                                        r#type: "button",
+                                        onclick: move |_| profile_confirm.set(false),
+                                        {tid!("common-cancel")}
+                                    }
+                                }
+                            } else {
+                                button {
+                                    class: "btn btn-danger btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| profile_confirm.set(true),
+                                    {if is_group { tid!("common-delete").to_string() } else { tid!("contacts-delete").to_string() } }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
