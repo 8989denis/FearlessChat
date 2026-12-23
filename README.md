@@ -1,92 +1,131 @@
 # FearlessChat
 
-Komunikator **local-first**: tożsamości, kontakty i historia rozmów żyją na
-urządzeniu, a wiadomości idą przez **Nym mixnet** – bez własnego serwera
-aplikacji. Zbudowany w Rust + [Dioxus 0.7](https://dioxuslabs.com) (desktop,
-Android, podgląd web).
+[![License: AGPL-3.0+](https://img.shields.io/badge/LICENSE-AGPL--3.0%2B-8b5cf6?style=for-the-badge)](LICENSE.md)
+[![Rust](https://img.shields.io/badge/RUST-1.85%2B-orange?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Dioxus](https://img.shields.io/badge/DIOXUS-0.7-664aff?style=for-the-badge)](https://dioxuslabs.com)
+[![Platforms](https://img.shields.io/badge/ANDROID%20%7C%20LINUX%20%7C%20WEB-10b981?style=for-the-badge)](https://github.com/8989denis/FearlessChat)
+[![CI](https://img.shields.io/github/actions/workflow/status/8989denis/FearlessChat/ci.yml?style=for-the-badge&label=CI)](https://github.com/8989denis/FearlessChat/actions)
 
-## Funkcje
+**Private messaging that belongs to you.** Local-first: identities, contacts
+and history live on your device. Messages travel through the **Nym mixnet** and
+are end-to-end encrypted with **MLS (OpenMLS)** - there is no application
+server that could read them, sell them or lose them.
 
-- prywatne czaty 1:1 szyfrowane end-to-end przez **MLS (OpenMLS)**, z lokalną
-  historią per tożsamość i kontakt
-- grupy na **wspólnej grupie MLS** (jeden szyfrogram dla wszystkich) i kanały
-  (pisze tylko właściciel), społeczności z serwerami
-- media w dymkach (obraz, GIF, wideo, audio, pliki z podglądem tekstu/JSON),
-  z powiększeniem, zoomem i zapisem klatki
-- **kompresja obrazów w rustowym Web Workerze (WASM)**: WebP bezstratny,
-  AVIF (AV1) i JPEG – najmniejszy wynik, poza wątkiem UI
-- **strumieniowanie z dysku**: duże załączniki w katalogu `media/` obok bazy,
-  w wiadomości tylko referencja (magic + rozmiar + SHA-256)
-- baza w jednym binarnym pliku (Postcard) z opcjonalnym **hasłem**
-  (ChaCha20-Poly1305 + iterowane HKDF-SHA256)
-- eksport/import rozmów jako jeden plik binarny (opcjonalnie z hasłem)
-- wiele tożsamości na jednym urządzeniu, kontakty i zaproszenia
-  `souls://chat/<adres Nym>` (QR, schowek, deep link)
-- 12+ języków interfejsu (Fluent), czcionka w px, motywy
-- Android: arm64, minimalne uprawnienia (kamera/mikrofon tylko do rozmów)
+Built in Rust + [Dioxus 0.7](https://dioxuslabs.com) for desktop, Android and
+the web.
 
-## Uruchomienie
+## Why FearlessChat?
 
-Wymagania: Rust 1.85+ (edition 2024), `dx` (Dioxus CLI 0.7), na Linuksie
-biblioteki WebKitGTK dla desktopu.
+- **No accounts, no phone number, no e-mail.** Your identity is a key on your
+  device; you can have many of them and switch between them.
+- **Anonymous transport.** Nym mixnet hides who talks to whom - no central
+  server, no metadata pile.
+- **End-to-end encryption with forward secrecy** (MLS). Groups use real MLS
+  shared keys: one ciphertext for all members, not a fan-out of copies.
+- **Local-first storage.** One compact binary database, optionally encrypted
+  with a password (ChaCha20-Poly1305 + iterated HKDF-SHA256). Export/import
+  your chats as a single (optionally password-protected) file.
+- **Media without bloating the database.** Images, GIFs, video and audio are
+  compressed in a **Rust WASM worker** (lossless WebP, AVIF/AV1, JPEG) and
+  streamed from disk; the DB keeps only a small SHA-256 reference.
+- **Your language.** 12+ UI languages, font size in px, themes.
+- **Small dependency tree, auditable Rust.** No JS framework, no Node in your
+  runtime.
+
+## Features
+
+- 1:1 chats, MLS groups (shared-key groups), channels (owner-only posting),
+  community servers with channels
+- inline media in bubbles: image, GIF, video, audio; file cards with
+  text/JSON preview, fullscreen preview with zoom and frame export
+- reply/quote, edit, delete, delivery status
+- stories (text or photo/video, TTL)
+- wallet cards, sensitive data, multiple identities
+- QR invites (`souls://chat/<nym address>`), clipboard, deep links
+- Android arm64 with minimal permissions (camera/microphone only for calls)
+
+## Install
+
+Download the latest release from
+[Releases](https://github.com/8989denis/FearlessChat/releases):
+
+- `fearlesschat-android-arm64.apk` - Android
+- `fearlesschat-linux.tar.gz` - Linux desktop
+- `fearlesschat-web.tar.gz` - web build (no mixnet)
+
+## Build from source
+
+Requirements: Rust 1.85+ (edition 2024), `dx` (Dioxus CLI 0.7), WebKitGTK on
+Linux, Android SDK/NDK for Android builds.
 
 ```bash
-dx serve --platform desktop   # aplikacja desktopowa
-dx serve --platform web       # podgląd w przeglądarce (bez mixnetu)
-dx serve --platform android   # wymaga Android SDK/NDK
+dx serve --platform desktop   # desktop app
+dx serve --platform web       # browser preview (no mixnet)
+dx serve --platform android   # Android device/emulator
 ```
 
-W trybie web mixnetu nie ma: wiadomości zapisują się lokalnie i są oznaczone
-jako „tylko lokalnie”.
-
-### Rustowy worker obrazów
+Or with the helper scripts:
 
 ```bash
-cd worker && ./build.sh   # wasm + glue wasm-bindgen → worker/out/
+./scripts/build.sh web
+./scripts/build.sh desktop
+./scripts/build.sh android          # release APK, runs icon/version fixup
 ```
 
-Wynik (`worker/out/*.js`, `*.wasm`) jest wkompilowany w aplikację.
-
-## Testy
+The Rust image worker (WASM) is prebuilt in `worker/out/`; rebuild it with:
 
 ```bash
-cargo test --features desktop   # logika stanu, protokołu, bazy, mediów
+cd worker && ./build.sh
+```
+
+## Test
+
+```bash
+cargo test --features desktop
 cargo check --features desktop
 ```
 
-## Struktura
+## Project structure
 
 ```
 src/
-├─ main.rs          # start, rejestracja souls://, i18n, APP_NAME
-├─ model.rs         # State: tożsamości, kontakty, wiadomości (+ testy)
-├─ store.rs         # jeden binarny plik bazy (souls.db) / localStorage web
-├─ media.rs         # media na dysku (referencje SHA-256, eksport, sprzątanie)
-├─ network.rs       # koperta protokołu + backend Nym mixnet
-├─ state.rs         # most wątek sieciowy ↔ UI, statusy
-├─ nav.rs           # nawigacja 5 modułów + otwarty czat
-├─ views/           # ekrany: czaty, rozmowa, odkrywaj, społeczności, ja…
-└─ components/      # awatary, QR, plakietki, modal
-worker/             # rustowy WASM worker kompresji obrazów
-vendor/             # lokalny patch rustls-platform-verifier (Android)
-locales/            # tłumaczenia (Fluent)
-docs/               # architektura i mapa kodu
+├─ main.rs          # startup, souls:// scheme, i18n, APP_NAME
+├─ model.rs         # State: identities, contacts, messages (+ tests)
+├─ store.rs         # one binary DB file (souls.db) / localStorage on web
+├─ media.rs         # media on disk (SHA-256 refs, export, GC)
+├─ crypto.rs        # MLS identity, key packages, groups, encrypt/decrypt
+├─ messaging.rs     # hello/welcome/mls protocol, send/receive
+├─ network.rs       # envelope format + Nym mixnet backend
+├─ state.rs         # network thread ↔ UI bridge, statuses
+├─ nav.rs           # 5-module navigation + open chat
+├─ views/           # screens: chats, chat window, discover, communities, me…
+└─ components/      # avatars, QR, badges, modal
+worker/             # Rust WASM image-compression worker
+vendor/             # local rustls-platform-verifier patch (Android TLS)
+locales/            # Fluent translations (.ftl)
+docs/               # architecture and code map
 ```
 
-## Bezpieczeństwo
+## Security
 
-Rozmowy są szyfrowane end-to-end przez **MLS (OpenMLS)**: każda tożsamość ma
-klucz Ed25519, a każda rozmowa to osobna grupa MLS z forward secrecy. Handshake
-kluczy idzie przez mixnet, bez serwera wymiany kluczy. Baza może być
-zaszyfrowana hasłem; media na dysku są chronione przez uprawnienia systemowe
-katalogu aplikacji.
+Messages are end-to-end encrypted with MLS: every identity has an Ed25519 key
+and every conversation is its own MLS group with forward secrecy. The key
+handshake goes through the mixnet - no key server. The database can be
+password-encrypted; media on disk is protected by the app's private directory.
 
-To wczesna wersja: mixnet nie przechowuje wiadomości dla offline (obie strony
-muszą być online). Nie używaj jeszcze do rozmów, które muszą pozostać tajne
-wobec osób mających dostęp do urządzenia. Model zagrożeń opisuje
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+This is an early version: the mixnet stores nothing for offline delivery (both
+sides must be online). Don't use it yet for conversations that must stay
+secret from someone with access to your device.
 
-## Licencja
+Found a vulnerability? Please read [SECURITY.md](SECURITY.md) and report it
+privately.
 
-GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) – patrz
-[`LICENSE.md`](LICENSE.md).
+## Contributing
+
+All contributions go through issues and pull requests - see
+[CONTRIBUTING.md](CONTRIBUTING.md). `main` is protected.
+
+## License
+
+GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`) - see
+[LICENSE.md](LICENSE.md).
