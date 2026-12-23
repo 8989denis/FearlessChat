@@ -13,6 +13,7 @@ mod wallet;
 
 pub use add_contact::AddContactModal;
 pub use chat_window::ChatWindow;
+pub(crate) use chat_window::read_picked_file;
 pub use chats::Chats;
 pub use chats::time_left;
 pub use communities::Communities;

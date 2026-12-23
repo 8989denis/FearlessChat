@@ -566,3 +566,6 @@ feedback-body = Ôpis
 feedback-diagnostics = Przidej diagnostyka
 feedback-diagnostics-hint = Wersja, platforma i gŏdka bydōm dopisane do zgłoszynia.
 feedback-open-github = Ôtwōrz na GitHubie
+
+contact-block = Zablokuj
+contact-unblock = Ôdblokuj

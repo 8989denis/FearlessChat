@@ -3911,12 +3911,12 @@ textarea::selection {
 /* Myśl: mały dymek w prawym górnym rogu, nie cały pasek ekranu. */
 .thought-bubble {
     position: absolute;
-    top: -6px;
-    left: 46px;
+    top: 0;
+    left: 68px;
     z-index: 2;
-    max-width: 46%;
+    max-width: min(46%, 220px);
     padding: 7px 12px;
-    border-radius: 16px 16px 4px 16px;
+    border-radius: 16px 16px 16px 4px;
     background: var(--panel-2);
     border: 1px solid var(--line-strong);
     color: var(--text);
@@ -3930,8 +3930,8 @@ textarea::selection {
 
 .thought-pop {
     position: absolute;
-    top: -6px;
-    left: 46px;
+    top: 0;
+    left: 68px;
     z-index: 3;
     display: flex;
     gap: 6px;
@@ -4004,4 +4004,42 @@ textarea::selection {
 
 .voice-audio {
     display: none;
+}
+
+/* ---------- kompozytor: emoji w polu ---------- */
+
+.composer-input {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+}
+
+.composer-input textarea {
+    width: 100%;
+    padding-right: 42px;
+}
+
+/* Emoji jako nakładka na końcu pola tekstowego. */
+.emoji-in-input {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 32px;
+    height: 32px;
+    color: var(--muted);
+}
+
+/* Panel emoji: większy, z wyraźną ramką i cieniem. */
+.emoji-panel {
+    margin: 8px 12px 4px;
+    padding: 12px;
+    min-height: 220px;
+    max-height: 42vh;
+    grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+    gap: 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--panel);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
