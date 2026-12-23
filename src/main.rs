@@ -31,13 +31,14 @@ fn register_souls_scheme() {
     let Some(home) = std::env::var_os("HOME") else {
         return;
     };
+    let home = std::path::PathBuf::from(home);
     let exec_path = std::env::var_os("APPIMAGE")
         .or_else(|| std::env::current_exe().ok().map(Into::into));
     let Some(exec_path) = exec_path else {
         return;
     };
 
-    let apps_dir = std::path::PathBuf::from(home).join(".local/share/applications");
+    let apps_dir = home.join(".local/share/applications");
     if std::fs::create_dir_all(&apps_dir).is_err() {
         return;
     }
@@ -45,8 +46,7 @@ fn register_souls_scheme() {
     // Ikona dla menu aplikacji: bez pliku w hicolor menedżer pokazuje
     // domyślną ikonę systemową, mimo wpisu `Icon=` w .desktop.
     for (size, bytes) in [(256, assets_embed::ICON_256), (512, assets_embed::ICON_512)] {
-        let icon_dir = std::path::PathBuf::from(&home)
-            .join(format!(".local/share/icons/hicolor/{size}x{size}/apps"));
+        let icon_dir = home.join(format!(".local/share/icons/hicolor/{size}x{size}/apps"));
         if std::fs::create_dir_all(&icon_dir).is_ok() {
             let _ = std::fs::write(icon_dir.join("souls.png"), bytes);
         }
