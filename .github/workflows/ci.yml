@@ -7,6 +7,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
 
 jobs:
   test:
@@ -30,6 +31,19 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
+        shell: bash
+        run: |
+          cargo fetch --locked
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
+
       - name: Testy
         run: cargo test --features desktop
 
@@ -43,10 +57,6 @@ jobs:
   test-windows:
     name: Testy (Windows)
     runs-on: windows-latest
-    env:
-      # nym-credential-storage używa sqlx::query! - bez bazy w trakcie builda
-      # makro czyta dołączone dane .sqlx tylko w trybie offline.
-      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
 
@@ -56,5 +66,68 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
+        shell: bash
+        run: |
+          cargo fetch --locked
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
+
       - name: Testy
         run: cargo test --features desktop
+
+  # Kompilacja Androida już na pull requeście - wydanie buduje tylko APK,
+  # więc błąd mobilny wychodził dopiero przy tagu.
+  test-android:
+    name: Kompilacja Android (arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain Rusta
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: NDK r27
+        run: yes | sdkmanager --install "ndk;27.2.12479018" >/dev/null
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
+        shell: bash
+        run: |
+          cargo fetch --locked
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
+
+      - name: Dioxus CLI
+        run: curl -sSL https://dioxus.dev/install.sh | sh -s "v0.7.10"
+
+      # Debug, jeden ABI: szybka weryfikacja, że kod mobilny się kompiluje.
+      - name: Build APK (debug)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: dx build --platform android --target aarch64-linux-android
