@@ -7,6 +7,8 @@ a device) has to check on real hardware.
 
 - `cargo test --features desktop` on **Ubuntu** and **Windows** - state model,
   store format and migrations, MLS crypto, media references, update semver.
+- `cargo test --features server` - the web relay: session token, `Origin`
+  check, postcard envelope roundtrip.
 - `dx build --platform web` - the wasm target still compiles.
 - `dx build --platform android --target aarch64-linux-android` on every pull
   request - the mobile code still compiles (debug APK, one ABI).
