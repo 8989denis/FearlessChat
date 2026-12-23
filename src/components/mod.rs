@@ -1,5 +1,6 @@
 mod avatar;
 mod badge;
+mod icon;
 mod markdown;
 mod modal;
 mod qr_code;
@@ -9,6 +10,7 @@ mod story_viewer;
 
 pub use avatar::Avatar;
 pub use badge::VerifiedBadge;
+pub use icon::icon;
 pub use markdown::Markdown;
 pub use modal::Modal;
 pub use qr_code::QRCode;

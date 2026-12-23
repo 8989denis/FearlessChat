@@ -424,8 +424,8 @@ pub fn ChatWindow() -> Element {
     };
 
     let is_self = is_self_contact(&state.read(), &contact);
-    let is_group = contact.is_group || contact.is_channel;
-    let is_channel = contact.is_channel;
+    let is_group = contact.is_collective();
+    let is_channel = contact.is_channel();
     // W kanale pisze tylko właściciel; subskrybent czyta.
     let channel_readonly = is_channel && !contact.owner.is_empty();
     let member_count = contact.members.len();
@@ -2696,8 +2696,7 @@ fn AddMemberModal(
                 .into_iter()
                 .filter(|c| {
                     !c.is_self
-                        && !c.is_group
-                        && !c.is_channel
+                        && !c.is_collective()
                         && crate::crypto::is_ready(c)
                         && !existing.contains(&c.address)
                 })

@@ -1,4 +1,4 @@
-use crate::components::{Avatar, Modal};
+use crate::components::{Avatar, Modal, icon};
 use crate::model::{Service, State};
 use crate::nav::use_navigation;
 use dioxus::prelude::*;
@@ -86,7 +86,7 @@ fn ServiceHub() -> Element {
                         let is_on = enabled.contains(&service);
                         rsx! {
                             article { key: "{service.id()}", class: "service-card",
-                                span { class: "service-glyph", "{service.glyph()}" }
+                                span { class: "service-glyph", {icon(service.icon_name(), 22)} }
                                 div { class: "service-body",
                                     h2 { {tid!(service.name_key())} }
                                     p { {tid!(service.desc_key())} }
@@ -141,7 +141,7 @@ fn ServiceView(service: Service) -> Element {
         div { class: "page",
             header { class: "page-head",
                 div { class: "service-head",
-                    span { class: "service-glyph small", "{service.glyph()}" }
+                    span { class: "service-glyph small", {icon(service.icon_name(), 18)} }
                     div {
                         h1 { class: "page-title", {tid!(service.name_key())} }
                         p { class: "page-sub", {tid!(label)} }
@@ -603,7 +603,7 @@ fn NewsFeed() -> Element {
 fn Planned(service: Service) -> Element {
     rsx! {
         div { class: "empty",
-            div { class: "empty-glyph", "{service.glyph()}" }
+            div { class: "empty-glyph", {icon(service.icon_name(), 22)} }
             h2 { {tid!("service-planned-title")} }
             p { {tid!("service-planned-body")} }
             span { class: "tag", {tid!("service-soon")} }

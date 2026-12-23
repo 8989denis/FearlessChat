@@ -266,7 +266,7 @@ pub fn decode_group_text(text: &str) -> Option<GroupText> {
 pub fn is_self_contact(state: &State, contact: &Contact) -> bool {
     contact.is_self
         // Notatnik: brak adresu i to nie grupa/kanał (stare bazy bez flagi).
-        || (contact.address.is_empty() && !contact.is_group && !contact.is_channel)
+        || (contact.address.is_empty() && !contact.is_collective())
         || (!contact.address.is_empty()
             && state.mixnet_address.as_deref() == Some(contact.address.as_str()))
 }
@@ -448,14 +448,16 @@ pub fn accept_invite(mut state: Signal<State>, invite_id: &str) {
     );
     if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == contact_id) {
         contact.group_key = invite.key.clone();
-        if contact.is_channel {
+        if contact.is_channel() {
             // W kanale pisze właściciel - zaproszony nim nie jest.
             contact.owner = invite.from_name.clone();
         }
     }
-    if let Ok(welcome) = STANDARD.decode(&invite.welcome) {
-        let _ = crate::crypto::join_group(&mut guard, &identity_id, &contact_id, &welcome);
-    }
+    let Ok(welcome) = STANDARD.decode(&invite.welcome) else {
+        *NET_LAST_ERROR.write() = Some("błędny-format-welcome".to_string());
+        return;
+    };
+    let _ = crate::crypto::join_group(&mut guard, &identity_id, &contact_id, &welcome);
 }
 
 /// Odrzuca zaproszenie (nic nie dołącza).
@@ -544,7 +546,7 @@ fn deliver_story(
     let sender_name = my_name(&state());
     let my_address = crate::state::NET_ADDRESS();
     {
-        if contact.is_group {
+        if contact.is_group() {
             // Grupa ze wspólnym kluczem MLS: jeden szyfrogram dla wszystkich.
             if contact.mls_group_id.is_empty() {
                 return;
@@ -594,8 +596,8 @@ pub fn flush_pending(state: &mut Signal<State>, contact_id: &str) {
         let snapshot = state();
         snapshot.contact(contact_id).map(|c| {
             (
-                c.is_group || c.is_channel,
-                c.is_channel,
+                c.is_collective(),
+                c.is_channel(),
                 c.members.clone(),
                 c.group_key.clone(),
                 c.name.clone(),
@@ -863,7 +865,7 @@ pub fn ensure_handshake(mut state: Signal<State>, contact_id: &str) {
         let snapshot = state();
         snapshot
             .contact(contact_id)
-            .filter(|c| c.is_group || c.is_channel)
+            .filter(|c| c.is_collective())
             .map(|c| c.members.clone())
     };
     if let Some(members) = members {
@@ -903,7 +905,7 @@ pub fn retry(mut state: Signal<State>, contact_id: &str) {
         let snapshot = state();
         snapshot
             .contact(contact_id)
-            .filter(|c| c.is_group || c.is_channel)
+            .filter(|c| c.is_collective())
             .map(|c| c.members.clone())
     };
     if let Some(members) = members {
@@ -967,8 +969,7 @@ pub fn on_network_ready(mut state: Signal<State>) {
             .filter(|c| {
                 c.identity_id == identity_id
                     && !c.is_self
-                    && !c.is_group
-                    && !c.is_channel
+                    && !c.is_collective()
                     && !crypto::is_ready(c)
             })
             .map(|c| c.id.clone())
@@ -979,7 +980,7 @@ pub fn on_network_ready(mut state: Signal<State>) {
             let snapshot = state();
             snapshot
                 .contact(&contact_id)
-                .map(|c| c.is_group || c.is_channel)
+                .map(|c| c.is_collective())
                 .unwrap_or(false)
         };
         if is_group {
@@ -1018,8 +1019,7 @@ pub fn on_network_ready(mut state: Signal<State>) {
             .filter(|c| {
                 c.identity_id == identity_id
                     && !c.address.is_empty()
-                    && !c.is_group
-                    && !c.is_channel
+                    && !c.is_collective()
                     && snapshot
                         .messages
                         .iter()
@@ -1098,6 +1098,11 @@ fn route_group(
         wallpaper: String::new(),
         is_group: !group.channel,
         is_channel: group.channel,
+        contact_type: if group.channel {
+            crate::model::ContactType::Channel
+        } else {
+            crate::model::ContactType::Group
+        },
         group_key: group.key.clone(),
         members: vec![sender_contact_id.to_string()],
         member_addresses: group.addresses.clone(),
@@ -1117,11 +1122,11 @@ pub fn start_group(mut state: Signal<State>, group_contact_id: &str) {
     let (members, addresses, name, channel, key) = {
         let snapshot = state();
         match snapshot.contact(group_contact_id) {
-            Some(c) if c.is_group || c.is_channel => (
+            Some(c) if c.is_collective() => (
                 c.members.clone(),
                 c.member_addresses.clone(),
                 c.name.clone(),
-                c.is_channel,
+                c.is_channel(),
                 c.group_key.clone(),
             ),
             _ => return,
@@ -1181,12 +1186,12 @@ pub fn add_group_members(
     let info = {
         let snapshot = state();
         match snapshot.contact(group_contact_id) {
-            Some(c) if (c.is_group || c.is_channel) && !c.mls_group_id.is_empty() => (
+            Some(c) if c.is_collective() && !c.mls_group_id.is_empty() => (
                 c.mls_group_id.clone(),
                 c.member_addresses.clone(),
                 c.group_key.clone(),
                 c.name.clone(),
-                c.is_channel,
+                c.is_channel(),
                 c.owner.clone(),
                 c.members.clone(),
             ),
@@ -1209,7 +1214,7 @@ pub fn add_group_members(
         crate::crypto::add_group_members(&mut guard, &identity_id, &group_id, &new_members)
     };
     let Ok((commit, welcome)) = created else {
-        *NET_LAST_ERROR.write() = Some("Nie udało się dodać osób do grupy".to_string());
+        *NET_LAST_ERROR.write() = Some(crypto::mls_error_message(&"błąd-dodawania-uczestników".to_string(), "add-group-members"));
         return;
     };
     let sender_name = my_name(&state());
@@ -1371,7 +1376,7 @@ pub fn handle_incoming(
                         .unwrap_or(false);
                     if !has_group {
                         *NET_LAST_ERROR.write() =
-                            Some(format!("Nie udało się dołączyć do grupy MLS ({code})"));
+                            Some(crypto::mls_error_message(&format!("{code}"), "join-group"));
                     }
                 }
             }
@@ -1428,7 +1433,7 @@ pub fn handle_incoming(
                 Ok(None) => {}
                 Err(code) => {
                     *NET_LAST_ERROR.write() =
-                        Some(format!("Nie udało się odszyfrować wiadomości ({code})"));
+                        Some(crypto::mls_error_message(&format!("{code}"), "decrypt-message"));
                 }
             }
             // Kontakt właśnie się odezwał - jest online, więc opróżnij poczekalnię.

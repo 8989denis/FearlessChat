@@ -1,4 +1,4 @@
-use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, story_frame};
+use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, icon, story_frame};
 use crate::state::{NetStatus, NET_STATUS, STORY_VIEWER};
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
@@ -41,8 +41,8 @@ fn ChatRow(
 ) -> Element {
     let id = contact.id.clone();
     let unread = contact.unread;
-    let is_group = contact.is_group;
-    let is_channel = contact.is_channel;
+    let is_group = contact.is_group();
+    let is_channel = contact.is_channel();
     let members = contact.members.len();
     // Przytrzymanie wiersza otwiera arkusz akcji (jak w Messengerze).
     let hold_contact = contact.clone();
@@ -269,7 +269,8 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     // Obwódki: pierwsza zawsze własna, potem wszyscy znajomi (z relacjami
     // najpierw, reszta dalej) - rząd przewija się w bok jak w Messengerze.
     let snapshot = state();
-    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool)> = Vec::new();
+    // (id, nazwa, seed awatara, relacje, online, wszystkie obejrzane)
+    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool, bool)> = Vec::new();
     let own: Vec<StoryMessage> = snapshot
         .active_stories(&self_id)
         .into_iter()
@@ -280,10 +281,10 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         .rev()
         .find(|s| story_frame(&s.body).is_none())
         .map(|s| s.body.clone());
-    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false));
+    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         for contact in snapshot.contacts_for(&identity_id) {
-            if contact.id == self_id || contact.is_group || contact.is_channel {
+            if contact.id == self_id || contact.is_collective() {
                 continue;
             }
             let items: Vec<StoryMessage> = snapshot
@@ -291,16 +292,18 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 .into_iter()
                 .cloned()
                 .collect();
+            let seen = !items.is_empty() && items.iter().all(|s| snapshot.story_seen(&s.id));
             rings.push((
                 contact.id.clone(),
                 contact.name.clone(),
                 contact.seed,
                 items,
                 crate::model::is_online(contact, &snapshot.extensions().presence),
+                seen,
             ));
         }
         // Stabilnie: relacje najpierw, potem reszta znajomych bez zmian kolejności.
-        rings.sort_by_key(|(_, _, _, items, _)| items.is_empty());
+        rings.sort_by_key(|(_, _, _, items, _, _)| items.is_empty());
     }
 
 
@@ -367,7 +370,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 }
             }
         div { class: "stories",
-            for (contact_id, name, seed, items, online) in rings.iter() {
+            for (contact_id, name, seed, items, online, seen) in rings.iter() {
                 {
                     let cid = contact_id.clone();
                     let frame = items
@@ -387,7 +390,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty && is_self { "story-ring add" } else if empty { "story-ring seen" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else if empty || *seen { "story-ring seen" } else { "story-ring" },
                             r#type: "button",
                             onclick: {
                                 let chat_id = contact_id.clone();
@@ -621,15 +624,19 @@ pub fn Chats() -> Element {
         1 => contacts.iter().filter(|c| c.unread > 0).cloned().collect(),
         2 => contacts
             .iter()
-            .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+            .filter(|c| !c.is_self && !c.is_collective())
             .cloned()
             .collect(),
         3 => contacts
             .iter()
-            .filter(|c| c.is_group && !c.is_channel)
+            .filter(|c| c.kind() == crate::model::ContactType::Group)
             .cloned()
             .collect(),
-        4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),
+        4 => contacts
+            .iter()
+            .filter(|c| c.kind() == crate::model::ContactType::Channel)
+            .cloned()
+            .collect(),
         _ => contacts.clone(),
     };
     // Wpisywanie w okrągłej wyszukiwarce zawęża listę na żywo.
@@ -646,15 +653,19 @@ pub fn Chats() -> Element {
             .collect()
     };
     let notes: Vec<Contact> = filtered.iter().filter(|c| c.is_self).cloned().collect();
-    let channels: Vec<Contact> = filtered.iter().filter(|c| c.is_channel).cloned().collect();
+    let channels: Vec<Contact> = filtered
+        .iter()
+        .filter(|c| c.kind() == crate::model::ContactType::Channel)
+        .cloned()
+        .collect();
     let groups: Vec<Contact> = filtered
         .iter()
-        .filter(|c| c.is_group && !c.is_channel)
+        .filter(|c| c.kind() == crate::model::ContactType::Group)
         .cloned()
         .collect();
     let people: Vec<Contact> = filtered
         .iter()
-        .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+        .filter(|c| !c.is_self && !c.is_collective())
         .cloned()
         .collect();
     let mls_ids: Vec<String> = contacts
@@ -800,13 +811,6 @@ pub fn Chats() -> Element {
                 div { class: "notify-pop",
                     div { class: "notify-head",
                         span { class: "notify-title", {tid!("invites-title")} }
-                        button {
-                            class: "icon-btn",
-                            r#type: "button",
-                            aria_label: tid!("common-cancel"),
-                            onclick: move |_| invites_open.set(false),
-                            "✕"
-                        }
                     }
                     if invites.is_empty() {
                         p { class: "hint", {tid!("invites-empty")} }
@@ -854,6 +858,17 @@ pub fn Chats() -> Element {
                         crate::messaging::ensure_handshake(state, &contact_id);
                         nav.go(crate::nav::Tab::Chats);
                         nav.open_chat(contact_id);
+                    },
+                }
+            }
+
+            // Dotknięcie poza rozwiniętymi akcjami zamyka FAB-y.
+            if fab_open() || search_open() {
+                div {
+                    class: "fab-backdrop",
+                    onclick: move |_| {
+                        fab_open.set(false);
+                        search_open.set(false);
                     },
                 }
             }
@@ -1107,7 +1122,7 @@ fn GroupCreateModal(
                 .contacts_for(&identity.id)
                 .into_iter()
                 .filter(|c| {
-                    !c.is_self && !c.is_group && !c.is_channel && crate::crypto::is_ready(c)
+                    !c.is_self && !c.is_collective() && crate::crypto::is_ready(c)
                 })
                 .cloned()
                 .collect()

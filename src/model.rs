@@ -147,14 +147,15 @@ impl Service {
         }
     }
 
-    pub fn glyph(&self) -> &'static str {
+    /// Nazwa ikony SVG usługi (rysowana przez `components::icon`).
+    pub fn icon_name(&self) -> &'static str {
         match self {
-            Service::Dating => "♥",
-            Service::Social => "◉",
-            Service::Blog => "✍",
-            Service::News => "📰",
-            Service::Auctions => "⚖",
-            Service::InPost => "📦",
+            Service::Dating => "heart",
+            Service::Social => "feed",
+            Service::Blog => "pen",
+            Service::News => "news",
+            Service::Auctions => "scale",
+            Service::InPost => "package",
         }
     }
 
@@ -166,20 +167,20 @@ impl Service {
         )
     }
 
-    /// Własne zakładki usługi w dolnym pasku: (ikona, klucz i18n).
+    /// Własne zakładki usługi w dolnym pasku: (nazwa ikony SVG, klucz i18n).
     pub fn tabs(&self) -> &'static [(&'static str, &'static str)] {
         match self {
             Service::Dating => &[
-                ("♥", "svc-dating-deck"),
-                ("✧", "svc-dating-liked"),
-                ("◉", "svc-dating-people"),
-                ("ⓘ", "svc-about"),
+                ("heart", "svc-dating-deck"),
+                ("star", "svc-dating-liked"),
+                ("contacts", "svc-dating-people"),
+                ("info", "svc-about"),
             ],
-            Service::Social => &[("◉", "svc-social-feed"), ("ⓘ", "svc-about")],
-            Service::Blog => &[("✍", "svc-blog-posts"), ("ⓘ", "svc-about")],
-            Service::News => &[("📰", "svc-news-feed"), ("ⓘ", "svc-about")],
-            Service::Auctions => &[("⚖", "svc-auctions-screen"), ("ⓘ", "svc-about")],
-            Service::InPost => &[("📦", "svc-inpost-screen"), ("ⓘ", "svc-about")],
+            Service::Social => &[("feed", "svc-social-feed"), ("info", "svc-about")],
+            Service::Blog => &[("pen", "svc-blog-posts"), ("info", "svc-about")],
+            Service::News => &[("news", "svc-news-feed"), ("info", "svc-about")],
+            Service::Auctions => &[("scale", "svc-auctions-screen"), ("info", "svc-about")],
+            Service::InPost => &[("package", "svc-inpost-screen"), ("info", "svc-about")],
         }
     }
 }
@@ -201,6 +202,18 @@ pub struct Identity {
     /// Migawka magazynu MLS tej tożsamości (surowe wpisy klucz→wartość).
     #[serde(default)]
     pub mls_storage: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Typ kontaktu: oddziela zwykłych rozmówców od grup i kanałów.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContactType {
+    /// Zwykły kontakt 1:1.
+    #[default]
+    Regular,
+    /// Grupa MLS: wspólny klucz, wiadomości do wszystkich członków.
+    Group,
+    /// Kanał nadawczy: pisze tylko właściciel, inni subskrybują.
+    Channel,
 }
 
 /// Kontakt (osoba w liście czatów).
@@ -238,9 +251,11 @@ pub struct Contact {
     #[serde(default)]
     pub wallpaper: String,
     /// Rozmowa grupowa (fan-out do członków; każdy odcinek szyfrowany osobno).
+    /// Legacy: czytane ze starych baz, nowy kod używa [`Contact::kind`].
     #[serde(default)]
     pub is_group: bool,
     /// Kanał nadawczy (jak w Telegramie): treści widzą subskrybenci.
+    /// Legacy: czytane ze starych baz, nowy kod używa [`Contact::kind`].
     #[serde(default)]
     pub is_channel: bool,
     /// Wspólny klucz grupy/kanału - ten sam po obu stronach.
@@ -255,6 +270,51 @@ pub struct Contact {
     /// Właściciel kanału (id kontaktu nadawcy); pusty = to ja.
     #[serde(default)]
     pub owner: String,
+    /// Jawny typ kontaktu. Na końcu struktury celowo: stare bazy go nie mają
+    /// i czytają się jako `Regular`, a [`Contact::kind`] uzupełnia to
+    /// o legacy flagi `is_group`/`is_channel`.
+    #[serde(default)]
+    pub contact_type: ContactType,
+}
+
+impl Contact {
+    /// Rzeczywisty typ kontaktu: nowe pole, z fallbackiem na stare flagi
+    /// (bazy sprzed wprowadzenia [`ContactType`] mają tylko boole).
+    pub fn kind(&self) -> ContactType {
+        match self.contact_type {
+            ContactType::Regular => {
+                if self.is_channel {
+                    ContactType::Channel
+                } else if self.is_group {
+                    ContactType::Group
+                } else {
+                    ContactType::Regular
+                }
+            }
+            other => other,
+        }
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.kind() == ContactType::Group
+    }
+
+    pub fn is_channel(&self) -> bool {
+        self.kind() == ContactType::Channel
+    }
+
+    /// Grupa albo kanał (rozmowa zbiorowa).
+    pub fn is_collective(&self) -> bool {
+        matches!(self.kind(), ContactType::Group | ContactType::Channel)
+    }
+
+    /// Ustawia typ kontaktu (aktualizuje też legacy flagi, żeby starsze
+    /// wersje aplikacji czytały bazę poprawnie).
+    pub fn set_kind(&mut self, kind: ContactType) {
+        self.contact_type = kind;
+        self.is_group = kind == ContactType::Group;
+        self.is_channel = kind == ContactType::Channel;
+    }
 }
 
 /// Załącznik plikowy w wiadomości (małe pliki — mixnet ma ograniczoną przepustowość).
@@ -483,6 +543,9 @@ pub struct Extensions {
     /// polu, więc dodanie kolejnego pola nie psuje odczytu starszych baz.
     #[serde(default)]
     pub presence: std::collections::HashMap<Id, i64>,
+    /// Obejrzane relacje (story): obwódka przygasa po obejrzeniu.
+    #[serde(default)]
+    pub seen_stories: Vec<Id>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
@@ -654,7 +717,7 @@ impl State {
             .find(|c| {
                 c.identity_id == identity_id
                     && (c.is_self
-                        || (c.address.is_empty() && !c.is_group && !c.is_channel))
+                        || (c.address.is_empty() && !c.is_collective()))
             })
         {
             contact.is_self = true;
@@ -693,6 +756,7 @@ impl State {
             members: Vec::new(),
             member_addresses: Vec::new(),
             owner: String::new(),
+            contact_type: ContactType::Regular,
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -732,6 +796,11 @@ impl State {
             members,
             member_addresses,
             owner: String::new(),
+            contact_type: if channel {
+                ContactType::Channel
+            } else {
+                ContactType::Group
+            },
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -900,6 +969,7 @@ impl State {
             members: Vec::new(),
             member_addresses: Vec::new(),
             owner: String::new(),
+            contact_type: ContactType::Regular,
         };
         let id = contact.id.clone();
         self.contacts.push(contact);
@@ -1155,6 +1225,25 @@ impl State {
     /// Usuwa jedną historię po identyfikatorze.
     pub fn remove_story(&mut self, story_id: &str) {
         self.story_messages.retain(|s| s.id != story_id);
+        let mut extensions = self.extensions();
+        if extensions.seen_stories.iter().any(|id| id == story_id) {
+            extensions.seen_stories.retain(|id| id != story_id);
+            self.set_extensions(&extensions);
+        }
+    }
+
+    /// Oznacza relację jako obejrzaną (obwódka przygasa).
+    pub fn mark_story_seen(&mut self, story_id: &str) {
+        let mut extensions = self.extensions();
+        if !extensions.seen_stories.iter().any(|id| id == story_id) {
+            extensions.seen_stories.push(story_id.to_string());
+            self.set_extensions(&extensions);
+        }
+    }
+
+    /// Czy relacja została już obejrzana.
+    pub fn story_seen(&self, story_id: &str) -> bool {
+        self.extensions().seen_stories.iter().any(|id| id == story_id)
     }
 }
 
@@ -1197,8 +1286,7 @@ pub fn short_address(address: &str) -> String {
 /// (ostatni odebrany ładunek z jego urządzenia).
 pub fn is_online(contact: &Contact, presence: &std::collections::HashMap<Id, i64>) -> bool {
     !contact.is_self
-        && !contact.is_group
-        && !contact.is_channel
+        && !contact.is_collective()
         && presence
             .get(&contact.id)
             .is_some_and(|ts| now() - *ts < 300)
@@ -1393,5 +1481,37 @@ mod tests {
         assert!(!state.is_online_contact(&id), "stara aktywność = offline");
         state.touch_contact(&id, now());
         assert!(state.is_online_contact(&id), "świeża aktywność = online");
+    }
+
+    #[test]
+    fn contact_kind_separates_groups_channels_and_people() {
+        let (mut state, id) = state_with_identity();
+        let person = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        let group = state.create_group_contact(&id, "Ekipa", Vec::new(), Vec::new(), false);
+        let channel = state.create_group_contact(&id, "Ogłoszenia", Vec::new(), Vec::new(), true);
+
+        assert_eq!(state.contact(&person).unwrap().kind(), ContactType::Regular);
+        assert_eq!(state.contact(&group).unwrap().kind(), ContactType::Group);
+        assert_eq!(state.contact(&channel).unwrap().kind(), ContactType::Channel);
+        assert!(state.contact(&group).unwrap().is_collective());
+        assert!(!state.contact(&person).unwrap().is_collective());
+
+        // Stara baza: tylko flagi bool, bez pola contact_type.
+        let mut legacy = state.contact(&channel).unwrap().clone();
+        legacy.contact_type = ContactType::Regular;
+        legacy.is_channel = true;
+        assert_eq!(legacy.kind(), ContactType::Channel);
+    }
+
+    #[test]
+    fn seen_stories_are_tracked_and_cleaned() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        let story = state.add_story_message(&cid, "historia", 86_400);
+        assert!(!state.story_seen(&story));
+        state.mark_story_seen(&story);
+        assert!(state.story_seen(&story));
+        state.remove_story(&story);
+        assert!(!state.story_seen(&story), "usunięta relacja znika z obejrzanych");
     }
 }

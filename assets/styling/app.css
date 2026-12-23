@@ -4658,6 +4658,8 @@ button:active,
     left: 8px;
     max-width: min(70%, 260px);
     padding: 8px 10px;
+}
+
 /* ---------- arkusz akcji po przytrzymaniu czatu ---------- */
 
 .chat-row {
@@ -4767,6 +4769,8 @@ button:active,
     padding: 4px 6px;
     font-size: 13px;
     color: var(--muted);
+}
+
 /* Wiersze arkusza załączników: cały wiersz to cel dotknięcia ukrytego
    pola pliku (Android wymaga gestu na samym input). */
 .sheet-file {
@@ -4869,4 +4873,11 @@ button:active,
     color: #fff;
     font-size: 11px;
     font-weight: 700;
+}
+
+/* Warstwa zamykająca rozwinięte FAB-y po dotknięciu obok (pod samymi FAB-ami). */
+.fab-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 89;
 }
