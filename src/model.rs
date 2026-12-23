@@ -460,6 +460,9 @@ pub struct Extensions {
     /// Powiadomienia o nowych wiadomościach; None = włączone.
     #[serde(default)]
     pub notifications: Option<bool>,
+    /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
+    #[serde(default)]
+    pub material: Option<String>,
 }
 
 /// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową

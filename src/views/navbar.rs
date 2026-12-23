@@ -20,8 +20,29 @@ pub fn Navbar() -> Element {
 
     let discover_icon = main_items[2].2;
 
+    // Pozycja świetlnej kulki: aktywna zakładka w bieżącym zestawie ikon.
+    let (glow_index, glow_count) = if let Some(service) = nav.active_service() {
+        let tabs = service.tabs();
+        let middle = tabs.len() / 2;
+        let active = nav.service_tab();
+        // Odkrywaj wstawiony na środku przesuwa zakładki za nim o jeden.
+        let position = if active < middle { active } else { active + 1 };
+        (position, tabs.len() + 1)
+    } else {
+        let position = main_items
+            .iter()
+            .position(|(tab, _, _)| *tab == current)
+            .unwrap_or(0);
+        (position, main_items.len())
+    };
+
     rsx! {
         nav { class: "nav", aria_label: "Główna nawigacja",
+            div {
+                class: "nav-glow",
+                style: "--glow-index: {glow_index}; --glow-count: {glow_count};",
+            }
+
             if let Some(service) = nav.active_service() {
                 {
                     // Odkrywaj zawsze na środku paska usługi.

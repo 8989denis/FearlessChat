@@ -374,6 +374,28 @@ pub fn Me() -> Element {
                     }
                 }
                 section { class: "card",
+                    h2 { class: "section-title", {tid!("me-material")} }
+                    p { class: "muted", {tid!("me-material-hint")} }
+                    div { class: "chip-row",
+                        for (value, key) in [("", "material-default"), ("matte", "material-matte"), ("glass", "material-glass")] {
+                            button {
+                                key: "{key}",
+                                class: if extensions.material.clone().unwrap_or_default() == value { "filter-chip active" } else { "filter-chip" },
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    move |_| {
+                                        let mut extensions = state.peek().extensions();
+                                        extensions.material = if value.is_empty() { None } else { Some(value.to_string()) };
+                                        state.write().set_extensions(&extensions);
+                                    }
+                                },
+                                {tid!(key)}
+                            }
+                        }
+                    }
+                }
+                section { class: "card",
                     h2 { class: "section-title", {tid!("me-accent")} }
                     p { class: "muted", {tid!("me-accent-hint")} }
                     div { class: "color-row",

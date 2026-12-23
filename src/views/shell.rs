@@ -176,11 +176,16 @@ pub fn Shell() -> Element {
         root_style.push_str(&format!("zoom: {};", font_scale as f64 / 100.0));
     }
     let extra_class = format!(
-        "{}{}{}{}",
+        "{}{}{}{}{}",
         if reduce_motion { " reduce-motion" } else { "" },
         if high_contrast { " high-contrast" } else { "" },
         if large_targets { " large-targets" } else { "" },
-        if compact { " compact" } else { "" }
+        if compact { " compact" } else { "" },
+        match extensions.material.as_deref() {
+            Some("matte") => " material-matte",
+            Some("glass") => " material-glass",
+            _ => "",
+        }
     );
 
     rsx! {
