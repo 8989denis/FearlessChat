@@ -490,3 +490,11 @@ update-ready = ダウンロードと検証が完了しました。インスト�
 update-restart = インストールして再起動
 code-wrap = 折り返し
 code-unwrap = 折り返しなし
+
+chat-files = ファイル
+files-images = 写真
+files-videos = 動画
+files-audio = 音声
+files-documents = ドキュメント
+files-empty = この会話にはまだファイルがありません。
+files-download = ダウンロード

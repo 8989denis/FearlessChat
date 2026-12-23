@@ -528,3 +528,11 @@ contact-qr-invalid = No QR code in this image.
 
 code-wrap = Wrap lines
 code-unwrap = Unwrap
+
+chat-files = Files
+files-images = Photos
+files-videos = Videos
+files-audio = Audio
+files-documents = Documents
+files-empty = No files in this conversation yet.
+files-download = Download

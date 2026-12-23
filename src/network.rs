@@ -11,7 +11,6 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_TEXT_CHARS: usize = 4000;
 
 /// Wersja binarnego formatu koperty.
 #[cfg_attr(not(feature = "native"), allow(dead_code))]

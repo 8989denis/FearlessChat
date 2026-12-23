@@ -493,3 +493,11 @@ update-ready = Heruntergeladen und geprüft. Installieren und neu starten?
 update-restart = Installieren und neu starten
 code-wrap = Zeilen umbrechen
 code-unwrap = Umbruch aus
+
+chat-files = Dateien
+files-images = Fotos
+files-videos = Videos
+files-audio = Audio
+files-documents = Dokumente
+files-empty = Noch keine Dateien in dieser Unterhaltung.
+files-download = Herunterladen
