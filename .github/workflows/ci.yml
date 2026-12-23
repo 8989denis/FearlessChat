@@ -13,7 +13,7 @@ jobs:
     name: Testy i podgląd web
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Toolchain Rusta
         uses: dtolnay/rust-toolchain@stable
