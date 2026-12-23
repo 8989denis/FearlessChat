@@ -501,3 +501,16 @@ files-audio = Audio
 files-documents = Documentos
 files-empty = Aún no hay archivos en esta conversación.
 files-download = Descargar
+
+invites-title = Notificaciones
+invites-empty = No hay invitaciones pendientes.
+invite-from = Invitación de { $name }
+invite-accept = Aceptar
+invite-decline = Rechazar
+
+disappearing = Mensajes efímeros
+disappearing-hint = Los mensajes de este chat desaparecen tras el tiempo elegido (en ambos lados si ambos lo activan).
+disappearing-off = Desactivado
+disappearing-1h = 1 hora
+disappearing-24h = 24 horas
+disappearing-7d = 7 días

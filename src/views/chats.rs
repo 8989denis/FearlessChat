@@ -438,6 +438,7 @@ pub fn Chats() -> Element {
     let mut search_query = use_signal(String::new);
     let mut search_modal_open = use_signal(|| false);
     let mut fab_open = use_signal(|| false);
+    let mut invites_open = use_signal(|| false);
 
     if let Some(chat_id) = nav.chat()
         && state().contact(&chat_id).is_some() {
@@ -456,6 +457,7 @@ pub fn Chats() -> Element {
         None => Vec::new(),
     };
     let self_contact = contacts.iter().find(|c| c.is_self).cloned();
+    let invites = snapshot.extensions().invites;
 
     // Ostatnia wiadomość na kontakt liczona raz (O(n)) i bez załączników.
     let mut latest: HashMap<String, LastPreview> = HashMap::new();
@@ -535,6 +537,28 @@ pub fn Chats() -> Element {
                     h1 { class: "page-title", {crate::APP_NAME} }
                 }
                 div { class: "page-actions",
+                    button {
+                        class: "icon-btn notify-btn",
+                        r#type: "button",
+                        aria_label: tid!("invites-title"),
+                        title: tid!("invites-title"),
+                        onclick: move |_| invites_open.set(true),
+                        if !invites.is_empty() {
+                            span { class: "notify-badge", "{invites.len()}" }
+                        }
+                        svg {
+                            view_box: "0 0 24 24",
+                            width: "20",
+                            height: "20",
+                            fill: "none",
+                            stroke: "currentColor",
+                            stroke_width: "2",
+                            stroke_linecap: "round",
+                            stroke_linejoin: "round",
+                            path { d: "M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6" }
+                            path { d: "M10 20a2 2 0 0 0 4 0" }
+                        }
+                    }
                     crate::components::NetPill {}
                 }
             }
@@ -626,6 +650,48 @@ pub fn Chats() -> Element {
                         nav.go(crate::nav::Tab::Chats);
                         nav.open_chat(group_id);
                     },
+                }
+            }
+
+            if invites_open() {
+                Modal {
+                    title: tid!("invites-title"),
+                    on_close: move |_| invites_open.set(false),
+                    if invites.is_empty() {
+                        p { class: "hint", {tid!("invites-empty")} }
+                    } else {
+                        div { class: "list",
+                            for invite in invites.iter().cloned() {
+                                div { key: "{invite.id}", class: "row",
+                                    span { class: "file-glyph", if invite.channel { "📢" } else { "👥" } }
+                                    div { class: "row-main",
+                                        span { class: "row-name", "{invite.name}" }
+                                        span { class: "row-sub",
+                                            {tid!("invite-from", name: invite.from_name.clone())}
+                                        }
+                                    }
+                                    button {
+                                        class: "btn btn-primary btn-sm",
+                                        r#type: "button",
+                                        onclick: {
+                                            let id = invite.id.clone();
+                                            move |_| crate::messaging::accept_invite(state, &id)
+                                        },
+                                        {tid!("invite-accept")}
+                                    }
+                                    button {
+                                        class: "btn btn-ghost btn-sm",
+                                        r#type: "button",
+                                        onclick: {
+                                            let id = invite.id.clone();
+                                            move |_| crate::messaging::decline_invite(state, &id)
+                                        },
+                                        {tid!("invite-decline")}
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

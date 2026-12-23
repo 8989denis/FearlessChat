@@ -29,6 +29,9 @@ pub static NET_LAST_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None
 /// Liczniki ruchu sieci w bajtach (ładunki wysłane i odebrane przez mixnet).
 pub static NET_BYTES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static NET_BYTES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Postęp wysyłki dużych plików: id wiadomości → (wysłane bajty, całość).
+pub static SEND_PROGRESS: GlobalSignal<std::collections::HashMap<String, (u64, u64)>> =
+    Signal::global(std::collections::HashMap::new);
 /// Otwarte relacje: (id kontaktu, numer relacji). Jeden podgląd dla całej
 /// aplikacji - pasek relacji i obwódki na awatarach otwierają to samo.
 pub static STORY_VIEWER: GlobalSignal<Option<(String, usize)>> = Signal::global(|| None);

@@ -498,3 +498,16 @@ files-audio = 音声
 files-documents = ドキュメント
 files-empty = この会話にはまだファイルがありません。
 files-download = ダウンロード
+
+invites-title = 通知
+invites-empty = 保留中の招待はありません。
+invite-from = { $name } からの招待
+invite-accept = 参加
+invite-decline = 辞退
+
+disappearing = 消えるメッセージ
+disappearing-hint = このチャットのメッセージは選んだ時間が経つと消えます（両方が設定した場合は双方で）。
+disappearing-off = オフ
+disappearing-1h = 1時間
+disappearing-24h = 24時間
+disappearing-7d = 7日間

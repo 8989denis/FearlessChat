@@ -463,6 +463,30 @@ pub struct Extensions {
     /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
     #[serde(default)]
     pub material: Option<String>,
+    /// Zaproszenia do grup/kanałów czekające na decyzję.
+    #[serde(default)]
+    pub invites: Vec<GroupInvite>,
+    /// Znikające wiadomości: id kontaktu → czas życia w sekundach.
+    #[serde(default)]
+    pub disappearing: std::collections::HashMap<Id, u64>,
+}
+
+/// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
+/// powiadomieniach, aż użytkownik je przyjmie albo odrzuci.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupInvite {
+    pub id: Id,
+    /// Nazwa grupy u nadawcy (do informacji).
+    pub group_id: Id,
+    pub name: String,
+    pub channel: bool,
+    /// Wspólny klucz grupy (rozpoznaje grupę w wiadomościach).
+    pub key: String,
+    /// Adresy członków - grupa od razu wie, dokąd pisać.
+    pub addresses: Vec<String>,
+    pub from_name: String,
+    /// Welcome MLS (base64) - dołączenie po zaakceptowaniu.
+    pub welcome: String,
 }
 
 /// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową
@@ -1026,6 +1050,23 @@ impl State {
 
     fn mark_identity_self_contacts(&mut self, identity_id: &str) {
         self.ensure_self_contact(identity_id);
+    }
+
+    /// Usuwa wiadomości starsze niż czas życia ustawiony dla rozmowy.
+    /// Zwraca liczbę usuniętych (żeby nie zapisywać bazy bez potrzeby).
+    pub fn expire_messages(&mut self, now: i64) -> usize {
+        let settings = self.extensions().disappearing;
+        if settings.is_empty() {
+            return 0;
+        }
+        let before = self.messages.len();
+        self.messages.retain(|m| {
+            let Some(ttl) = settings.get(&m.contact_id) else {
+                return true;
+            };
+            *ttl == 0 || m.ts + *ttl as i64 > now
+        });
+        before - self.messages.len()
     }
 
     /// Aktywne (niewygasłe) historie dla kontaktu.

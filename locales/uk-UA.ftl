@@ -503,3 +503,16 @@ files-audio = Аудіо
 files-documents = Документи
 files-empty = У цій розмові ще немає файлів.
 files-download = Завантажити
+
+invites-title = Сповіщення
+invites-empty = Немає запрошень.
+invite-from = Запрошення від { $name }
+invite-accept = Прийняти
+invite-decline = Відхилити
+
+disappearing = Зникаючі повідомлення
+disappearing-hint = Повідомлення в цій розмові зникають через обраний час (у обох сторін, якщо обидві налаштували).
+disappearing-off = Вимк.
+disappearing-1h = 1 година
+disappearing-24h = 24 години
+disappearing-7d = 7 днів

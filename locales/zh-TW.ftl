@@ -498,3 +498,16 @@ files-audio = 音訊
 files-documents = 文件
 files-empty = 此對話尚無檔案。
 files-download = 下載
+
+invites-title = 通知
+invites-empty = 沒有待處理的邀請。
+invite-from = 來自 { $name } 的邀請
+invite-accept = 接受
+invite-decline = 拒絕
+
+disappearing = 消失訊息
+disappearing-hint = 此對話中的訊息會在所選時間後消失（雙方都設定時兩邊都會消失）。
+disappearing-off = 關閉
+disappearing-1h = 1 小時
+disappearing-24h = 24 小時
+disappearing-7d = 7 天

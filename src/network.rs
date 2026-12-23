@@ -28,6 +28,8 @@ pub enum Kind {
     Mls = 3,
     /// Krótki sygnał obecności: „jestem online”, odpowiedź „pong”.
     Ping = 4,
+    /// Zaproszenie do grupy/kanału z Welcome MLS - czeka na decyzję.
+    Invite = 5,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
