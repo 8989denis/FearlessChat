@@ -68,7 +68,7 @@ fn parse_wallpaper(raw: &str) -> Wall {
 /// Uzupełnia typ MIME, gdy systemowy wybór pliku go nie poda (typowe na
 /// desktopie): rozpoznanie po rozszerzeniu. Bez tego zdjęcia z dysku
 /// pokazywały się jako zwykły plik z przyciskiem „Open”.
-fn guess_mime(name: &str, given: String) -> String {
+pub(crate) fn guess_mime(name: &str, given: String) -> String {
     // Desktop często podaje "application/octet-stream" – to nie jest informacja.
     if given.contains('/') && !given.is_empty() && given != "application/octet-stream" {
         return given;
@@ -98,7 +98,7 @@ fn guess_mime(name: &str, given: String) -> String {
 /// Rozpoznaje typ pliku po nagłówku bajtów - niezależnie od systemu i jego zgadywania.
 /// To naprawia .jpg/.png/.gif/.webp na desktopie, gdzie okno wyboru pliku
 /// często nie podaje typu.
-fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         return Some("image/png");
     }
@@ -173,7 +173,7 @@ fn safe_mime(mime: &str) -> String {
 }
 
 /// Data URL z bajtów załącznika.
-fn data_url(mime: &str, bytes: &[u8]) -> String {
+pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
     let mime = safe_mime(mime);
     format!("data:{mime};base64,{}", STANDARD.encode(bytes))
 }
@@ -1455,7 +1455,7 @@ fn image_mime(bytes: &[u8]) -> &'static str {
 /// Zmniejsza obraz w rustowym Web Workerze (WASM) tak, by zmieścił się w
 /// limicie. Gdy worker zawiedzie, wracamy do workera JS z OffscreenCanvas,
 /// żeby użytkownik nigdy nie został bez podglądu.
-async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> Option<(Vec<u8>, String)> {
+pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> Option<(Vec<u8>, String)> {
     if !mime.starts_with("image/") {
         return None;
     }

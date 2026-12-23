@@ -2,6 +2,7 @@ use crate::components::{Avatar, Modal, VerifiedBadge};
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
 use crate::nav::use_navigation;
+use crate::views::chat_window::{data_url, guess_mime, resize_image, sniff_mime};
 use crate::views::{AddContactModal, ChatWindow};
 use dioxus::prelude::*;
 use dioxus_i18n::tid;
@@ -129,6 +130,17 @@ fn ChatSection(
     }
 }
 
+/// Media w treści historii: `img:<url>` albo `vid:<url>` (bez zmiany modelu).
+fn story_frame(body: &str) -> Option<(&'static str, &str)> {
+    if let Some(url) = body.strip_prefix("img:") {
+        Some(("img", url))
+    } else if let Some(url) = body.strip_prefix("vid:") {
+        Some(("vid", url))
+    } else {
+        None
+    }
+}
+
 /// Pasek historii: własne story z wyborem czasu życia (min/godz/dni).
 #[component]
 fn StoriesBar(self_contact: Option<Contact>) -> Element {
@@ -137,6 +149,8 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut viewer = use_signal(|| Option::<String>::None);
     let mut draft = use_signal(String::new);
     let mut ttl = use_signal(|| 86_400u64);
+    // Zdjęcie/film do stories („img:data:…” / „vid:data:…”), zamiast samego tekstu.
+    let mut story_media = use_signal(|| Option::<String>::None);
 
     // Usuwanie wygasłych historii tylko wtedy, gdy faktycznie coś wygasło
     // (każdy zapis stanu to zapis całej bazy).
@@ -155,6 +169,8 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         return rsx! {};
     };
     let self_id = self_contact.id.clone();
+    let avatar_name = self_contact.name.clone();
+    let avatar_seed = self_contact.seed;
     let stories: Vec<StoryMessage> = state()
         .active_stories(&self_id)
         .into_iter()
@@ -171,13 +187,33 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 r#type: "button",
                 onclick: move |_| composer_open.set(true),
                 div { class: if stories.is_empty() { "story-ring add" } else { "story-ring" },
-                    div { class: "story-inner", "+" }
+                    {
+                        let frame = stories.last().and_then(|s| story_frame(&s.body));
+                        match frame {
+                            Some((kind, url)) => rsx! {
+                                div { class: "story-inner story-inner-media",
+                                    if kind == "img" {
+                                        img { src: "{url}", alt: "" }
+                                    } else {
+                                        video { src: "{url}", muted: true, playsinline: true }
+                                    }
+                                }
+                            },
+                            None => rsx! {
+                                div { class: "story-inner story-inner-avatar",
+                                    Avatar { name: avatar_name.clone(), seed: avatar_seed }
+                                }
+                            },
+                        }
+                    }
                 }
                 span { class: "story-name", {tid!("story-yours")} }
             }
             for story in stories.iter() {
                 {
                     let sid = story.id.clone();
+                    let frame = story_frame(&story.body)
+                        .map(|(kind, url)| (kind.to_string(), url.to_string()));
                     rsx! {
                         button {
                             key: "{story.id}",
@@ -185,7 +221,24 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             r#type: "button",
                             onclick: move |_| viewer.set(Some(sid.clone())),
                             div { class: "story-ring",
-                                div { class: "story-inner", "✎" }
+                                {
+                                    match frame {
+                                        Some((kind, url)) => rsx! {
+                                            div { class: "story-inner story-inner-media",
+                                                if kind == "img" {
+                                                    img { src: "{url}", alt: "" }
+                                                } else {
+                                                    video { src: "{url}", muted: true, playsinline: true }
+                                                }
+                                            }
+                                        },
+                                        None => rsx! {
+                                            div { class: "story-inner story-inner-avatar",
+                                                Avatar { name: avatar_name.clone(), seed: avatar_seed }
+                                            }
+                                        },
+                                    }
+                                }
                             }
                             span { class: "story-name", {time_left(story.ts + story.ttl as i64 - now())} }
                         }
@@ -212,6 +265,70 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         }
                     }
                     div { class: "field",
+                        span { class: "eyebrow", {tid!("wall-media")} }
+                        input {
+                            id: "story-file-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            style: "display: none;",
+                            onchange: move |evt: FormEvent| {
+                                let files = evt.files();
+                                spawn(async move {
+                                    let mut story_media = story_media;
+                                    for file in files {
+                                        if let Ok(bytes) = file.read_bytes().await {
+                                            let mut mime = sniff_mime(&bytes)
+                                                .map(str::to_string)
+                                                .unwrap_or_else(|| {
+                                                    guess_mime(
+                                                        &file.name(),
+                                                        file.content_type().unwrap_or_default(),
+                                                    )
+                                                });
+                                            let mut bytes = bytes.to_vec();
+                                            if mime.starts_with("image/")
+                                                && mime != "image/gif"
+                                                && bytes.len() > 700_000
+                                                && let Some((small, small_mime)) =
+                                                    resize_image(bytes.clone(), &mime, 700_000).await
+                                            {
+                                                bytes = small;
+                                                mime = small_mime;
+                                            }
+                                            let url = data_url(&mime, &bytes);
+                                            let body = if mime.starts_with("video/") {
+                                                format!("vid:{url}")
+                                            } else {
+                                                format!("img:{url}")
+                                            };
+                                            story_media.set(Some(body));
+                                        }
+                                    }
+                                });
+                            },
+                        }
+                        label {
+                            class: "btn btn-soft btn-sm",
+                            r#for: "story-file-input",
+                            {tid!("wall-pick-file")}
+                        }
+                        if let Some(body) = story_media() {
+                            div { class: "story-media-preview",
+                                if let Some(url) = body.strip_prefix("img:") {
+                                    img { src: "{url}", alt: "" }
+                                } else if let Some(url) = body.strip_prefix("vid:") {
+                                    video { src: "{url}", muted: true, playsinline: true }
+                                }
+                                button {
+                                    class: "btn btn-ghost btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| story_media.set(None),
+                                    {tid!("common-delete")}
+                                }
+                            }
+                        }
+                    }
+                    div { class: "field",
                         span { class: "eyebrow", {tid!("story-ttl")} }
                         select {
                             class: "input select",
@@ -232,14 +349,16 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         button {
                             class: "btn btn-primary",
                             r#type: "button",
-                            disabled: draft().trim().is_empty(),
+                            disabled: draft().trim().is_empty() && story_media().is_none(),
                             onclick: move |_| {
-                                let body = draft().trim().to_string();
+                                let body = story_media()
+                                    .unwrap_or_else(|| draft().trim().to_string());
                                 if body.is_empty() {
                                     return;
                                 }
                                 state.write().add_story_message(&self_id, &body, ttl());
                                 draft.set(String::new());
+                                story_media.set(None);
                                 composer_open.set(false);
                             },
                             {tid!("story-publish")}
@@ -254,7 +373,17 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 title: tid!("story-yours"),
                 on_close: move |_| viewer.set(None),
                 div { class: "story-view",
-                    p { class: "story-view-body", "{story.body}" }
+                    if let Some((kind, url)) = story_frame(&story.body) {
+                        div { class: "story-view-media",
+                            if kind == "img" {
+                                img { src: "{url}", alt: "" }
+                            } else {
+                                video { src: "{url}", controls: true, autoplay: true, playsinline: true }
+                            }
+                        }
+                    } else {
+                        p { class: "story-view-body", "{story.body}" }
+                    }
                     p { class: "hint",
                         {tid!("story-expires-in", time: time_left(story.ts + story.ttl as i64 - now()))}
                     }

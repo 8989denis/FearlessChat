@@ -263,14 +263,14 @@ pub fn encode_export(state: &State, password: Option<&str>) -> Option<Vec<u8>> {
     // Eksport jest jednym, samowystarczalnym plikiem: media trzymane na
     // dysku wracają do stanu przed zakodowaniem (potem znów trafią na dysk).
     // Klonujemy tylko wtedy, gdy naprawdę są media na dysku.
-    let mut full = State::default();
-    let state = if crate::media::has_external(state) {
-        full = state.clone();
-        crate::media::inline_all(&mut full);
-        &full
+    let full = if crate::media::has_external(state) {
+        let mut copy = state.clone();
+        crate::media::inline_all(&mut copy);
+        Some(copy)
     } else {
-        state
+        None
     };
+    let state = full.as_ref().unwrap_or(state);
     match password.filter(|p| !p.is_empty()) {
         None => encode_with(state, None),
         Some(password) => {
