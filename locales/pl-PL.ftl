@@ -151,10 +151,10 @@ qr-error = Nie udało się wygenerować kodu QR.
 
 # --- status sieci ---
 net-starting = Uruchamianie…
-net-connecting = Łączenie z mixnetem…
-net-ready = Połączono z mixnetem
-net-error = Brak połączenia z mixnetem
-net-preview = Podgląd (bez mixnetu)
+net-connecting = Łączenie…
+net-ready = Połączono
+net-error = Rozłączono
+net-preview = Podgląd
 
 # --- dni ---
 day-today = Dzisiaj
@@ -519,3 +519,6 @@ search-empty = Brak wyników.
 language-default = Domyślny ({ $language })
 material-frosted = Szkło mrożone
 material-noir = Czarne szkło
+
+thought-placeholder = Co słychać?
+thought-send = Udostępnij

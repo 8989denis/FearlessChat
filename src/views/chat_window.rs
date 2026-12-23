@@ -1,4 +1,4 @@
-use crate::components::{Avatar, Markdown, Modal, VerifiedBadge};
+use crate::components::{Avatar, Markdown, Modal, StoryAvatar, VerifiedBadge};
 use crate::messaging::{self, is_self_contact};
 use crate::model::{
     Attachment, ChatMessage, DayLabel, Delivery, ReplyInfo, State, format_day, format_time,
@@ -687,7 +687,7 @@ pub fn ChatWindow() -> Element {
                         path { d: "M15 5 8 12l7 7" }
                     }
                 }
-                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
                 div { class: "chat-head-main",
                     div { class: "chat-head-name",
                         span { "{contact.name}" }
@@ -806,17 +806,7 @@ pub fn ChatWindow() -> Element {
                     span { class: "e2ee-icon", "✎" }
                     span { {tid!("chat-self-banner")} }
                 }
-            } else if is_group {
-                div { class: "e2ee-banner ok",
-                    span { class: "e2ee-icon", "🔒" }
-                    span { {tid!("e2ee-group")} }
-                }
-            } else if e2ee_ready {
-                div { class: "e2ee-banner ok",
-                    span { class: "e2ee-icon", "🔒" }
-                    span { {tid!("e2ee-ready")} }
-                }
-            } else {
+            } else if !e2ee_ready && !is_group {
                 div { class: "e2ee-banner wait",
                     span { class: "e2ee-icon", "🔓" }
                     span { class: "e2ee-text", {tid!("e2ee-waiting")} }

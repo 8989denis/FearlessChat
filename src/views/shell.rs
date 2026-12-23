@@ -99,6 +99,13 @@ pub fn Shell() -> Element {
     // przeglądarki zgodnie z naszą nawigacją i reagujemy na `popstate`.
     use_hook(move || {
         let mut nav = nav;
+        // Przeglądarka: zapytaj raz o zgodę na powiadomienia (na komputerze
+        // powiadomienia idą natywnie przez system, bez Notification API).
+        if cfg!(target_arch = "wasm32") {
+            let _ = document::eval(
+                "if (window.Notification && Notification.permission === 'default') Notification.requestPermission();",
+            );
+        }
         spawn(async move {
             let mut eval = document::eval(
                 r#"
@@ -220,6 +227,8 @@ pub fn Shell() -> Element {
                         },
                     }
                 }
+                // Relacje otwarte z dowolnego awatara (lista, czat, pasek).
+                crate::components::StoryViewer {}
             }
         }
     }

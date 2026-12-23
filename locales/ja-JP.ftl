@@ -148,10 +148,10 @@ qr-error = QR コードを生成できませんでした。
 
 # --- ネットワーク状態 ---
 net-starting = 起動中…
-net-connecting = mixnet に接続中…
-net-ready = mixnet に接続しました
-net-error = mixnet に接続できません
-net-preview = プレビュー（mixnet なし）
+net-connecting = 接続中…
+net-ready = 接続済み
+net-error = 切断
+net-preview = プレビュー
 
 # --- 日付 ---
 day-today = 今日
@@ -444,3 +444,6 @@ material-glass = リキッドグラス
 language-default = デフォルト（{ $language }）
 material-frosted = フロステッドガラス
 material-noir = ノワールガラス
+
+thought-placeholder = いまどうしてる？
+thought-send = 共有

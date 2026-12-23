@@ -97,6 +97,24 @@ fn main() {
         state::set_startup_invite(link);
     }
 
+    launch();
+}
+
+/// Start aplikacji. Na komputerze okno dostaje wygodny rozmiar i minimalne
+/// wymiary - domyślne ustawienia potrafiły otworzyć okno większe niż ekran.
+fn launch() {
+    #[cfg(feature = "desktop")]
+    {
+        use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+        let window = WindowBuilder::new()
+            .with_title(APP_NAME)
+            .with_inner_size(LogicalSize::new(1080.0, 760.0))
+            .with_min_inner_size(LogicalSize::new(360.0, 520.0));
+        dioxus::LaunchBuilder::desktop()
+            .with_cfg(Config::new().with_window(window))
+            .launch(App);
+    }
+    #[cfg(not(feature = "desktop"))]
     dioxus::launch(App);
 }
 

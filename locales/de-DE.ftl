@@ -147,11 +147,11 @@ identity-create = Identität erstellen
 qr-error = Der QR-Code konnte nicht erstellt werden.
 
 # --- Netzwerkstatus ---
-net-starting = Startet…
-net-connecting = Verbinde mit dem Mixnet…
-net-ready = Mit dem Mixnet verbunden
-net-error = Keine Mixnet-Verbindung
-net-preview = Vorschau (ohne Mixnet)
+net-starting = Starte…
+net-connecting = Verbinde…
+net-ready = Verbunden
+net-error = Getrennt
+net-preview = Vorschau
 
 # --- Tage ---
 day-today = Heute
@@ -447,3 +447,6 @@ material-glass = Liquid Glass
 language-default = Standard ({ $language })
 material-frosted = Milchglas
 material-noir = Schwarzes Glas
+
+thought-placeholder = Was gibt's Neues?
+thought-send = Teilen

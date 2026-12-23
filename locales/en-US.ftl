@@ -150,10 +150,10 @@ qr-error = Could not generate the QR code.
 
 # --- network status ---
 net-starting = Starting…
-net-connecting = Connecting to the mixnet…
-net-ready = Connected to the mixnet
-net-error = No mixnet connection
-net-preview = Preview (no mixnet)
+net-connecting = Connecting…
+net-ready = Connected
+net-error = Disconnected
+net-preview = Preview
 
 # --- days ---
 day-today = Today
@@ -517,3 +517,6 @@ search-empty = No results.
 language-default = Default ({ $language })
 material-frosted = Frosted glass
 material-noir = Noir glass
+
+thought-placeholder = What's happening?
+thought-send = Share

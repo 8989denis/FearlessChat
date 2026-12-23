@@ -1440,18 +1440,67 @@ fn notify_incoming(state: &Signal<State>, contact_id: &str, body: &str) {
         .map(|c| c.name.clone())
         .unwrap_or_default();
     let preview: String = body.chars().take(140).collect();
-    let script = format!(
-        "window.FearlessAndroid && window.FearlessAndroid.notify({}, {}, {});",
-        js_string(&title),
-        js_string(&preview),
-        js_string(contact_id),
-    );
-    spawn(async move {
-        let _ = document::eval(&script).await;
-    });
+    show_notification(&title, &preview, contact_id);
+}
+
+/// Pokazuje powiadomienie systemowe o nowej wiadomości.
+///
+/// Android: most do Kotlin (`FearlessAndroid.notify`) - kanał, uprawnienie
+/// i otwieranie czatu po dotknięciu są w MainActivity.
+/// Web: Notification API przeglądarki.
+/// Komputer: natywne powiadomienie systemu przez `notify-rust` - Linux
+/// (freedesktop/D-Bus, czyli tak samo GNOME, KDE, XFCE…), macOS (Centrum
+/// powiadomień) i Windows (toast).
+fn show_notification(title: &str, body: &str, contact_id: &str) {
+    #[cfg(target_os = "android")]
+    {
+        let script = format!(
+            "window.FearlessAndroid && window.FearlessAndroid.notify({}, {}, {});",
+            js_string(title),
+            js_string(body),
+            js_string(contact_id),
+        );
+        spawn(async move {
+            let _ = document::eval(&script).await;
+        });
+    }
+    #[cfg(all(target_arch = "wasm32", not(target_os = "android")))]
+    {
+        let _ = contact_id;
+        let script = format!(
+            r#"
+            if (window.Notification) {{
+                if (Notification.permission === 'granted') {{
+                    new Notification({title}, {{ body: {body} }});
+                }} else if (Notification.permission !== 'denied') {{
+                    Notification.requestPermission();
+                }}
+            }}
+            "#,
+            title = js_string(title),
+            body = js_string(body),
+        );
+        spawn(async move {
+            let _ = document::eval(&script).await;
+        });
+    }
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+    {
+        let _ = contact_id;
+        let title = title.to_string();
+        let body = body.to_string();
+        tokio::task::spawn_blocking(move || {
+            let _ = notify_rust::Notification::new()
+                .appname(crate::APP_NAME)
+                .summary(&title)
+                .body(&body)
+                .show();
+        });
+    }
 }
 
 /// Bezpieczny literał tekstowy w JS (cudzysłowy, odwrotne ukośniki, nowe linie).
+#[allow(dead_code)] // używane na Androidzie i w web, nie w desktopie
 fn js_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');

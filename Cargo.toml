@@ -36,6 +36,9 @@ openmls = { version = "0.9.2", features = ["js"] }
 # getrandom 0.2 (zależność OpenMLS) na wasm wymaga źródła losowości z JS.
 getrandom = { version = "0.2", features = ["js"] }
 
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+notify-rust = "4.19.1"
+
 [features]
 default = ["web"]
 web = ["dioxus/web"]

@@ -8,3 +8,6 @@ material-glass = Liquid glass
 language-default = Default ({ $language })
 material-frosted = Frosted glass
 material-noir = Noir glass
+
+thought-placeholder = What's happening?
+thought-send = Share

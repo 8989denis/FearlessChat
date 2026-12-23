@@ -147,11 +147,11 @@ identity-create = 创建身份
 qr-error = 无法生成二维码。
 
 # --- 网络状态 ---
-net-starting = 正在启动…
-net-connecting = 正在连接 mixnet…
-net-ready = 已连接 mixnet
-net-error = 未连接 mixnet
-net-preview = 预览（无 mixnet）
+net-starting = 启动中…
+net-connecting = 连接中…
+net-ready = 已连接
+net-error = 已断开
+net-preview = 预览
 
 # --- 日期 ---
 day-today = 今天
@@ -444,3 +444,6 @@ material-glass = 液态玻璃
 language-default = 默认（{ $language }）
 material-frosted = 磨砂玻璃
 material-noir = 黑色玻璃
+
+thought-placeholder = 最近在忙什么？
+thought-send = 分享
