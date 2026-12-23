@@ -424,37 +424,62 @@ pub fn maybe_create_group(state: &mut Signal<State>, identity_id: &str, contact_
 }
 
 /// Przyjmuje zaproszenie: tworzy grupę lokalnie i dołącza do MLS.
+/// Zaproszenie zostaje tylko wtedy, gdy dołączenie się uda (albo można je
+/// ponowić) - nieudane dołączenie nie może zostawić martwej grupy.
 pub fn accept_invite(mut state: Signal<State>, invite_id: &str) {
     let Some(identity_id) = active_identity(&state()) else {
         return;
     };
     let invite = {
-        let mut guard = state.write();
-        let mut extensions = guard.extensions();
-        let Some(position) = extensions.invites.iter().position(|i| i.id == invite_id) else {
+        let snapshot = state();
+        let extensions = snapshot.extensions_ref();
+        let Some(invite) = extensions.invites.iter().find(|i| i.id == invite_id) else {
             return;
         };
-        let invite = extensions.invites.remove(position);
-        guard.set_extensions(&extensions);
-        invite
+        invite.clone()
     };
-    let mut guard = state.write();
-    let contact_id = guard.create_group_contact(
-        &identity_id,
-        &invite.name,
-        Vec::new(),
-        invite.addresses.clone(),
-        invite.channel,
-    );
-    if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == contact_id) {
-        contact.group_key = invite.key.clone();
-        if contact.is_channel {
-            // W kanale pisze właściciel - zaproszony nim nie jest.
-            contact.owner = invite.from_name.clone();
+    let Ok(welcome) = STANDARD.decode(&invite.welcome) else {
+        *NET_LAST_ERROR.write() =
+            Some("Nieprawidłowe zaproszenie do grupy".to_string());
+        return;
+    };
+    let contact_id = {
+        let mut guard = state.write();
+        let contact_id = guard.create_group_contact(
+            &identity_id,
+            &invite.name,
+            Vec::new(),
+            invite.addresses.clone(),
+            invite.channel,
+        );
+        if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == contact_id) {
+            contact.group_key = invite.key.clone();
+            if contact.is_channel {
+                // W kanale pisze właściciel - zaproszony nim nie jest.
+                contact.owner = invite.from_name.clone();
+            }
         }
-    }
-    if let Ok(welcome) = STANDARD.decode(&invite.welcome) {
-        let _ = crate::crypto::join_group(&mut guard, &identity_id, &contact_id, &welcome);
+        contact_id
+    };
+    let joined = {
+        let mut guard = state.write();
+        crate::crypto::join_group(&mut guard, &identity_id, &contact_id, &welcome)
+    };
+    match joined {
+        Ok(()) => {
+            let mut guard = state.write();
+            let mut extensions = guard.extensions();
+            extensions.invites.retain(|i| i.id != invite_id);
+            guard.set_extensions(&extensions);
+            *NET_LAST_ERROR.write() = None;
+        }
+        Err(code) => {
+            // Nieudane dołączenie: usuwamy pustą grupę, zaproszenie zostaje,
+            // żeby użytkownik mógł spróbować jeszcze raz.
+            state.write().remove_contact(&contact_id);
+            *NET_LAST_ERROR.write() =
+                Some(format!("Nie udało się dołączyć do grupy ({code})"));
+        }
     }
 }
 
@@ -744,6 +769,7 @@ fn flush_group(
         if shared_key {
             // Każdy kawałek szyfrujemy osobno (duża wiadomość nie mieści się
             // w jednym pakiecie Sphinx), ale wysyłamy do wszystkich członków.
+            let mut queued = 0usize;
             for chunk in split_into_chunks(text.as_bytes()) {
                 let encrypted = {
                     let mut guard = state.write();
@@ -759,16 +785,22 @@ fn flush_group(
                     if !valid_address(address) || address == &my_address {
                         continue;
                     }
-                    send_mixnet_command(NetCommand::Send {
+                    if send_mixnet_command(NetCommand::Send {
                         message_id: None,
                         to: address.clone(),
                         kind: Kind::Mls,
                         payload: encrypted.clone(),
                         from_name: sender_name.clone(),
-                    });
+                    }) {
+                        queued += 1;
+                    }
                 }
             }
-            state.write().set_delivery(&message_id, Delivery::Sent);
+            // Znaczek „wysłano” tylko wtedy, gdy cokolwiek naprawdę wyszło:
+            // brak ważnego adresu zostawia wiadomość w poczekalni do ponowienia.
+            if queued > 0 {
+                state.write().set_delivery(&message_id, Delivery::Sent);
+            }
         } else {
             // Stara ścieżka: osobny szyfrogram dla każdego członka.
             let mut delivered = {
@@ -1181,7 +1213,7 @@ pub fn add_group_members(
     let info = {
         let snapshot = state();
         match snapshot.contact(group_contact_id) {
-            Some(c) if (c.is_group || c.is_channel) && !c.mls_group_id.is_empty() => (
+            Some(c) if c.is_group || c.is_channel => (
                 c.mls_group_id.clone(),
                 c.member_addresses.clone(),
                 c.group_key.clone(),
@@ -1204,6 +1236,36 @@ pub fn add_group_members(
             .filter_map(|id| snapshot.contact(id).map(|c| c.address.clone()))
             .collect()
     };
+    if group_id.is_empty() {
+        // Kanał serwera powstaje bez członków i bez grupy MLS. Pierwsze dodanie
+        // osób zakłada grupę z całym składem (start_group rozsyła zaproszenia) -
+        // inaczej nie byłoby czego później rozszerzać.
+        {
+            let mut guard = state.write();
+            if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == group_contact_id) {
+                for member in &new_members {
+                    if !contact.members.contains(member) {
+                        contact.members.push(member.clone());
+                    }
+                }
+                for address in &new_addresses {
+                    if !contact.member_addresses.contains(address) {
+                        contact.member_addresses.push(address.clone());
+                    }
+                }
+            }
+        }
+        start_group(state, group_contact_id);
+        let initialized = state
+            .peek()
+            .contact(group_contact_id)
+            .map(|c| !c.mls_group_id.is_empty())
+            .unwrap_or(false);
+        if !initialized {
+            *NET_LAST_ERROR.write() = Some("Nie udało się utworzyć grupy MLS".to_string());
+        }
+        return;
+    }
     let created = {
         let mut guard = state.write();
         crate::crypto::add_group_members(&mut guard, &identity_id, &group_id, &new_members)
@@ -1311,7 +1373,7 @@ pub fn handle_incoming(
     };
 
     // Zablokowany kontakt: wiadomości są po cichu odrzucane.
-    if state.peek().extensions().blocked.contains(&contact_id) {
+    if state.peek().extensions_ref().blocked.contains(&contact_id) {
         return;
     }
 
@@ -1438,10 +1500,13 @@ pub fn handle_incoming(
 }
 
 /// Górne granice bufora składania kawałków (ochrona pamięci telefonu).
-const MAX_TRANSFER_BYTES: usize = 64 * 1024 * 1024;
-const MAX_TRANSFER_CHUNKS: u32 = 8192;
-const MAX_TRANSFERS: usize = 8;
-const TRANSFER_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+/// Limity dotyczą CAŁEGO bufora, nie pojedynczego transferu - inaczej kilka
+/// równoległych transferów mnożyło zajętość pamięci.
+const MAX_TRANSFER_BYTES: usize = 32 * 1024 * 1024;
+const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TRANSFER_CHUNKS: u32 = 4096;
+const MAX_TRANSFERS: usize = 4;
+const TRANSFER_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Odbierane kawałki: (czat nadawcy, identyfikator transferu) → bufor.
 static CHUNKS: std::sync::Mutex<
@@ -1454,6 +1519,41 @@ struct IncomingChunks {
     received: u32,
     bytes: usize,
     started: std::time::Instant,
+}
+
+impl IncomingChunks {
+    /// Przyjmuje część, pilnując limitu bajtów tego transferu.
+    /// Zwraca `false`, gdy część przekracza limit (transfer jest wtedy
+    /// odrzucany przez wołającego).
+    fn accept(&mut self, index: u32, data: Vec<u8>, max_bytes: usize) -> bool {
+        let Some(slot) = self.parts.get_mut(index as usize) else {
+            return false;
+        };
+        if slot.is_some() {
+            return true; // duplikat - już mamy tę część
+        }
+        if self.bytes + data.len() > max_bytes {
+            return false;
+        }
+        self.bytes += data.len();
+        *slot = Some(data);
+        self.received += 1;
+        true
+    }
+
+    /// Składa całość: pierwsza część staje się buforem wyniku, kolejne są
+    /// dopisywane i od razu zwalniane (bez drugiej pełnej kopii transferu).
+    fn assemble(self) -> Option<Vec<u8>> {
+        if self.received != self.total {
+            return None;
+        }
+        let mut parts = self.parts.into_iter();
+        let mut full = parts.next()??;
+        for part in parts {
+            full.extend_from_slice(&part?);
+        }
+        Some(full)
+    }
 }
 
 /// Dokłada kawałek do bufora; gdy transfer jest kompletny, zwraca całość.
@@ -1496,23 +1596,32 @@ fn push_chunk(key: &str, chunk: Chunk) -> Option<Vec<u8>> {
         map.remove(&map_key);
         return None;
     }
-    let entry = map.get_mut(&map_key)?;
-    if entry.parts[chunk.index as usize].is_none() {
-        entry.bytes += chunk.data.len();
-        if entry.bytes > MAX_TRANSFER_BYTES {
-            map.remove(&map_key);
-            return None;
-        }
-        entry.parts[chunk.index as usize] = Some(chunk.data);
-        entry.received += 1;
+    // Globalny budżet pamięci: suma buforów wszystkich transferów.
+    let used: usize = map.values().map(|transfer| transfer.bytes).sum();
+    let (duplicate, after) = match map.get(&map_key) {
+        Some(entry) => (
+            entry
+                .parts
+                .get(chunk.index as usize)
+                .map(|part| part.is_some())
+                .unwrap_or(false),
+            entry.bytes + chunk.data.len(),
+        ),
+        None => return None,
+    };
+    if !duplicate && (used + chunk.data.len() > MAX_TOTAL_BYTES || after > MAX_TRANSFER_BYTES) {
+        map.remove(&map_key);
+        return None;
     }
-    if entry.received == entry.total {
-        let done = map.remove(&map_key)?;
-        let mut full = Vec::with_capacity(done.bytes);
-        for part in done.parts {
-            full.extend_from_slice(&part?);
+    let complete = {
+        let entry = map.get_mut(&map_key)?;
+        if !duplicate {
+            entry.accept(chunk.index, chunk.data, MAX_TRANSFER_BYTES);
         }
-        return Some(full);
+        entry.received == entry.total
+    };
+    if complete {
+        return map.remove(&map_key)?.assemble();
     }
     None
 }
@@ -1610,7 +1719,7 @@ fn handle_chat_payload(
 /// powiadomienia w ustawieniach. Na innych platformach mostu nie ma i wywołanie
 /// jest puste.
 fn notify_incoming(state: &Signal<State>, contact_id: &str, body: &str) {
-    if state.peek().extensions().notifications == Some(false) {
+    if state.peek().extensions_ref().notifications == Some(false) {
         return;
     }
     let title = state
@@ -1678,6 +1787,44 @@ mod tests {
         );
         let chunk = Chunk { id: [7; 16], index: 5, total: 2, data: vec![1] };
         assert_eq!(push_chunk("test-chat", chunk), None);
+    }
+
+    #[test]
+    fn chunk_memory_is_bounded_per_transfer() {
+        let mut transfer = IncomingChunks {
+            total: 3,
+            parts: vec![None; 3],
+            received: 0,
+            bytes: 0,
+            started: std::time::Instant::now(),
+        };
+        assert!(transfer.accept(0, vec![0; 8], 16));
+        assert!(transfer.accept(1, vec![0; 8], 16));
+        // Trzecia część przekroczyłaby limit bajtów transferu.
+        assert!(!transfer.accept(2, vec![0; 8], 16));
+        // Duplikat nie zajmuje pamięci drugi raz.
+        assert!(transfer.accept(0, vec![0; 8], 16));
+        assert_eq!(transfer.bytes, 16);
+    }
+
+    #[test]
+    fn assembling_uses_one_buffer_and_needs_all_parts() {
+        let complete = IncomingChunks {
+            total: 2,
+            parts: vec![Some(b"ab".to_vec()), Some(b"cd".to_vec())],
+            received: 2,
+            bytes: 4,
+            started: std::time::Instant::now(),
+        };
+        assert_eq!(complete.assemble(), Some(b"abcd".to_vec()));
+        let incomplete = IncomingChunks {
+            total: 2,
+            parts: vec![Some(vec![1]), None],
+            received: 1,
+            bytes: 1,
+            started: std::time::Instant::now(),
+        };
+        assert_eq!(incomplete.assemble(), None);
     }
 }
 

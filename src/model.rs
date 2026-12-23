@@ -324,6 +324,19 @@ pub struct StoryMessage {
     pub ttl: u64,
 }
 
+/// Najdłuższy czas życia relacji przyjmowanej od obcego (7 dni).
+pub const MAX_STORY_TTL: u64 = 7 * 24 * 60 * 60;
+/// Zapas na zegar nadawcy (jego „teraz” może być z przodu).
+const STORY_CLOCK_SKEW: i64 = 300;
+
+/// Koniec życia relacji - bez przepełnienia `i64` (ts i ttl mogą przyjść
+/// od obcego, a stare bazy mogły zapisać ogromne wartości).
+fn story_expiry(story: &StoryMessage) -> i64 {
+    story
+        .ts
+        .saturating_add(i64::try_from(story.ttl).unwrap_or(i64::MAX))
+}
+
 /// Wiadomość czatu.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChatMessage {
@@ -358,6 +371,9 @@ impl Default for ChatMessage {
     }
 }
 
+/// Klucz porównania wiadomości przy imporcie (bez id i stanu dostarczenia).
+type ImportKey = (Id, i64, bool, String, Option<(String, String, usize)>);
+
 /// Serwer społeczności (jak w Discordzie): nazwa i kanały należące do niego.
 /// Kanały to zwykłe kontakty-grupy/kanały MLS, więc każdy kanał ma własne
 /// szyfrowanie i członków; serwer tylko je porządkuje.
@@ -368,6 +384,25 @@ pub struct CommunityServer {
     pub name: String,
     pub channels: Vec<Id>,
     pub created_at: i64,
+}
+
+/// Cache zdekodowanego `State::ext`. Nie jest częścią danych: nie trafia do
+/// bazy (`serde(skip)`) i nie wpływa na porównanie stanów (`PartialEq`).
+#[derive(Clone, Debug, Default)]
+pub struct ExtCache(std::sync::OnceLock<std::sync::Arc<Extensions>>);
+
+impl PartialEq for ExtCache {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl ExtCache {
+    fn get(&self, ext: &[u8]) -> &Extensions {
+        self.0
+            .get_or_init(|| std::sync::Arc::new(rmp_serde::from_slice(ext).unwrap_or_default()))
+            .as_ref()
+    }
 }
 
 /// Stan aplikacji.
@@ -426,8 +461,12 @@ pub struct State {
     pub servers: Vec<CommunityServer>,
     /// Rozszerzenia stanu (MessagePack) – patrz [`Extensions`]. Na końcu
     /// struktury celowo: brak tego pola w starej bazie czyta się jako puste.
+    /// Zmieniaj przez [`State::set_extensions`] - pole ma towarzyszący cache.
     #[serde(default)]
     pub ext: Vec<u8>,
+    /// Cache zdekodowanego `ext` - tylko w pamięci, nigdy w bazie.
+    #[serde(skip)]
+    pub ext_cache: ExtCache,
 }
 
 /// Rozszerzenia stanu, których nie da się dopisać wprost do struktur Postcard
@@ -545,6 +584,7 @@ impl Default for State {
             font_scale: 100,
             servers: Vec::new(),
             ext: Vec::new(),
+            ext_cache: ExtCache::default(),
         }
     }
 }
@@ -552,11 +592,28 @@ impl Default for State {
 impl State {
     /// Rozszerzenia stanu; uszkodzony blob traktujemy jako puste.
     pub fn extensions(&self) -> Extensions {
-        rmp_serde::from_slice(&self.ext).unwrap_or_default()
+        self.extensions_ref().clone()
+    }
+
+    /// Rozszerzenia bez kopiowania: `ext` dekodujemy najwyżej raz na stan.
+    pub fn extensions_ref(&self) -> &Extensions {
+        self.ext_cache.get(&self.ext)
     }
 
     pub fn set_extensions(&mut self, extensions: &Extensions) {
-        self.ext = rmp_serde::to_vec_named(extensions).unwrap_or_default();
+        match rmp_serde::to_vec_named(extensions) {
+            Ok(bytes) => {
+                self.ext = bytes;
+                // Świeżo zakodowane dane od razu w cache - bez ponownego parsowania.
+                self.ext_cache = ExtCache(std::sync::OnceLock::from(std::sync::Arc::new(
+                    extensions.clone(),
+                )));
+            }
+            Err(_) => {
+                self.ext.clear();
+                self.ext_cache = ExtCache::default();
+            }
+        }
     }
 
     /// Zapisuje informację, że wiadomość `message_id` jest odpowiedzią na inną.
@@ -590,12 +647,24 @@ impl State {
     }
 
     pub fn contacts_for(&self, identity_id: &str) -> Vec<&Contact> {
+        // Jedno przejście po wiadomościach zamiast skanowania ich dla każdego
+        // kontaktu osobno (O(C x M) → O(C + M)).
+        let mut latest: std::collections::HashMap<&str, i64> =
+            std::collections::HashMap::new();
+        for message in &self.messages {
+            let entry = latest
+                .entry(message.contact_id.as_str())
+                .or_insert(message.ts);
+            *entry = (*entry).max(message.ts);
+        }
         let mut list: Vec<&Contact> = self
             .contacts
             .iter()
             .filter(|c| c.identity_id == identity_id)
             .collect();
-        list.sort_by_key(|c| std::cmp::Reverse(self.last_message_ts(c)));
+        list.sort_by_key(|c| {
+            std::cmp::Reverse(latest.get(c.id.as_str()).copied().unwrap_or(0))
+        });
         list
     }
 
@@ -618,10 +687,6 @@ impl State {
             .iter()
             .filter(|m| m.contact_id == contact_id)
             .max_by_key(|m| m.ts)
-    }
-
-    fn last_message_ts(&self, contact: &Contact) -> i64 {
-        self.last_message(&contact.id).map(|m| m.ts).unwrap_or(0)
     }
 
     pub fn add_identity(&mut self, name: &str) -> Id {
@@ -762,10 +827,14 @@ impl State {
     }
 
     /// Zapisuje relację odebraną od kontaktu (bez duplikatów - po id nadawcy).
+    /// Czas i TTL pochodzą od obcego: obcinamy je do sensownych granic, żeby
+    /// wygaśnięcie nie mogło się przepełnić ani zawiesić.
     pub fn add_received_story(&mut self, contact_id: &str, id: &str, body: &str, ts: i64, ttl: u64) {
         if self.story_messages.iter().any(|s| s.id == id) {
             return;
         }
+        let ts = ts.clamp(0, now().saturating_add(STORY_CLOCK_SKEW).max(0));
+        let ttl = ttl.min(MAX_STORY_TTL);
         self.story_messages.push(StoryMessage {
             id: id.to_string(),
             contact_id: contact_id.to_string(),
@@ -777,9 +846,7 @@ impl State {
 
     /// Usuń wygasłe historie story (wywoływane periodycznie).
     pub fn cleanup_expired_stories(&mut self, now: i64) {
-        self.story_messages.retain(|s| {
-            s.ts + s.ttl as i64 > now
-        });
+        self.story_messages.retain(|s| story_expiry(s) > now);
     }
 
 
@@ -924,11 +991,11 @@ impl State {
     /// Oznacz rozmowę jako przeczytaną./// Oznacz rozmowę jako przeczytaną.
     /// Ktoś jest „online”, gdy dawał znać życia w ostatnich 5 minutach.
     pub fn is_online_contact(&self, contact_id: &str) -> bool {
-        let presence = self.extensions().presence;
+        let presence = &self.extensions_ref().presence;
         self.contacts
             .iter()
             .find(|c| c.id == contact_id)
-            .map(|c| is_online(c, &presence))
+            .map(|c| is_online(c, presence))
             .unwrap_or(false)
     }
 
@@ -997,10 +1064,41 @@ impl State {
         message_id
     }
 
-    /// Usuń kontakt i jego historię wiadomości.
+    /// Usuń kontakt i jego historię wiadomości - razem ze wszystkimi
+    /// odniesieniami (grupy MLS, kanały serwerów, rozszerzenia).
     pub fn remove_contact(&mut self, contact_id: &str) {
+        let removed_messages: Vec<Id> = self
+            .messages
+            .iter()
+            .filter(|m| m.contact_id == contact_id)
+            .map(|m| m.id.clone())
+            .collect();
         self.contacts.retain(|c| c.id != contact_id);
         self.messages.retain(|m| m.contact_id != contact_id);
+        // Pozostałe wiadomości nie mogą wskazywać usuniętej osoby.
+        for message in &mut self.messages {
+            message.sent_to.retain(|id| id.as_str() != contact_id);
+        }
+        self.story_messages.retain(|s| s.contact_id != contact_id);
+        self.ml_groups.retain(|g| g.contact_id != contact_id);
+        for server in &mut self.servers {
+            server.channels.retain(|id| id.as_str() != contact_id);
+        }
+        for contact in &mut self.contacts {
+            contact.members.retain(|id| id.as_str() != contact_id);
+            if contact.owner == contact_id {
+                contact.owner.clear();
+            }
+        }
+        let mut extensions = self.extensions();
+        for message_id in &removed_messages {
+            extensions.replies.remove(message_id);
+            extensions.edited.remove(message_id);
+        }
+        extensions.presence.remove(contact_id);
+        extensions.disappearing.remove(contact_id);
+        extensions.blocked.retain(|id| id.as_str() != contact_id);
+        self.set_extensions(&extensions);
     }
 
     /// Czytelny rozmiar rozmowy: (liczba wiadomości, bajty treści + załączników).
@@ -1018,8 +1116,25 @@ impl State {
         (count, bytes)
     }
 
-    /// Usuwa tożsamość razem z jej kontaktami, wiadomościami i historiami.
-    /// Jeśli była aktywna, aktywną zostaje pierwsza pozostała.
+    /// Statystyki wszystkich rozmów w jednym przebiegu:
+    /// id kontaktu → (liczba wiadomości, bajty treści + załączników).
+    pub fn chat_stats_all(&self) -> std::collections::HashMap<&str, (usize, u64)> {
+        let mut stats: std::collections::HashMap<&str, (usize, u64)> =
+            std::collections::HashMap::new();
+        for message in &self.messages {
+            let entry = stats.entry(message.contact_id.as_str()).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += message.body.len() as u64;
+            if let Some(attachment) = &message.attachment {
+                entry.1 += attachment.size_bytes();
+                entry.1 += attachment.name.len() as u64;
+            }
+        }
+        stats
+    }
+
+    /// Usuwa tożsamość razem z jej kontaktami, wiadomościami, serwerami
+    /// i historiami. Jeśli była aktywna, aktywną zostaje pierwsza pozostała.
     pub fn remove_identity(&mut self, identity_id: &str) {
         let contact_ids: Vec<Id> = self
             .contacts
@@ -1027,13 +1142,11 @@ impl State {
             .filter(|c| c.identity_id == identity_id)
             .map(|c| c.id.clone())
             .collect();
-        self.contacts.retain(|c| c.identity_id != identity_id);
-        self.messages
-            .retain(|m| !contact_ids.iter().any(|id| id == &m.contact_id));
-        self.story_messages
-            .retain(|s| !contact_ids.iter().any(|id| id == &s.contact_id));
-        self.ml_groups
-            .retain(|g| !contact_ids.iter().any(|id| id == &g.contact_id));
+        // Kontakty czyścimy dokładnie tak samo jak pojedyncze usunięcie.
+        for contact_id in contact_ids {
+            self.remove_contact(&contact_id);
+        }
+        self.servers.retain(|s| s.identity_id != identity_id);
         self.identities.retain(|i| i.id != identity_id);
         if self.active_identity.as_deref() == Some(identity_id) {
             self.active_identity = self.identities.first().map(|i| i.id.clone());
@@ -1041,11 +1154,20 @@ impl State {
     }
 
     /// Scalenie importu: wybrane kontakty i ich wiadomości dostają nowe id,
-    /// żeby nie nadpisać bieżących danych. Ten sam adres = dołącz do istniejącej
-    /// rozmowy zamiast tworzyć duplikat.
+    /// żeby nie nadpisać bieżących danych. Ten sam adres (albo klucz grupy) =
+    /// dołącz do istniejącej rozmowy, a powtórzony import nie dubluje historii.
     pub fn merge_import(&mut self, imported: State, selected: &[Id], target_identity: &str) {
+        use std::collections::HashMap;
+
+        // 1) Mapowanie id z importu → id w bieżącym stanie. Grupy i kanały
+        //    mają pusty adres, więc rozpoznajemy je po wspólnym kluczu.
+        let mut id_map: HashMap<Id, Id> = HashMap::new();
+        let mut created: Vec<Id> = Vec::new();
         for contact in imported.contacts.iter().filter(|c| selected.contains(&c.id)) {
-            if contact.is_self {
+            // Rozmowa „ze sobą” jest lokalna dla urządzenia - nie importujemy jej.
+            if contact.is_self
+                || (contact.address.is_empty() && !contact.is_group && !contact.is_channel)
+            {
                 continue;
             }
             let existing = self
@@ -1053,8 +1175,17 @@ impl State {
                 .iter()
                 .find(|c| {
                     c.identity_id == target_identity
-                        && !contact.address.is_empty()
-                        && c.address == contact.address
+                        && if !contact.group_key.is_empty() {
+                            c.group_key == contact.group_key
+                        } else if contact.is_group || contact.is_channel {
+                            // Stare grupy bez klucza: ten sam typ i nazwa.
+                            c.address.is_empty()
+                                && c.is_group == contact.is_group
+                                && c.is_channel == contact.is_channel
+                                && c.name == contact.name
+                        } else {
+                            !c.address.is_empty() && c.address == contact.address
+                        }
                 })
                 .map(|c| c.id.clone());
             let target_id = match existing {
@@ -1071,22 +1202,88 @@ impl State {
                     fresh.mls_hello_sent = false;
                     let id = fresh.id.clone();
                     self.contacts.push(fresh);
+                    created.push(id.clone());
                     id
                 }
             };
-            for message in imported
-                .messages
-                .iter()
-                .filter(|m| m.contact_id == contact.id)
-            {
+            id_map.insert(contact.id.clone(), target_id);
+        }
+        // Skład nowo utworzonych grup wskazywał id z importu - mapujemy je.
+        for contact_id in &created {
+            if let Some(contact) = self.contacts.iter_mut().find(|c| &c.id == contact_id) {
+                let members: Vec<Id> = contact
+                    .members
+                    .iter()
+                    .filter_map(|id| id_map.get(id).cloned())
+                    .collect();
+                contact.members = members;
+            }
+        }
+
+        // 2) Licznik istniejących wiadomości: powtórzony import tego samego
+        //    eksportu niczego nie dubluje (ten sam kontakt, czas, kierunek,
+        //    treść i załącznik).
+        let mut existing: HashMap<ImportKey, usize> = HashMap::new();
+        for message in &self.messages {
+            *existing.entry(Self::import_key(message)).or_insert(0) += 1;
+        }
+        let mut additions: Vec<ChatMessage> = Vec::new();
+        let mut unread: HashMap<Id, u32> = HashMap::new();
+        for contact in imported.contacts.iter().filter(|c| selected.contains(&c.id)) {
+            let Some(target_id) = id_map.get(&contact.id).cloned() else {
+                continue;
+            };
+            let mut added = 0u32;
+            for message in imported.messages.iter().filter(|m| m.contact_id == contact.id) {
                 let mut copy = message.clone();
-                copy.id = new_id("msg");
                 copy.contact_id = target_id.clone();
                 copy.identity_id = target_identity.to_string();
-                self.messages.push(copy);
+                // sent_to wskazuje kontakty z importu - przenosimy na lokalne id.
+                copy.sent_to = copy
+                    .sent_to
+                    .iter()
+                    .filter_map(|id| id_map.get(id).cloned())
+                    .collect();
+                copy.sent_to.sort();
+                copy.sent_to.dedup();
+                let key = Self::import_key(&copy);
+                if let Some(count) = existing.get_mut(&key)
+                    && *count > 0
+                {
+                    *count -= 1;
+                    continue;
+                }
+                copy.id = new_id("msg");
+                additions.push(copy);
+                added += 1;
+            }
+            // Nieznane liczniki doliczamy tylko przy naprawdę nowych wiadomościach
+            // (powtórzony import nie mnoży nieprzeczytanych).
+            if added > 0 {
+                *unread.entry(target_id).or_insert(0) += contact.unread;
+            }
+        }
+        self.messages.extend(additions);
+        for (contact_id, count) in unread {
+            if let Some(contact) = self.contacts.iter_mut().find(|c| c.id == contact_id) {
+                contact.unread = contact.unread.saturating_add(count);
             }
         }
         self.mark_identity_self_contacts(target_identity);
+    }
+
+    /// Klucz porównania wiadomości przy imporcie (bez id i stanu dostarczenia).
+    fn import_key(message: &ChatMessage) -> ImportKey {
+        (
+            message.contact_id.clone(),
+            message.ts,
+            message.outgoing,
+            message.body.clone(),
+            message
+                .attachment
+                .as_ref()
+                .map(|a| (a.name.clone(), a.mime.clone(), a.data.len())),
+        )
     }
 
     fn mark_identity_self_contacts(&mut self, identity_id: &str) {
@@ -1105,7 +1302,10 @@ impl State {
             let Some(ttl) = settings.get(&m.contact_id) else {
                 return true;
             };
-            *ttl == 0 || m.ts + *ttl as i64 > now
+            *ttl == 0
+                || m.ts
+                    .saturating_add(i64::try_from(*ttl).unwrap_or(i64::MAX))
+                    > now
         });
         before - self.messages.len()
     }
@@ -1115,7 +1315,7 @@ impl State {
         let cutoff = now();
         self.story_messages
             .iter()
-            .filter(|s| s.contact_id == contact_id && s.ts + s.ttl as i64 > cutoff)
+            .filter(|s| s.contact_id == contact_id && story_expiry(s) > cutoff)
             .collect()
     }
 
@@ -1393,5 +1593,151 @@ mod tests {
         assert!(!state.is_online_contact(&id), "stara aktywność = offline");
         state.touch_contact(&id, now());
         assert!(state.is_online_contact(&id), "świeża aktywność = online");
+    }
+
+    #[test]
+    fn repeated_import_does_not_duplicate_messages() {
+        let (mut source, sid) = state_with_identity();
+        let c1 = source.create_contact(&sid, "Ola", ADDR, "").unwrap();
+        source.add_message(&sid, &c1, "z eksportu", true, Delivery::Sent, Some(1));
+
+        let (mut target, tid) = state_with_identity();
+        target.merge_import(source.clone(), &[c1.clone()], &tid);
+        target.merge_import(source, &[c1], &tid);
+        assert_eq!(
+            target.messages.iter().filter(|m| m.body == "z eksportu").count(),
+            1
+        );
+        assert_eq!(target.contacts.iter().filter(|c| c.name == "Ola").count(), 1);
+    }
+
+    #[test]
+    fn repeated_import_matches_groups_by_key() {
+        let (mut source, sid) = state_with_identity();
+        let group = source.create_group_contact(&sid, "Ekipa", Vec::new(), Vec::new(), false);
+        let (mut target, tid) = state_with_identity();
+        target.merge_import(source.clone(), &[group.clone()], &tid);
+        target.merge_import(source, &[group], &tid);
+        assert_eq!(
+            target
+                .contacts
+                .iter()
+                .filter(|c| c.is_group && c.name == "Ekipa")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn import_remaps_sent_to() {
+        let (mut source, sid) = state_with_identity();
+        let a = source.create_contact(&sid, "A", ADDR, "").unwrap();
+        let b = source.create_contact(&sid, "B", ADDR2, "").unwrap();
+        let group =
+            source.create_group_contact(&sid, "G", vec![a.clone(), b.clone()], Vec::new(), false);
+        let mid = source.add_message(&sid, &group, "hej", true, Delivery::Pending, Some(5));
+        if let Some(message) = source.messages.iter_mut().find(|m| m.id == mid) {
+            message.sent_to = vec![a.clone(), b.clone()];
+        }
+
+        let (mut target, tid) = state_with_identity();
+        target.merge_import(source, &[a, b, group], &tid);
+        let message = target.messages.iter().find(|m| m.body == "hej").unwrap();
+        assert_eq!(message.sent_to.len(), 2);
+        assert!(message.sent_to.iter().all(|id| target.contact(id).is_some()));
+    }
+
+    #[test]
+    fn remove_contact_cleans_every_collection() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        let mid = state.add_message(&id, &cid, "x", true, Delivery::Sent, None);
+        state.ml_groups.push(MlsGroup {
+            contact_id: cid.clone(),
+            group_id: vec![1],
+            created_at: 0,
+        });
+        let server = state.create_server(&id, "Serwer");
+        state.add_server_channel(&server, &cid);
+        let mut extensions = state.extensions();
+        extensions.replies.insert(
+            mid.clone(),
+            ReplyInfo {
+                to: mid.clone(),
+                name: "Ola".into(),
+                snippet: "x".into(),
+            },
+        );
+        extensions.edited.insert(mid.clone(), 1);
+        extensions.presence.insert(cid.clone(), 1);
+        extensions.disappearing.insert(cid.clone(), 60);
+        extensions.blocked.push(cid.clone());
+        state.set_extensions(&extensions);
+        state.add_story_message(&cid, "story", 60);
+
+        state.remove_contact(&cid);
+
+        assert!(state.contact(&cid).is_none());
+        assert!(state.ml_groups.is_empty());
+        assert!(state.servers.iter().all(|s| !s.channels.contains(&cid)));
+        assert!(state.story_messages.is_empty());
+        let extensions = state.extensions_ref();
+        assert!(!extensions.replies.contains_key(&mid));
+        assert!(!extensions.edited.contains_key(&mid));
+        assert!(!extensions.presence.contains_key(&cid));
+        assert!(!extensions.disappearing.contains_key(&cid));
+        assert!(!extensions.blocked.contains(&cid));
+    }
+
+    #[test]
+    fn remove_identity_removes_its_servers() {
+        let (mut state, first) = state_with_identity();
+        let cid = state.create_contact(&first, "Ola", ADDR, "").unwrap();
+        let server = state.create_server(&first, "Serwer");
+        state.add_server_channel(&server, &cid);
+        let second = state.add_identity("Praca");
+        let other = state.create_server(&second, "Inny");
+
+        state.remove_identity(&first);
+
+        assert!(state.servers.iter().all(|s| s.id != server));
+        assert!(state.servers.iter().any(|s| s.id == other));
+        assert!(state.contact(&cid).is_none());
+    }
+
+    #[test]
+    fn remote_story_values_are_clamped() {
+        let (mut state, id) = state_with_identity();
+        let cid = state.create_contact(&id, "Ola", ADDR, "").unwrap();
+        state.add_received_story(&cid, "s1", "body", i64::MAX, u64::MAX);
+        let story = &state.story_messages[0];
+        assert!(story.ttl <= MAX_STORY_TTL);
+        assert_eq!(state.active_stories(&cid).len(), 1);
+        state.cleanup_expired_stories(now() + MAX_STORY_TTL as i64 + 600);
+        assert!(state.story_messages.is_empty());
+
+        // Stare/uszkodzone wpisy nie mogą wywołać paniki przepełnienia.
+        state.story_messages.push(StoryMessage {
+            id: "old".into(),
+            contact_id: cid.clone(),
+            body: String::new(),
+            ts: i64::MAX,
+            ttl: u64::MAX,
+        });
+        state.cleanup_expired_stories(now());
+        assert_eq!(state.active_stories(&cid).len(), 1);
+    }
+
+    #[test]
+    fn extensions_cache_is_not_persisted() {
+        let mut state = State::default();
+        let plain = postcard::to_allocvec(&state).unwrap();
+        let _ = state.extensions(); // wypełnia cache
+        assert_eq!(postcard::to_allocvec(&state).unwrap(), plain);
+
+        let mut extensions = state.extensions();
+        extensions.blocked.push("ct-1".to_string());
+        state.set_extensions(&extensions);
+        assert_eq!(state.extensions_ref().blocked, vec!["ct-1".to_string()]);
     }
 }

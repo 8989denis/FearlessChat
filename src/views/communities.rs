@@ -144,11 +144,12 @@ pub fn Communities() -> Element {
 
     // ---------- WIDOK SERWERA ----------
     let identity_id = identity.map(|i| i.id).unwrap_or_default();
+    // Jedna migawka stanu na cały render - nie klonuj całego State w pętli.
     let channel_rows: Vec<(String, String, bool, u64)> = active
         .channels
         .iter()
         .filter_map(|cid| {
-            state().contact(cid).map(|c| {
+            snapshot.contact(cid).map(|c| {
                 (
                     c.id.clone(),
                     c.name.clone(),
