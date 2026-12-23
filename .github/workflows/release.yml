@@ -20,6 +20,9 @@ jobs:
     # but wasm-bindgen needs them. wasm-opt does the optimization.
     env:
       CARGO_PROFILE_RELEASE_STRIP: "false"
+      # dx buduje wasm w profilu "wasm-release" - to jego strip trzeba wyłączyć,
+      # inaczej LLVM usuwa sekcję target_features potrzebną wasm-bindgenowi.
+      CARGO_PROFILE_WASM_RELEASE_STRIP: "false"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +74,8 @@ jobs:
   windows:
     name: Windows (exe, msi)
     runs-on: windows-latest
+    # Zablokowane przez zależność Nyma (sqlx query cache) - wydanie idzie dalej.
+    continue-on-error: true
     env:
       # sqlx::query! w nym-credential-storage: offline dane z paczki.
       SQLX_OFFLINE: "true"
@@ -164,6 +169,9 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          append_body: true
+          body: |
+            **Windows builds are temporarily unavailable** - a Nym SDK dependency does not compile on Windows (upstream sqlx query cache issue).
           # v0.4.0-beta.1 etc. are GitHub pre-releases.
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
