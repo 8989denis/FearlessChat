@@ -29,6 +29,9 @@ pub static NET_LAST_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None
 /// Liczniki ruchu sieci w bajtach (ładunki wysłane i odebrane przez mixnet).
 pub static NET_BYTES_SENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static NET_BYTES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Ostatnie odezwanie się kontaktu (unix) - zielona kropka „online”.
+pub static PRESENCE: GlobalSignal<std::collections::HashMap<String, i64>> =
+    Signal::global(std::collections::HashMap::new);
 /// Postęp wysyłki dużych plików: id wiadomości → (wysłane bajty, całość).
 pub static SEND_PROGRESS: GlobalSignal<std::collections::HashMap<String, (u64, u64)>> =
     Signal::global(std::collections::HashMap::new);

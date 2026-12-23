@@ -3882,3 +3882,15 @@ textarea::selection {
     background: var(--grad);
     transition: width 140ms ease;
 }
+
+/* Zielona kropka online na obwódce relacji */
+.story-online {
+    position: absolute;
+    right: 2px;
+    bottom: 16px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--ok);
+    border: 2px solid var(--bg);
+}
