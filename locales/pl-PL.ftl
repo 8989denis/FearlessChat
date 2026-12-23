@@ -598,3 +598,4 @@ chats-mark-read = Oznacz jako przeczytane
 attach-media = Zdjęcie lub film
 attach-file = Plik
 attach-location = Lokalizacja
+app-unlock-biometric = Odblokuj odciskiem palca

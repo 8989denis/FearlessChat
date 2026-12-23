@@ -558,3 +558,4 @@ chats-mark-read = 既読にする
 attach-media = 写真または動画
 attach-file = ファイル
 attach-location = 位置情報
+app-unlock-biometric = 指紋でロック解除
