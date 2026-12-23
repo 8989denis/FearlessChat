@@ -1480,6 +1480,22 @@ fn send_file_message(
     }
 }
 
+/// Czyta plik wybrany natywnym mostem. Na web mostu nie ma - zwraca None.
+async fn read_picked_file(path: String) -> Option<Vec<u8>> {
+    #[cfg(feature = "native")]
+    {
+        tokio::task::spawn_blocking(move || std::fs::read(path))
+            .await
+            .ok()?
+            .ok()
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Wysyła plik wybrany natywnym mostem: czyta kopię z katalogu aplikacji,
 /// sprząta ją i stosuje te same limity/kompresję co zwykłe pole plikowe.
 async fn deliver_picked_file(
@@ -1489,8 +1505,7 @@ async fn deliver_picked_file(
     name: String,
     declared_mime: String,
 ) {
-    let read_path = path.clone();
-    let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(read_path)).await else {
+    let Some(bytes) = read_picked_file(path.clone()).await else {
         return;
     };
     // Kopia w katalogu aplikacji nie jest już potrzebna.
@@ -1517,8 +1532,7 @@ async fn deliver_picked_file(
 
 /// Ustawia tapetę czatu z pliku wybranego natywnym mostem (jak pole w modalu).
 async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String, declared_mime: String) {
-    let read_path = path.clone();
-    let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || std::fs::read(read_path)).await else {
+    let Some(bytes) = read_picked_file(path.clone()).await else {
         return;
     };
     let _ = std::fs::remove_file(&path);
