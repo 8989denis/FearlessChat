@@ -647,14 +647,18 @@ impl State {
             })
         {
             contact.is_self = true;
+            // Stare bazy trzymały „✎ imię” - ołówek zbędny.
+            if let Some(stripped) = contact.name.strip_prefix("✎ ") {
+                contact.name = stripped.to_string();
+            }
             return contact.id.clone();
         }
         let name = self
             .identities
             .iter()
             .find(|i| i.id == identity_id)
-            .map(|i| format!("✎ {}", i.name))
-            .unwrap_or_else(|| "✎".to_string());
+            .map(|i| i.name.clone())
+            .unwrap_or_else(|| "Me".to_string());
         let contact = Contact {
             id: new_id("ct"),
             identity_id: identity_id.to_string(),

@@ -717,6 +717,9 @@ pub fn ChatWindow() -> Element {
                     },
                     div { class: "chat-head-name",
                         span { "{contact.name}" }
+                        if is_self {
+                            span { class: "tag", {tid!("chats-self-tag")} }
+                        }
                         VerifiedBadge { verified: contact.verified }
                     }
                     div { class: "chat-head-sub", "{subtitle}" }
@@ -766,12 +769,7 @@ pub fn ChatWindow() -> Element {
                 }
             }
 
-            if is_self {
-                div { class: "e2ee-banner ok",
-                    span { class: "e2ee-icon", "✎" }
-                    span { {tid!("chat-self-banner")} }
-                }
-            } else if !e2ee_ready && !is_group {
+            if !is_self && !e2ee_ready && !is_group {
                 div { class: "e2ee-banner wait",
                     span { class: "e2ee-icon", "🔓" }
                     span { class: "e2ee-text", {tid!("e2ee-waiting")} }
