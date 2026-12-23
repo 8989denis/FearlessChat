@@ -9,6 +9,15 @@ use dioxus_i18n::tid;
 pub fn Navbar() -> Element {
     let mut nav = use_navigation();
     let current = nav.tab();
+    // Zamiast „Me” pokazujemy nick aktywnej tożsamości.
+    let identity_name = {
+        let state = use_context::<Signal<crate::model::State>>();
+        let snapshot = state.read();
+        snapshot
+            .active_identity()
+            .map(|identity| identity.name.clone())
+            .unwrap_or_default()
+    };
 
     let main_items = [
         (Tab::Chats, "nav-chats", "M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.2 3.6c-.5.4-1.3.1-1.3-.6V16A2.5 2.5 0 0 1 4 13.5z"),
@@ -102,7 +111,13 @@ pub fn Navbar() -> Element {
                                 path { d: icon }
                             }
                         }
-                        span { class: "nav-label", {tid!(label)} }
+                        span { class: "nav-label",
+                            if tab == Tab::Me && !identity_name.is_empty() {
+                                "{identity_name}"
+                            } else {
+                                {tid!(label)}
+                            }
+                        }
                     }
                 }
             }
