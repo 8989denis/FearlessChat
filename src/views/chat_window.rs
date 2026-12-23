@@ -159,6 +159,19 @@ async fn read_attachment(attachment: Attachment) -> Vec<u8> {
     }
 }
 
+/// Typ nagrania głosowego po nagłówku bajtów (WebM/Ogg/MP4).
+fn audio_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        "audio/webm"
+    } else if bytes.starts_with(b"OggS") {
+        "audio/ogg"
+    } else if bytes.len() > 8 && &bytes[4..8] == b"ftyp" {
+        "audio/mp4"
+    } else {
+        "audio/webm"
+    }
+}
+
 /// MIME tylko z bezpiecznych znaków – jest wstawiany do kodu JS jako napis.
 fn safe_mime(mime: &str) -> String {
     let cleaned: String = mime
@@ -231,7 +244,7 @@ pub fn ChatWindow() -> Element {
     // trzymałby w pamięci wszystkie obejrzane obrazki i filmy.
     use_drop(|| {
         let _ = document::eval(
-            "if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; }",
+            "try { if (window.__voiceRec && window.__voiceRec.state === 'recording') window.__voiceRec.stop(); } catch (e) {} if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; }",
         );
     });
 
@@ -1392,6 +1405,35 @@ fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
 }
 
 
+/// Nagrywanie głosówki: MediaRecorder w WebView, wynik wraca jako base64.
+const VOICE_START_JS: &str = r#"
+(async () => {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+        const mimeType = preferred.find((type) => window.MediaRecorder && MediaRecorder.isTypeSupported(type)) || '';
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        const chunks = [];
+        recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
+        recorder.onstop = async () => {
+            stream.getTracks().forEach((track) => track.stop());
+            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            let binary = '';
+            const step = 0x8000;
+            for (let i = 0; i < bytes.length; i += step) {
+                binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+            }
+            dioxus.send(btoa(binary));
+        };
+        window.__voiceRec = recorder;
+        recorder.start();
+    } catch (error) {
+        dioxus.send('');
+    }
+})();
+"#;
+
 /// Kod Web Workera: kompresja obrazu poza wątkiem UI.
 /// (Pełny Rust/WASM worker wymaga osobnego bundla - patrz docs/CODE_MAP.md.)
 const IMAGE_WORKER_JS: &str = r#"
@@ -1554,6 +1596,7 @@ fn Composer(
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
     let mut file_error = use_signal(|| false);
+    let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();
 
     rsx! {
@@ -1700,6 +1743,70 @@ fn Composer(
                             });
                         }
                     },
+                }
+            }
+            button {
+                class: if recording() { "icon-btn rec-btn recording" } else { "icon-btn rec-btn" },
+                r#type: "button",
+                aria_label: if recording() { tid!("chat-record-stop") } else { tid!("chat-voice") },
+                title: if recording() { tid!("chat-record-stop") } else { tid!("chat-voice") },
+                disabled: channel_readonly,
+                onclick: {
+                    let cid = contact_id.clone();
+                    move |_| {
+                        // Drugie dotknięcie kończy nagranie; wynik wraca z evala.
+                        if recording() {
+                            let _ = document::eval(
+                                "try { window.__voiceRec && window.__voiceRec.stop(); } catch (e) {}",
+                            );
+                            return;
+                        }
+                        recording.set(true);
+                        let cid = cid.clone();
+                        spawn(async move {
+                            let mut recording = recording;
+                            let mut eval = document::eval(VOICE_START_JS);
+                            let b64 = eval.recv::<String>().await.unwrap_or_default();
+                            recording.set(false);
+                            let Ok(bytes) = STANDARD.decode(&b64) else {
+                                return;
+                            };
+                            if bytes.is_empty() {
+                                return;
+                            }
+                            let mime = audio_mime(&bytes);
+                            let ext = match mime {
+                                "audio/ogg" => "ogg",
+                                "audio/mp4" => "m4a",
+                                _ => "webm",
+                            };
+                            let ts = crate::model::now();
+                            send_file_message(
+                                state,
+                                &cid,
+                                bytes,
+                                format!("voice-{ts}.{ext}"),
+                                mime.to_string(),
+                            );
+                        });
+                    }
+                },
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "20",
+                    height: "20",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    if recording() {
+                        rect { x: "7", y: "7", width: "10", height: "10", rx: "2", fill: "currentColor", stroke: "none" }
+                    } else {
+                        path { d: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" }
+                        path { d: "M5 11a7 7 0 0 0 14 0" }
+                        path { d: "M12 18v3" }
+                    }
                 }
             }
             button {
