@@ -10,9 +10,9 @@ a device) has to check on real hardware.
 - `dx build --platform web` - the wasm target still compiles.
 - `dx build --platform android --target aarch64-linux-android` on every pull
   request - the mobile code still compiles (debug APK, one ABI).
-- The Nym crates compile their `sqlx` queries against a SQLite fixture built
-  from their own migrations (`scripts/nym_sqlx_fixture.py`), because the
-  pinned versions ship an incomplete `.sqlx` offline cache.
+- The Nym crates compile their `sqlx` queries offline against the committed
+  `.sqlx-nym` cache, because the pinned versions ship an incomplete `.sqlx`.
+  Regenerate it with `scripts/nym_sqlx_prepare.sh` after a Nym update.
 - Release workflow: Linux bundles (AppImage, deb, rpm), Windows bundles
   (exe, msi), Android arm64 APK, web archive.
 

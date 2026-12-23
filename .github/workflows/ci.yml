@@ -7,6 +7,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
 
 jobs:
   test:
@@ -30,17 +31,18 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # Nym kompiluje zapytania sqlx w trakcie builda; część nie ma aktualnego
-      # cache .sqlx, więc makro dostaje bazę SQLite z migracji tych crates.
-      - name: Baza SQLite dla sqlx (Nym)
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
           cargo fetch --locked
-          if [ "$RUNNER_OS" = "Windows" ]; then PY=python; else PY=python3; fi
-          "$PY" scripts/nym_sqlx_fixture.py
-          ws="${GITHUB_WORKSPACE//\\//}"
-          ws="${ws/:/%3A}"
-          echo "DATABASE_URL=sqlite:$ws/sqlx-fixture.db" >> "$GITHUB_ENV"
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
 
       - name: Testy
         run: cargo test --features desktop
@@ -64,17 +66,18 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # Nym kompiluje zapytania sqlx w trakcie builda; część nie ma aktualnego
-      # cache .sqlx, więc makro dostaje bazę SQLite z migracji tych crates.
-      - name: Baza SQLite dla sqlx (Nym)
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
           cargo fetch --locked
-          if [ "$RUNNER_OS" = "Windows" ]; then PY=python; else PY=python3; fi
-          "$PY" scripts/nym_sqlx_fixture.py
-          ws="${GITHUB_WORKSPACE//\\//}"
-          ws="${ws/:/%3A}"
-          echo "DATABASE_URL=sqlite:$ws/sqlx-fixture.db" >> "$GITHUB_ENV"
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
 
       - name: Testy
         run: cargo test --features desktop
@@ -107,17 +110,18 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # Nym kompiluje zapytania sqlx w trakcie builda; część nie ma aktualnego
-      # cache .sqlx, więc makro dostaje bazę SQLite z migracji tych crates.
-      - name: Baza SQLite dla sqlx (Nym)
+      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
+      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
+      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
+      - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
           cargo fetch --locked
-          if [ "$RUNNER_OS" = "Windows" ]; then PY=python; else PY=python3; fi
-          "$PY" scripts/nym_sqlx_fixture.py
-          ws="${GITHUB_WORKSPACE//\\//}"
-          ws="${ws/:/%3A}"
-          echo "DATABASE_URL=sqlite:$ws/sqlx-fixture.db" >> "$GITHUB_ENV"
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
 
       - name: Dioxus CLI
         run: curl -sSL https://dioxus.dev/install.sh | sh -s "v0.7.10"
