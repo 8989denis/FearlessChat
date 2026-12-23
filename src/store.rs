@@ -347,6 +347,7 @@ pub fn save(state: &State) {
             return;
         }
     let Some(bytes) = encode(state) else {
+        crate::devlog::log("store: kodowanie nieudane");
         return;
     };
     let tmp = path.with_extension("db.tmp");
@@ -360,8 +361,10 @@ pub fn save(state: &State) {
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
+        crate::devlog::log("store: zapis nieudany");
         return;
     }
+    crate::devlog::log(format!("store: zapisano {} B", bytes.len()));
     // 2) kopia poprzedniej wersji (szybki powrót po uszkodzeniu).
     let backup = path.with_extension("db.bak");
     if path.exists() {

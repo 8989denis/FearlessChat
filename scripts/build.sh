@@ -46,9 +46,15 @@ case "$PLATFORM" in
         # Domyślnie telefon arm64. Więcej ABI naraz:
         #   ANDROID_TARGETS="aarch64-linux-android armv7-linux-androideabi x86_64-linux-android" \
         #       ./scripts/build.sh android
+        # DEV_CONSOLE=1 dołącza dziennik deweloperski do builda release
+        # (tylko do testów na telefonie – nie do publicznego wydania).
+        EXTRA_FEATURES=""
+        if [ "${DEV_CONSOLE:-0}" = "1" ]; then
+            EXTRA_FEATURES="--features dev-console"
+        fi
         for target in ${ANDROID_TARGETS:-aarch64-linux-android}; do
             echo "Android target: $target"
-            dx build --platform android $MODE_FLAG --target "$target"
+            dx build --platform android $MODE_FLAG --target "$target" $EXTRA_FEATURES
         done
         if [ "$MODE" != "debug" ]; then
             # dx 0.7.10 wpisuje domyślne ikony Dioxusa i versionCode=1 –

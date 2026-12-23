@@ -43,6 +43,9 @@ desktop = ["dioxus/desktop", "native"]
 mobile = ["dioxus/mobile", "native"]
 server = ["dioxus/server"]
 native = ["dep:nym-sdk", "dep:tokio", "dep:futures"]
+# Włącza dziennik deweloperski w buildzie release (tylko do testów na telefonie –
+# NIGDY w publicznym wydaniu).
+dev-console = []
 
 [lints.rust]
 non_snake_case = "allow"
