@@ -219,7 +219,10 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         *crate::state::PICKED_FILE.write() = None;
         spawn(async move {
             let mut story_media = story_media;
-            let Some(bytes) = crate::views::read_picked_file(path).await else {
+            let bytes = crate::views::read_picked_file(path.clone()).await;
+            // Kopia w katalogu aplikacji nie jest już potrzebna.
+            let _ = std::fs::remove_file(&path);
+            let Some(bytes) = bytes else {
                 return;
             };
             let mut mime = sniff_mime(&bytes)
@@ -251,7 +254,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
             .read()
             .story_messages
             .iter()
-            .any(|s| s.ts + s.ttl as i64 <= now());
+            .any(|s| s.ts.saturating_add(s.ttl as i64) <= now());
         if expired {
             state.write().cleanup_expired_stories(now());
         }
@@ -283,6 +286,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         .map(|s| s.body.clone());
     rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
+        // Rozszerzenia parsujemy raz - `extensions()` dekoduje cały blok
+        // MessagePack, a nie zmienia się między kontaktami w tej klatce.
+        let extensions = snapshot.extensions();
         for contact in snapshot.contacts_for(&identity_id) {
             if contact.id == self_id || contact.is_collective() {
                 continue;
@@ -298,7 +304,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 contact.name.clone(),
                 contact.seed,
                 items,
-                crate::model::is_online(contact, &snapshot.extensions().presence),
+                crate::model::is_online(contact, &extensions.presence),
                 seen,
             ));
         }
@@ -1213,13 +1219,21 @@ fn SearchModal(on_close: EventHandler<()>) -> Element {
         let mut hits: Vec<(String, String, String, i64)> = Vec::new();
         if !needle.is_empty() {
             for message in snapshot.messages.iter().rev() {
+                // Tylko historia aktywnej tożsamości - inaczej wynik otwiera
+                // czat innej osoby pod bieżącą tożsamością.
+                if identity.as_ref() != Some(&message.identity_id) {
+                    continue;
+                }
+                let Some(contact) = snapshot.contact(&message.contact_id) else {
+                    continue;
+                };
+                if identity.as_ref() != Some(&contact.identity_id) {
+                    continue;
+                }
                 if !message.body.to_lowercase().contains(&needle) {
                     continue;
                 }
-                let name = snapshot
-                    .contact(&message.contact_id)
-                    .map(|c| c.name.clone())
-                    .unwrap_or_default();
+                let name = contact.name.clone();
                 let snippet: String = message.body.chars().take(90).collect();
                 hits.push((message.contact_id.clone(), name, snippet, message.ts));
                 if hits.len() >= 30 {

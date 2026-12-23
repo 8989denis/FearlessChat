@@ -150,7 +150,7 @@ pub fn restart(appimage: &std::path::Path) {
 }
 
 /// Karta aktualizacji w ustawieniach (tylko AppImage na Linuksie).
-#[cfg(all(target_os = "linux", not(target_arch = "wasm32")))]
+#[cfg(all(target_os = "linux", not(target_arch = "wasm32"), feature = "native"))]
 pub fn card() -> Element {
     let status = use_signal(|| Option::<String>::None);
     let pending = use_signal(|| Option::<std::path::PathBuf>::None);
@@ -172,8 +172,14 @@ pub fn card() -> Element {
                 return;
             }
             status.set(Some(tid!("update-available", version: tag.clone()).to_string()));
-            let downloaded = std::env::temp_dir().join(format!("{tag}.AppImage"));
-            let sums_path = std::env::temp_dir().join(format!("{tag}.SHA256SUMS"));
+            // Pobieramy obok działającego AppImage: rename nie przenosi plików
+            // między systemami plików (/tmp bywa tmpfs), a katalog musi być
+            // zapisywalny, żeby podmiana miała sens.
+            let downloaded = std::env::var_os("APPIMAGE")
+                .map(std::path::PathBuf::from)
+                .map(|appimage| appimage.with_extension("new"))
+                .unwrap_or_else(|| std::env::temp_dir().join("FearlessChat-new.AppImage"));
+            let sums_path = downloaded.with_extension("SHA256SUMS");
             let ok = tokio::task::spawn_blocking({
                 let downloaded = downloaded.clone();
                 let sums_path = sums_path.clone();
@@ -202,14 +208,19 @@ pub fn card() -> Element {
     };
 
     let apply = move |_| {
+        let mut status = status;
         let Some(downloaded) = pending() else {
             return;
         };
         let Some(appimage) = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from) else {
+            status.set(Some(tid!("update-error").to_string()));
             return;
         };
         if install(&appimage, &downloaded) {
             restart(&appimage);
+        } else {
+            // Podmiana pliku mogła się nie udać (uprawnienia, inny system plików).
+            status.set(Some(tid!("update-error").to_string()));
         }
     };
 
@@ -244,8 +255,9 @@ pub fn card() -> Element {
     }
 }
 
-/// Karta aktualizacji na platformach bez aktualizacji w aplikacji.
-#[cfg(not(all(target_os = "linux", not(target_arch = "wasm32"))))]
+/// Karta aktualizacji na platformach bez aktualizacji w aplikacji (albo bez
+/// `native`, gdzie nie ma tokio i sieci mixnetu).
+#[cfg(not(all(target_os = "linux", not(target_arch = "wasm32"), feature = "native")))]
 pub fn card() -> Element {
     rsx! {}
 }

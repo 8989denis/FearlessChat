@@ -42,6 +42,14 @@ pub fn NetPill() -> Element {
         });
     });
 
+    // Timer JS żyje poza drzewem komponentów - przy odmontowaniu trzeba go
+    // zatrzymać, inaczej `dioxus.send` leci co sekundę do zamkniętego kanału.
+    use_drop(|| {
+        let _ = document::eval(
+            "if (window.__netPillTimer) { clearInterval(window.__netPillTimer); window.__netPillTimer = null; }",
+        );
+    });
+
     let (dot, label) = match &status {
         NetStatus::Ready => ("dot dot-ok", tid!("net-ready").to_string()),
         NetStatus::Starting => ("dot dot-wait", tid!("net-starting").to_string()),
