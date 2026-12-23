@@ -43,6 +43,10 @@ jobs:
   test-windows:
     name: Testy (Windows)
     runs-on: windows-latest
+    env:
+      # nym-credential-storage używa sqlx::query! - bez bazy w trakcie builda
+      # makro czyta dołączone dane .sqlx tylko w trybie offline.
+      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@v7
 
