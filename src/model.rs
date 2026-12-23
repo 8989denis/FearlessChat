@@ -463,6 +463,27 @@ pub struct Extensions {
     /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
     #[serde(default)]
     pub material: Option<String>,
+    /// Zaproszenia do grup/kanałów czekające na decyzję.
+    #[serde(default)]
+    pub invites: Vec<GroupInvite>,
+}
+
+/// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w
+/// powiadomieniach, aż użytkownik je przyjmie albo odrzuci.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupInvite {
+    pub id: Id,
+    /// Nazwa grupy u nadawcy (do informacji).
+    pub group_id: Id,
+    pub name: String,
+    pub channel: bool,
+    /// Wspólny klucz grupy (rozpoznaje grupę w wiadomościach).
+    pub key: String,
+    /// Adresy członków - grupa od razu wie, dokąd pisać.
+    pub addresses: Vec<String>,
+    pub from_name: String,
+    /// Welcome MLS (base64) - dołączenie po zaakceptowaniu.
+    pub welcome: String,
 }
 
 /// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową

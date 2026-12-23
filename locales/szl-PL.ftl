@@ -538,3 +538,9 @@ files-audio = Audio
 files-documents = Dokumynty
 files-empty = Brak plikōw w tyj rozmowie.
 files-download = Pobierz
+
+invites-title = Powiadōmienia
+invites-empty = Brak czekajōncych zaproszyniōw.
+invite-from = Zaproszynie ôd { $name }
+invite-accept = Przyjmij
+invite-decline = Ôdrzuć

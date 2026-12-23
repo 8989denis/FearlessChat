@@ -12,10 +12,11 @@
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
 
 use crate::crypto;
-use crate::model::{Attachment, Contact, Delivery, State, StoryMessage};
+use crate::model::{Attachment, Contact, Delivery, GroupInvite, State, StoryMessage};
 use crate::nav::{Navigation, Tab};
 use crate::network::{Kind, NetCommand};
 use crate::state::{NET_LAST_ERROR, send_mixnet_command};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use dioxus::prelude::*;
 
 /// Znacznik ładunku MLS: zwykły tekst, plik albo kawałek większej całości.
@@ -150,6 +151,41 @@ const CHANNEL_PREFIX_V1: &str = "\u{1}chn\u{1}";
 /// Ukryty znacznik treści: relacja (story) rozesłana kontaktom.
 /// Format: `\u{1}str\u{1}<id>\u{1}<ts>\u{1}<ttl>\u{1}<treść>`.
 pub const STORY_PREFIX: &str = "\u{1}str\u{1}";
+
+/// Koduje zaproszenie do grupy (Welcome MLS jedzie w środku).
+fn encode_invite(invite: &GroupInvite) -> String {
+    format!(
+        "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
+        invite.id,
+        invite.group_id,
+        invite.name,
+        if invite.channel { 1 } else { 0 },
+        invite.key,
+        invite.addresses.join(";"),
+        invite.from_name,
+        invite.welcome,
+    )
+}
+
+/// Odczytuje zaproszenie z koperty.
+fn decode_invite(text: &str) -> Option<GroupInvite> {
+    let mut parts = text.splitn(8, '\u{1}');
+    Some(GroupInvite {
+        id: parts.next()?.to_string(),
+        group_id: parts.next()?.to_string(),
+        name: parts.next()?.to_string(),
+        channel: parts.next()? == "1",
+        key: parts.next()?.to_string(),
+        addresses: parts
+            .next()?
+            .split(';')
+            .filter(|a| !a.is_empty())
+            .map(str::to_string)
+            .collect(),
+        from_name: parts.next()?.to_string(),
+        welcome: parts.next()?.to_string(),
+    })
+}
 
 /// Koduje relację do wysłania (treść może zawierać dowolne znaki).
 fn encode_story_text(story: &StoryMessage) -> String {
@@ -385,6 +421,49 @@ pub fn maybe_create_group(state: &mut Signal<State>, identity_id: &str, contact_
         contact.mls_welcome = welcome;
     }
     flush_pending(state, contact_id);
+}
+
+/// Przyjmuje zaproszenie: tworzy grupę lokalnie i dołącza do MLS.
+pub fn accept_invite(mut state: Signal<State>, invite_id: &str) {
+    let Some(identity_id) = active_identity(&state()) else {
+        return;
+    };
+    let invite = {
+        let mut guard = state.write();
+        let mut extensions = guard.extensions();
+        let Some(position) = extensions.invites.iter().position(|i| i.id == invite_id) else {
+            return;
+        };
+        let invite = extensions.invites.remove(position);
+        guard.set_extensions(&extensions);
+        invite
+    };
+    let mut guard = state.write();
+    let contact_id = guard.create_group_contact(
+        &identity_id,
+        &invite.name,
+        Vec::new(),
+        invite.addresses.clone(),
+        invite.channel,
+    );
+    if let Some(contact) = guard.contacts.iter_mut().find(|c| c.id == contact_id) {
+        contact.group_key = invite.key.clone();
+        if contact.is_channel {
+            // W kanale pisze właściciel - zaproszony nim nie jest.
+            contact.owner = invite.from_name.clone();
+        }
+    }
+    if let Ok(welcome) = STANDARD.decode(&invite.welcome) {
+        let _ = crate::crypto::join_group(&mut guard, &identity_id, &contact_id, &welcome);
+    }
+}
+
+/// Odrzuca zaproszenie (nic nie dołącza).
+pub fn decline_invite(mut state: Signal<State>, invite_id: &str) {
+    let mut guard = state.write();
+    let mut extensions = guard.extensions();
+    extensions.invites.retain(|i| i.id != invite_id);
+    guard.set_extensions(&extensions);
 }
 
 /// Rozsyła nową relację wszystkim kontaktom z gotową grupą MLS.
@@ -997,28 +1076,22 @@ pub fn start_group(mut state: Signal<State>, group_contact_id: &str) {
         }
     }
     let sender_name = my_name(&state());
+    // Zaproszenie zamiast natychmiastowego Welcome: członek decyduje sam,
+    // a nazwa, klucz i adresy grupy jadą razem z nim.
+    let invite = GroupInvite {
+        id: crate::model::new_id("inv"),
+        group_id: group_contact_id.to_string(),
+        name: name.clone(),
+        channel,
+        key: key.clone(),
+        addresses: addresses.clone(),
+        from_name: sender_name.clone(),
+        welcome: STANDARD.encode(&welcome),
+    };
+    let text = encode_invite(&invite);
     for address in &addresses {
         if valid_address(address) {
-            send(Kind::Welcome, address, &welcome, &sender_name);
-        }
-    }
-    // Pierwsza wiadomość systemowa przekazuje członkom skład grupy.
-    let info = encode_group_text(channel, &key, &name, &addresses, "");
-    let encrypted = {
-        let mut guard = state.write();
-        crate::crypto::encrypt_in_group(&mut guard, &identity_id, &group_id, info.as_bytes())
-    };
-    if let Ok(payload) = encrypted {
-        for address in &addresses {
-            if valid_address(address) {
-                send_mixnet_command(NetCommand::Send {
-                    message_id: None,
-                    to: address.clone(),
-                    kind: Kind::Mls,
-                    payload: payload.clone(),
-                    from_name: sender_name.clone(),
-                });
-            }
+            send(Kind::Invite, address, text.as_bytes(), &sender_name);
         }
     }
 }
@@ -1229,6 +1302,18 @@ pub fn handle_incoming(
             flush_pending(&mut state, &contact_id);
             if payload != b"pong" {
                 send_ping(&state, &contact_id, true);
+            }
+        }
+        Kind::Invite => {
+            // Zaproszenie czeka w powiadomieniach, aż użytkownik je przyjmie.
+            let Some(invite) = decode_invite(&String::from_utf8_lossy(&payload)) else {
+                return;
+            };
+            let mut guard = state.write();
+            let mut extensions = guard.extensions();
+            if !extensions.invites.iter().any(|i| i.id == invite.id) {
+                extensions.invites.push(invite);
+                guard.set_extensions(&extensions);
             }
         }
         Kind::Mls => {

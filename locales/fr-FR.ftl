@@ -501,3 +501,9 @@ files-audio = Audio
 files-documents = Documents
 files-empty = Aucun fichier dans cette conversation pour l'instant.
 files-download = Télécharger
+
+invites-title = Notifications
+invites-empty = Aucune invitation en attente.
+invite-from = Invitation de { $name }
+invite-accept = Accepter
+invite-decline = Refuser

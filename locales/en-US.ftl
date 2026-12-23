@@ -536,3 +536,9 @@ files-audio = Audio
 files-documents = Documents
 files-empty = No files in this conversation yet.
 files-download = Download
+
+invites-title = Notifications
+invites-empty = No pending invitations.
+invite-from = Invitation from { $name }
+invite-accept = Accept
+invite-decline = Decline

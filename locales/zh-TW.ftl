@@ -498,3 +498,9 @@ files-audio = 音訊
 files-documents = 文件
 files-empty = 此對話尚無檔案。
 files-download = 下載
+
+invites-title = 通知
+invites-empty = 沒有待處理的邀請。
+invite-from = 來自 { $name } 的邀請
+invite-accept = 接受
+invite-decline = 拒絕
