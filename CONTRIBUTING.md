@@ -5,7 +5,7 @@ healthy.
 
 ## Workflow
 
-`main` is protected: **never push directly to it**. Every change goes through:
+`stable` is protected: **never push directly to it**. Every change goes through:
 
 1. Open an issue (bug / feature / chore template) or comment on an existing one.
 2. Create a branch: `feat/short-name`, `fix/short-name`, `docs/...`.
