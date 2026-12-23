@@ -564,3 +564,9 @@ attach-location = Position
 app-unlock-biometric = Déverrouiller par empreinte
 
 media-unavailable = Attachment unavailable
+poll-new = Nouveau sondage
+poll-question = Question
+poll-option = Option { $n }
+poll-add-option = Ajouter une option
+poll-create = Créer le sondage
+poll-votes = Votes : { $n }

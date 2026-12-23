@@ -601,3 +601,9 @@ attach-location = Lokalizacyjo
 app-unlock-biometric = Ôdblokuj ôdciskiem palca
 
 media-unavailable = Attachment unavailable
+poll-new = Nowo ankieta
+poll-question = Pytanie
+poll-option = Opcyjŏ { $n }
+poll-add-option = Dodŏj opcyjõ
+poll-create = Zrób ankitã
+poll-votes = Głosy: { $n }

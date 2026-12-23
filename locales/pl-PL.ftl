@@ -601,3 +601,9 @@ attach-location = Lokalizacja
 app-unlock-biometric = Odblokuj odciskiem palca
 
 media-unavailable = Załącznik jest niedostępny
+poll-new = Nowa ankieta
+poll-question = Pytanie
+poll-option = Opcja { $n }
+poll-add-option = Dodaj opcję
+poll-create = Utwórz ankietę
+poll-votes = Głosy: { $n }

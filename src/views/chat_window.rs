@@ -491,6 +491,10 @@ pub fn ChatWindow() -> Element {
     let mut items: Vec<(Option<String>, &ChatMessage)> = Vec::new();
     let mut last_day = String::new();
     for message in &messages[start..] {
+        // A vote is counted inside the poll card, not shown as a message.
+        if crate::messaging::decode_vote_text(&message.body).is_some() {
+            continue;
+        }
         let day = match format_day(message.ts) {
             DayLabel::Today => tid!("day-today").to_string(),
             DayLabel::Yesterday => tid!("day-yesterday").to_string(),
@@ -1252,6 +1256,29 @@ pub fn ChatWindow() -> Element {
                                                             }
                                                         }
                                                     }
+                                                }
+                                            }
+                                        }
+                                    } else if let Some(poll) =
+                                        crate::messaging::PollText::decode(&message.body)
+                                    {
+                                        {
+                                            let uid = poll.uid.clone();
+                                            let voter = state
+                                                .read()
+                                                .active_identity()
+                                                .map(|identity| identity.name.clone())
+                                                .unwrap_or_default();
+                                            rsx! {
+                                                PollCard {
+                                                    uid: poll.uid.clone(),
+                                                    question: poll.question.clone(),
+                                                    options: poll.options.clone(),
+                                                    on_vote: move |option: usize| {
+                                                        send.call(crate::messaging::encode_vote_text(
+                                                            &uid, option, &voter,
+                                                        ));
+                                                    },
                                                 }
                                             }
                                         }
@@ -2388,6 +2415,114 @@ fn picked_files(
     });
 }
 
+/// Tworzenie ankiety: pytanie i 2-4 opcje.
+#[component]
+fn PollCreateModal(on_close: EventHandler<()>, on_create: EventHandler<String>) -> Element {
+    let mut question = use_signal(String::new);
+    let mut options = use_signal(|| vec![String::new(), String::new()]);
+    let filled = options()
+        .iter()
+        .filter(|option| !option.trim().is_empty())
+        .count();
+    let valid = !question().trim().is_empty() && filled >= 2;
+    rsx! {
+        Modal {
+            title: tid!("poll-new"),
+            on_close: move |_| on_close.call(()),
+            div { class: "form",
+                div { class: "field",
+                    span { class: "eyebrow", {tid!("poll-question")} }
+                    input {
+                        class: "input",
+                        r#type: "text",
+                        maxlength: "200",
+                        value: "{question}",
+                        oninput: move |e| question.set(e.value()),
+                    }
+                }
+                for (index, option) in options().into_iter().enumerate() {
+                    div { class: "field", key: "{index}",
+                        span { class: "eyebrow", {tid!("poll-option", n: (index + 1) as i64)} }
+                        input {
+                            class: "input",
+                            r#type: "text",
+                            maxlength: "100",
+                            value: "{option}",
+                            oninput: move |e| options.write()[index] = e.value(),
+                        }
+                    }
+                }
+                if options().len() < 4 {
+                    button {
+                        class: "btn btn-soft btn-sm",
+                        r#type: "button",
+                        onclick: move |_| options.write().push(String::new()),
+                        {tid!("poll-add-option")}
+                    }
+                }
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: !valid,
+                    onclick: move |_| {
+                        let poll = crate::messaging::PollText {
+                            uid: crate::model::new_id("poll"),
+                            question: question().trim().to_string(),
+                            options: options()
+                                .into_iter()
+                                .map(|option| option.trim().to_string())
+                                .filter(|option| !option.is_empty())
+                                .collect(),
+                        };
+                        on_create.call(poll.encode());
+                    },
+                    {tid!("poll-create")}
+                }
+            }
+        }
+    }
+}
+
+/// Karta ankiety w dymku: pytanie, opcje z licznikiem i głosowanie.
+/// Głosy to osobne wiadomości, więc licznik liczy się z historii czatu.
+#[component]
+fn PollCard(
+    uid: String,
+    question: String,
+    options: Vec<String>,
+    on_vote: EventHandler<usize>,
+) -> Element {
+    let state = use_context::<Signal<State>>();
+    let votes = crate::messaging::poll_tally(&state.read(), &uid);
+    let mine = votes.get(crate::messaging::MY_VOTE).copied();
+    let counts: Vec<usize> = (0..options.len())
+        .map(|index| votes.values().filter(|vote| **vote == index).count())
+        .collect();
+    let total: usize = counts.iter().sum();
+    rsx! {
+        div { class: "poll-card",
+            div { class: "poll-question", "{question}" }
+            for (index, option) in options.iter().enumerate() {
+                {
+                    let share = (counts[index] * 100).checked_div(total).unwrap_or(0);
+                    rsx! {
+                        button {
+                            key: "{index}",
+                            class: if mine == Some(index) { "poll-option voted" } else { "poll-option" },
+                            r#type: "button",
+                            onclick: move |_| on_vote.call(index),
+                            span { class: "poll-bar", style: "width: {share}%" }
+                            span { class: "poll-option-text", "{option}" }
+                            span { class: "poll-option-count", "{counts[index]}" }
+                        }
+                    }
+                }
+            }
+            div { class: "poll-total", {tid!("poll-votes", n: total as i64)} }
+        }
+    }
+}
+
 #[component]
 fn Composer(
     contact_id: String,
@@ -2400,6 +2535,7 @@ fn Composer(
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
     let mut attach_sheet = use_signal(|| false);
+    let mut poll_open = use_signal(|| false);
     let mut file_error = use_signal(|| false);
     let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();
@@ -2680,9 +2816,28 @@ fn Composer(
                     button {
                         class: "sheet-row",
                         r#type: "button",
+                        disabled: channel_readonly,
+                        onclick: move |_| {
+                            attach_sheet.set(false);
+                            poll_open.set(true);
+                        },
+                        "📊 " {tid!("poll-new")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
                         onclick: move |_| attach_sheet.set(false),
                         {tid!("common-cancel")}
                     }
+                }
+            }
+            if poll_open() {
+                PollCreateModal {
+                    on_close: move |_| poll_open.set(false),
+                    on_create: move |text: String| {
+                        poll_open.set(false);
+                        on_send.call(text);
+                    },
                 }
             }
         }

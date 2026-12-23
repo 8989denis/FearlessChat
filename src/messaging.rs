@@ -206,6 +206,88 @@ fn decode_story_text(text: &str) -> Option<(String, i64, u64, String)> {
     Some((id, ts, ttl, body))
 }
 
+/// Hidden content marker: a poll.
+/// Format: `\u{1}pol\u{1}<uid>\u{1}<question>\u{1}<option>\u{2}<option>...`.
+pub const POLL_PREFIX: &str = "\u{1}pol\u{1}";
+
+/// Hidden content marker: a vote in a poll.
+/// Format: `\u{1}vot\u{1}<uid>\u{1}<option index>\u{1}<voter name>`.
+const VOTE_PREFIX: &str = "\u{1}vot\u{1}";
+
+/// Treść ankiety: pytanie i opcje. Głosy jadą osobnymi wiadomościami, więc
+/// sama ankieta jest niezmienna, a licznik liczy się z całej historii.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PollText {
+    pub uid: String,
+    pub question: String,
+    pub options: Vec<String>,
+}
+
+impl PollText {
+    pub fn encode(&self) -> String {
+        format!(
+            "{POLL_PREFIX}{}\u{1}{}\u{1}{}",
+            self.uid,
+            self.question,
+            self.options.join("\u{2}")
+        )
+    }
+
+    pub fn decode(text: &str) -> Option<Self> {
+        let rest = text.strip_prefix(POLL_PREFIX)?;
+        let mut parts = rest.splitn(3, '\u{1}');
+        let uid = parts.next()?.to_string();
+        let question = parts.next()?.to_string();
+        let options: Vec<String> = parts.next()?.split('\u{2}').map(str::to_string).collect();
+        (!uid.is_empty() && !question.is_empty() && options.len() >= 2).then_some(Self {
+            uid,
+            question,
+            options,
+        })
+    }
+}
+
+/// Koduje głos w ankiecie; nazwa głosującego jedzie razem, bo w grupie
+/// nadawcy nie da się ustalić z samego kontaktu.
+pub fn encode_vote_text(uid: &str, option: usize, voter: &str) -> String {
+    format!("{VOTE_PREFIX}{uid}\u{1}{option}\u{1}{voter}")
+}
+
+pub fn decode_vote_text(text: &str) -> Option<(String, usize, String)> {
+    let rest = text.strip_prefix(VOTE_PREFIX)?;
+    let mut parts = rest.splitn(3, '\u{1}');
+    Some((
+        parts.next()?.to_string(),
+        parts.next()?.parse().ok()?,
+        parts.next()?.to_string(),
+    ))
+}
+
+/// Klucz mojego głosu w liczniku (nie zderza się z imieniem innego głosującego).
+pub const MY_VOTE: &str = "\u{1}me";
+
+/// Ostatni głos każdego głosującego: klucz głosującego → numer opcji.
+pub fn poll_tally(state: &State, uid: &str) -> std::collections::HashMap<String, usize> {
+    let mut votes = std::collections::HashMap::new();
+    for message in &state.messages {
+        let Some((poll, option, voter)) = decode_vote_text(&message.body) else {
+            continue;
+        };
+        if poll != uid {
+            continue;
+        }
+        let key = if message.outgoing {
+            MY_VOTE.to_string()
+        } else if voter.trim().is_empty() {
+            message.contact_id.clone()
+        } else {
+            voter
+        };
+        votes.insert(key, option);
+    }
+    votes
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupText {
     pub channel: bool,
@@ -1877,6 +1959,48 @@ mod tests {
         };
         assert_eq!(incomplete.assemble(), None);
     }
+
+    #[test]
+    fn poll_text_roundtrips_and_tallies_latest_votes() {
+        let poll = PollText {
+            uid: "poll-1".into(),
+            question: "Kawa czy herbata?".into(),
+            options: vec!["Kawa".into(), "Herbata".into()],
+        };
+        let encoded = poll.encode();
+        assert_eq!(PollText::decode(&encoded), Some(poll.clone()));
+        assert_eq!(PollText::decode("zwykły tekst"), None);
+
+        // A vote message carries the poll id, the option and the voter.
+        let vote = encode_vote_text("poll-1", 1, "Ola");
+        assert_eq!(
+            decode_vote_text(&vote),
+            Some(("poll-1".into(), 1, "Ola".into()))
+        );
+
+        let mut state = crate::model::State::default();
+        let identity = state.add_identity("Me");
+        let contact = state.create_contact(&identity, "Ola", "nymt1testaddress1234", "").unwrap();
+        let send = |state: &mut crate::model::State, body: &str, outgoing: bool| {
+            state.add_message(
+                &identity,
+                &contact,
+                body,
+                outgoing,
+                crate::model::Delivery::Local,
+                Some(1),
+            );
+        };
+        send(&mut state, &vote, false);
+        send(&mut state, &encode_vote_text("poll-1", 0, "Ola"), false);
+        send(&mut state, &encode_vote_text("poll-1", 1, "Ola"), false);
+        send(&mut state, &encode_vote_text("poll-1", 0, "Me"), true);
+        send(&mut state, &encode_vote_text("poll-2", 0, "Ola"), false);
+
+        let tally = poll_tally(&state, "poll-1");
+        // The latest vote of each voter wins; other polls are ignored.
+        assert_eq!(tally.get("Ola"), Some(&1));
+        assert_eq!(tally.get(MY_VOTE), Some(&0));
+        assert_eq!(tally.len(), 2);
+    }
 }
-
-
