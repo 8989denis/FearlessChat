@@ -549,3 +549,5 @@ disappearing-off = Off
 disappearing-1h = 1 hour
 disappearing-24h = 24 hours
 disappearing-7d = 7 days
+
+chat-play = Play

@@ -516,3 +516,5 @@ disappearing-off = Вимк.
 disappearing-1h = 1 година
 disappearing-24h = 24 години
 disappearing-7d = 7 днів
+
+chat-play = Відтворити

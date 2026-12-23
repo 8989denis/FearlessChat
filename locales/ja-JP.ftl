@@ -511,3 +511,5 @@ disappearing-off = オフ
 disappearing-1h = 1時間
 disappearing-24h = 24時間
 disappearing-7d = 7日間
+
+chat-play = 再生

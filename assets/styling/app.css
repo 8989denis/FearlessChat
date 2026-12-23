@@ -3894,3 +3894,108 @@ textarea::selection {
     background: var(--ok);
     border: 2px solid var(--bg);
 }
+
+/* ---------- relacje: dymek myśli ---------- */
+
+.stories-wrap {
+    position: relative;
+    margin-bottom: 8px;
+}
+
+/* Myśl: mały dymek w prawym górnym rogu, nie cały pasek ekranu. */
+.thought-bubble {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    max-width: 46%;
+    padding: 7px 12px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--panel-2);
+    border: 1px solid var(--line-strong);
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.thought-pop {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 3;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    width: min(92%, 460px);
+    padding: 8px;
+    border-radius: 16px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+
+.thought-pop .thought-input {
+    flex: 1;
+    border-radius: 999px;
+}
+
+/* Suwak czasu życia relacji. */
+.input.range {
+    padding: 4px 0;
+    accent-color: var(--accent);
+}
+
+/* ---------- głosówki ---------- */
+
+/* Żywy przebieg nagrywania zamiast pola tekstowego. */
+.voice-live {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.voice-live-wave {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+}
+
+.voice-live-hint {
+    color: var(--err);
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+/* Wysłana głosówka: odtwarzanie + przebieg (głośno/cicho widać od razu). */
+.voice-msg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 220px;
+}
+
+.voice-play {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--grad);
+    color: #fff;
+}
+
+.voice-wave {
+    flex: 1;
+    height: 34px;
+    min-width: 0;
+}
+
+.voice-audio {
+    display: none;
+}
