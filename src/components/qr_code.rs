@@ -55,6 +55,37 @@ pub fn QRCode(
     let icon_px = (size_px as f32 * 0.22) as u32;
     let show_overlay = hovered() || copied();
 
+    // Zapis kodu jako PNG: serializujemy SVG, rysujemy na canvasie 1024 px
+    // i pobieramy plik - ten sam kod działa na desktopie, Androidzie i webie.
+    let save_qr = move |_| {
+        let _ = document::eval(
+            r#"
+            (() => {
+                const svg = document.querySelector('.qr-box svg');
+                if (!svg) return;
+                const data = new XMLSerializer().serializeToString(svg);
+                const url = URL.createObjectURL(new Blob([data], { type: 'image/svg+xml' }));
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 1024;
+                    canvas.height = 1024;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, 1024, 1024);
+                    ctx.drawImage(img, 0, 0, 1024, 1024);
+                    URL.revokeObjectURL(url);
+                    const a = document.createElement('a');
+                    a.href = canvas.toDataURL('image/png');
+                    a.download = 'fearlesschat-invite.png';
+                    a.click();
+                };
+                img.src = url;
+            })();
+            "#,
+        );
+    };
+
     rsx! {
         div { class: "qr-wrap",
             div {
@@ -124,6 +155,12 @@ pub fn QRCode(
                         }
                     }
                 }
+            }
+            button {
+                class: "btn btn-ghost btn-sm qr-save",
+                r#type: "button",
+                onclick: save_qr,
+                {tid!("qr-save")}
             }
         }
     }

@@ -146,6 +146,9 @@ identity-name-ph = np. Alex — prywatnie
 identity-create = Utwórz tożsamość
 
 qr-error = Nie udało się wygenerować kodu QR.
+qr-save = Zapisz kod QR
+qr-scan = Skanuj QR
+qr-scan-error = Nie udało się odczytać kodu QR (brak kamery lub skanera).
 
 # --- status sieci ---
 net-starting = Uruchamianie…

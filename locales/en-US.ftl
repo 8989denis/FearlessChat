@@ -145,6 +145,9 @@ identity-name-ph = e.g. Alex — private
 identity-create = Create identity
 
 qr-error = Could not generate the QR code.
+qr-save = Save QR code
+qr-scan = Scan QR
+qr-scan-error = Could not read the QR code (no camera or scanner).
 
 # --- network status ---
 net-starting = Starting…
