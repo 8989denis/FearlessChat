@@ -3804,3 +3804,81 @@ textarea::selection {
         transform: none;
     }
 }
+
+/* Dzwonek powiadomień z licznikiem zaproszeń. */
+.notify-btn {
+    position: relative;
+}
+
+.notify-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--err);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+}
+
+/* Akcje wiadomości po przytrzymaniu dymka (jak w Messengerze). */
+.bubble-meta .msg-action {
+    display: none;
+}
+
+.bubble-meta.open .msg-action {
+    display: inline-flex;
+}
+
+/* Profil kontaktu / grupy / kanału */
+.profile-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.profile-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.profile-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.profile-name {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+}
+
+.profile-info .mono {
+    font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    font-size: 11px;
+    word-break: break-all;
+}
+
+/* Postęp wysyłki pliku w dymku */
+.send-progress {
+    width: 84px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.send-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--grad);
+    transition: width 140ms ease;
+}

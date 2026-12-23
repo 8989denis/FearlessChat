@@ -11,11 +11,9 @@ use dioxus::prelude::*;
 use dioxus_i18n::tid;
 use std::collections::HashSet;
 
-/// Maksymalny rozmiar wysyłanego pliku. Duże pliki są dzielone na kawałki
-/// mieszczące się w pakietach mixnetu, więc limit jest tylko rozsądną granicą
-/// przepustowości (jak 25 MB w Messengerze), a nie ograniczeniem protokołu.
-/// Notatnik do siebie nie idzie przez sieć i limitu nie ma.
-const MAX_SEND_BYTES: usize = 25 * 1024 * 1024;
+// Rozmiar załącznika nie ma limitu: duże pliki jadą mixnetem jako kawałki
+// (PAYLOAD_CHUNK), a jedynym ograniczeniem jest pamięć urządzenia.
+
 
 /// Media w dymku pokazujemy do 2 MB zdalnie; w notatniku do siebie znacznie więcej.
 const MAX_INLINE_BYTES: usize = 2_000_000;
@@ -243,6 +241,11 @@ pub fn ChatWindow() -> Element {
     // Wyszukiwanie w otwartym czacie: Some(zapytanie) = pasek widoczny.
     let mut chat_search = use_signal(|| Option::<String>::None);
     let mut files_open = use_signal(|| false);
+    let mut ttl_open = use_signal(|| false);
+    let mut profile_open = use_signal(|| false);
+    let mut profile_confirm = use_signal(|| false);
+    // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
+    let mut actions_for = use_signal(|| Option::<String>::None);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -458,6 +461,19 @@ pub fn ChatWindow() -> Element {
     } else {
         tid!("chat-preview-mode").to_string()
     };
+    // Znikające wiadomości w tej rozmowie (0 = wyłączone).
+    let disappearing = state
+        .peek()
+        .extensions()
+        .disappearing
+        .get(&contact_id)
+        .copied()
+        .unwrap_or(0);
+    let subtitle = if disappearing > 0 {
+        format!("{subtitle} · ⏱ {}", crate::views::time_left(disappearing as i64))
+    } else {
+        subtitle
+    };
 
     let cid = contact_id.clone();
     // Android: własny most plikowy z MainActivity. WebView na tym urządzeniu
@@ -556,6 +572,23 @@ pub fn ChatWindow() -> Element {
         if last_spoken() != id {
             last_spoken.set(id);
             speak(&body);
+        }
+    });
+
+    // Znikające wiadomości: sprzątamy tylko wtedy, gdy coś faktycznie wygasło
+    // (każdy zapis stanu to zapis całej bazy).
+    use_effect(move || {
+        let _ = state();
+        let now = crate::model::now();
+        let settings = state.peek().extensions().disappearing;
+        let expired = state.peek().messages.iter().any(|m| {
+            settings
+                .get(&m.contact_id)
+                .map(|ttl| *ttl > 0 && m.ts + *ttl as i64 <= now)
+                .unwrap_or(false)
+        });
+        if expired {
+            state.write().expire_messages(now);
         }
     });
 
@@ -695,7 +728,12 @@ pub fn ChatWindow() -> Element {
                     }
                 }
                 StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
-                div { class: "chat-head-main",
+                div {
+                    class: "chat-head-main",
+                    onclick: move |_| {
+                        profile_confirm.set(false);
+                        profile_open.set(true);
+                    },
                     div { class: "chat-head-name",
                         span { "{contact.name}" }
                         VerifiedBadge { verified: contact.verified }
@@ -729,6 +767,43 @@ pub fn ChatWindow() -> Element {
                         stroke_linecap: "round",
                         circle { cx: "11", cy: "11", r: "7" }
                         path { d: "m20 20-3.5-3.5" }
+                    }
+                }
+                button {
+                    class: if disappearing > 0 { "icon-btn ttl-active" } else { "icon-btn" },
+                    r#type: "button",
+                    aria_label: tid!("disappearing"),
+                    title: tid!("disappearing"),
+                    onclick: move |_| ttl_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        circle { cx: "12", cy: "12", r: "9" }
+                        path { d: "M12 7v5l3 2" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("chat-files"),
+                    title: tid!("chat-files"),
+                    onclick: move |_| files_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" }
                     }
                 }
                 button {
@@ -945,7 +1020,29 @@ pub fn ChatWindow() -> Element {
                                 div { class: "day-sep", span { "{label}" } }
                             }
                             div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
-                                div { class: "bubble",
+                                div {
+                                    class: "bubble",
+                                    onpointerdown: {
+                                        let mid = message.id.clone();
+                                        move |_| {
+                                            let mid = mid.clone();
+                                            spawn(async move {
+                                                // Krótkie czekanie; puszczenie palca anuluje.
+                                                let mut eval = document::eval(
+                                                    "window.__holdCancel = false; setTimeout(() => { if (!window.__holdCancel) dioxus.send('hold'); }, 420);",
+                                                );
+                                                if eval.recv::<String>().await.is_ok() {
+                                                    actions_for.set(Some(mid));
+                                                }
+                                            });
+                                        }
+                                    },
+                                    onpointerup: move |_| {
+                                        let _ = document::eval("window.__holdCancel = true;");
+                                    },
+                                    onpointerleave: move |_| {
+                                        let _ = document::eval("window.__holdCancel = true;");
+                                    },
                                     if let Some(reply) = extensions.replies.get(&message.id) {
                                         div { class: "reply-quote",
                                             span { class: "reply-name", "{reply.name}" }
@@ -1108,7 +1205,8 @@ pub fn ChatWindow() -> Element {
                                             }
                                         }
                                     }
-                                    div { class: "bubble-meta",
+                                    div {
+                                        class: if actions_for() == Some(message.id.clone()) { "bubble-meta open" } else { "bubble-meta" },
                                         span { "{format_time(message.ts)}" }
                                         if extensions.edited.contains_key(&message.id) {
                                             span { class: "meta-status", "· ", {tid!("chat-edited")} }
@@ -1128,6 +1226,17 @@ pub fn ChatWindow() -> Element {
                                                 }}
                                             }
                                         }
+                                        if message.outgoing
+                                            && let Some((done, total)) = crate::state::SEND_PROGRESS().get(&message.id).copied() {
+                                                div {
+                                                    class: "send-progress",
+                                                    div {
+                                                        class: "send-progress-fill",
+                                                        style: "width: {done * 100 / total.max(1)}%;",
+                                                    }
+                                                }
+                                                span { class: "meta-status", "{size_label(done)} / {size_label(total)}" }
+                                            }
                                         {
                                             let mid_delete = message.id.clone();
                                             let mid_reply = message.id.clone();
@@ -1385,6 +1494,115 @@ pub fn ChatWindow() -> Element {
                 }
             }
 
+            if profile_open() {
+                Modal {
+                    title: contact.name.clone(),
+                    on_close: move |_| profile_open.set(false),
+                    div { class: "profile-card",
+                        div { class: "profile-head",
+                            StoryAvatar {
+                                contact_id: contact.id.clone(),
+                                name: contact.name.clone(),
+                                seed: contact.seed,
+                                size: "lg".to_string(),
+                            }
+                            div { class: "profile-info",
+                                h2 { class: "profile-name", "{contact.name}" }
+                                span { class: "hint", "{subtitle}" }
+                                if !contact.address.is_empty() {
+                                    span { class: "hint mono", "{contact.address}" }
+                                }
+                            }
+                        }
+                        div { class: "form-actions",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    wallpaper_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                {tid!("chat-wallpaper")}
+                            }
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    export_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                {tid!("transfer-export")}
+                            }
+                        }
+                        if !is_self {
+                            if profile_confirm() {
+                                p { class: "hint", {tid!("contacts-delete-confirm", name: contact.name.clone())} }
+                                div { class: "form-actions",
+                                    button {
+                                        class: "btn btn-danger",
+                                        r#type: "button",
+                                        onclick: {
+                                            let cid = contact.id.clone();
+                                            move |_| {
+                                                state.write().remove_contact(&cid);
+                                                profile_open.set(false);
+                                                profile_confirm.set(false);
+                                            }
+                                        },
+                                        {tid!("common-delete")}
+                                    }
+                                    button {
+                                        class: "btn btn-ghost",
+                                        r#type: "button",
+                                        onclick: move |_| profile_confirm.set(false),
+                                        {tid!("common-cancel")}
+                                    }
+                                }
+                            } else {
+                                button {
+                                    class: "btn btn-danger btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| profile_confirm.set(true),
+                                    {if is_group { tid!("common-delete").to_string() } else { tid!("contacts-delete").to_string() } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ttl_open() {
+                Modal {
+                    title: tid!("disappearing"),
+                    on_close: move |_| ttl_open.set(false),
+                    p { class: "hint", {tid!("disappearing-hint")} }
+                    div { class: "chip-row",
+                        for (seconds, key) in [(0u64, "disappearing-off"), (3600, "disappearing-1h"), (86_400, "disappearing-24h"), (604_800, "disappearing-7d")] {
+                            button {
+                                key: "{key}",
+                                class: if disappearing == seconds { "filter-chip active" } else { "filter-chip" },
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    let cid = contact_id.clone();
+                                    move |_| {
+                                        let mut extensions = state.peek().extensions();
+                                        if seconds == 0 {
+                                            extensions.disappearing.remove(&cid);
+                                        } else {
+                                            extensions.disappearing.insert(cid.clone(), seconds);
+                                        }
+                                        state.write().set_extensions(&extensions);
+                                        ttl_open.set(false);
+                                    }
+                                },
+                                {tid!(key)}
+                            }
+                        }
+                    }
+                }
+            }
+
             if files_open() {
                 FilesModal {
                     contact_id: contact_id.clone(),
@@ -1624,11 +1842,17 @@ async fn deliver_picked_file(
             .map(|c| is_self_contact(&snapshot, c))
             .unwrap_or(false)
     };
-    if is_self_chat || bytes.len() <= MAX_SEND_BYTES {
-        send_file_message(state, &cid, bytes, name, mime);
+    let _ = is_self_chat;
+    // Obrazy kompresujemy do najmniejszego formatu (AVIF/WebP/JPEG wybiera worker).
+    let (bytes, mime) = if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
+        match resize_image(bytes.clone(), &mime, 1_500_000).await {
+            Some((small, small_mime)) => (small, small_mime),
+            None => (bytes, mime),
+        }
     } else {
-        *NET_LAST_ERROR.write() = Some(tid!("chat-file-too-big").to_string());
-    }
+        (bytes, mime)
+    };
+    send_file_message(state, &cid, bytes, name, mime);
 }
 
 /// Ustawia tapetę czatu z pliku wybranego natywnym mostem (jak pole w modalu).
@@ -1998,26 +2222,18 @@ fn Composer(
                                         let mime = sniff_mime(&bytes)
                                             .map(str::to_string)
                                             .unwrap_or(declared);
-                                        let is_image = mime.starts_with("image/");
-                                        let is_gif = mime == "image/gif";
-                                        // Notatnik do siebie: nic nie idzie do mixnetu -> bez limitu.
-                                        if is_self || bytes.len() <= MAX_SEND_BYTES {
-                                            send_file_message(state, &cid, bytes.to_vec(), name, mime);
-                                        } else if is_image && !is_gif {
-                                            // Zdjęcie za duże: zmniejsz, zamiast odrzucać.
-                                            match resize_image(bytes.to_vec(), &mime, MAX_SEND_BYTES - 2_000).await {
-                                                Some((small, small_mime)) => send_file_message(
-                                                    state,
-                                                    &cid,
-                                                    small,
-                                                    name,
-                                                    small_mime,
-                                                ),
-                                                None => file_error.set(true),
+                                        // Bez limitu rozmiaru - duże pliki jadą kawałkami.
+                                        let _ = (&is_self, &mut file_error);
+                                        // Obrazy: najmniejszy format (AVIF/WebP/JPEG).
+                                        let mut bytes = bytes.to_vec();
+                                        let mut mime = mime;
+                                        if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
+                                            if let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 1_500_000).await {
+                                                bytes = small;
+                                                mime = small_mime;
                                             }
-                                        } else {
-                                            file_error.set(true);
                                         }
+                                        send_file_message(state, &cid, bytes, name, mime);
                                     }
                                 }
                             });
@@ -2118,6 +2334,18 @@ fn Composer(
     }
 }
 
+
+/// Rozmiar bajtów po ludzku (B/KB/MB/GB) - do postępu wysyłki.
+fn size_label(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
 
 /// Skrót tekstu do podglądu w dymku (pierwsze 500 znaków).
 fn short_text(text: &str) -> String {

@@ -502,3 +502,16 @@ files-audio = Аудио
 files-documents = Документы
 files-empty = В этой беседе пока нет файлов.
 files-download = Скачать
+
+invites-title = Уведомления
+invites-empty = Нет ожидающих приглашений.
+invite-from = Приглашение от { $name }
+invite-accept = Принять
+invite-decline = Отклонить
+
+disappearing = Исчезающие сообщения
+disappearing-hint = Сообщения в этой беседе исчезают через выбранное время (у обеих сторон, если обе настроили).
+disappearing-off = Выкл.
+disappearing-1h = 1 час
+disappearing-24h = 24 часа
+disappearing-7d = 7 дней
