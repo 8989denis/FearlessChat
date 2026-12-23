@@ -78,6 +78,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: unzip (wymagany przez instalator Dioxus CLI)
+        run: choco install unzip -y --no-progress
       - name: Dioxus CLI
         run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
       - name: NSIS
