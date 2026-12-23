@@ -43,7 +43,13 @@ case "$PLATFORM" in
             ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort | tail -1)"
             export ANDROID_NDK_HOME
         fi
-        dx build --platform android $MODE_FLAG --target aarch64-linux-android
+        # Domyślnie telefon arm64. Więcej ABI naraz:
+        #   ANDROID_TARGETS="aarch64-linux-android armv7-linux-androideabi x86_64-linux-android" \
+        #       ./scripts/build.sh android
+        for target in ${ANDROID_TARGETS:-aarch64-linux-android}; do
+            echo "Android target: $target"
+            dx build --platform android $MODE_FLAG --target "$target"
+        done
         if [ "$MODE" != "debug" ]; then
             # dx 0.7.10 wpisuje domyślne ikony Dioxusa i versionCode=1 –
             # podmieniamy je na nasze i przebudowujemy APK.
