@@ -39,7 +39,7 @@ pub fn Navbar() -> Element {
     rsx! {
         nav { class: "nav", aria_label: "Główna nawigacja",
             div {
-                class: "nav-glow",
+                class: "nav-pill",
                 style: "--glow-index: {glow_index}; --glow-count: {glow_count};",
             }
 
