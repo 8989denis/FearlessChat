@@ -23,7 +23,7 @@ script = []
 [bundle]
 identifier = "com.securesouls"
 publisher = "Denis Kontek"
-version = "0.2.0"
+version = "0.3.0"
 copyright = "Copyright 2026 Denis Kontek"
 category = "Communication"
 short_description = "FearlessChat - prywatny komunikator"
