@@ -347,6 +347,17 @@ fn send_ping(state: &Signal<State>, contact_id: &str, pong: bool) {
     send(Kind::Ping, &address, payload, &name);
 }
 
+/// Presence probe for a conversation that is open on screen: the peer answers
+/// with a pong, so both sides refresh their online dot and last seen.
+pub fn ping_presence(state: Signal<State>, contact_id: &str) {
+    let target = state().contact(contact_id).is_some_and(|contact| {
+        !contact.is_self && !contact.is_collective() && !contact.address.is_empty()
+    });
+    if target {
+        send_ping(&state, contact_id, false);
+    }
+}
+
 /// Wysyła nasz KeyPackage (`hello`). Zwraca `false`, gdy sieć nie działa.
 pub fn send_hello(state: &mut Signal<State>, identity_id: &str, contact_id: &str) -> bool {
     let key_package = {
@@ -1406,10 +1417,11 @@ pub fn handle_incoming(
         return;
     }
 
-    // Każda odebrana koperta = kontakt jest online (zielona kropka).
-    crate::state::PRESENCE
+    // Any received envelope proves the contact is alive: refresh the online
+    // dot and last seen before decrypting (a ping or pong counts too).
+    state
         .write()
-        .insert(contact_id.clone(), crate::model::now());
+        .touch_contact(&contact_id, ts.unwrap_or_else(crate::model::now));
 
     match kind {
         Kind::Hello => {
@@ -1678,10 +1690,6 @@ fn handle_chat_payload(
     bytes: &[u8],
     ts: Option<i64>,
 ) {
-    // Każdy odebrany ładunek to dowód aktywności - stąd bierzemy „online”.
-    state
-        .write()
-        .touch_contact(contact_id, ts.unwrap_or_else(crate::model::now));
     match ChatPayload::decode(bytes) {
         Some(ChatPayload::Text(text)) => {
             if let Some(group) = decode_group_text(&text) {
