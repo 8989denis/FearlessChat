@@ -415,3 +415,116 @@ fn inline(text: &str, allow_gifs: bool) -> Element {
 
     rsx! { {parts.into_iter()} }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(tokens: Vec<(&'static str, String)>) -> Vec<(&'static str, &'static str)> {
+        tokens
+            .into_iter()
+            .map(|(class, text)| (class, Box::leak(text.into_boxed_str()) as &'static str))
+            .collect()
+    }
+
+    #[test]
+    fn gif_urls_are_detected_ignoring_query_and_fragment() {
+        assert!(is_gif_url("https://example.com/a.gif"));
+        assert!(is_gif_url("https://example.com/a.GIF?x=1"));
+        assert!(is_gif_url("https://example.com/a.gif#frag"));
+        assert!(!is_gif_url("https://example.com/a.png"));
+        assert!(!is_gif_url("https://example.com/gif"));
+    }
+
+    #[test]
+    fn giphy_pages_become_direct_gifs() {
+        assert_eq!(
+            giphy_direct("https://giphy.com/gifs/cat-3o7aD2saalBwwftBIY"),
+            Some("https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif".to_string())
+        );
+        assert_eq!(
+            giphy_direct("https://www.giphy.com/gifs/3o7aD2saalBwwftBIY/"),
+            Some("https://media.giphy.com/media/3o7aD2saalBwwftBIY/giphy.gif".to_string())
+        );
+        assert_eq!(giphy_direct("https://example.com/gifs/3o7aD2saalBwwftBIY"), None);
+        assert_eq!(giphy_direct("https://giphy.com/gifs/short"), None);
+        assert_eq!(giphy_direct("nie url"), None);
+    }
+
+    #[test]
+    fn html_tags_split_into_name_attributes_and_values() {
+        assert_eq!(
+            pairs(tokenize("<div class=\"box\">", "html")),
+            vec![
+                ("tok-plain", "<"),
+                ("tok-kw", "div"),
+                ("tok-plain", " "),
+                ("tok-type", "class"),
+                ("tok-plain", "="),
+                ("tok-str", "\"box\""),
+                ("tok-plain", ">"),
+            ]
+        );
+    }
+
+    #[test]
+    fn html_comments_and_closing_tags() {
+        assert_eq!(
+            pairs(tokenize("<!-- hi -->", "xml")),
+            vec![("tok-com", "<!-- hi -->")]
+        );
+        assert_eq!(
+            pairs(tokenize("</div>", "svg")),
+            vec![("tok-plain", "</"), ("tok-kw", "div"), ("tok-plain", ">")]
+        );
+    }
+
+    #[test]
+    fn markup_rules_only_apply_to_markup_languages() {
+        assert_eq!(
+            pairs(tokenize("<T>", "rust")),
+            vec![("tok-plain", "<"), ("tok-type", "T"), ("tok-plain", ">")]
+        );
+    }
+
+    #[test]
+    fn rust_keywords_functions_types_and_numbers() {
+        assert_eq!(
+            pairs(tokenize("let Foo = bar(1);", "rust")),
+            vec![
+                ("tok-kw", "let"),
+                ("tok-plain", " "),
+                ("tok-type", "Foo"),
+                ("tok-plain", " = "),
+                ("tok-fn", "bar"),
+                ("tok-plain", "("),
+                ("tok-num", "1"),
+                ("tok-plain", ");"),
+            ]
+        );
+    }
+
+    #[test]
+    fn hash_is_a_comment_only_in_hash_languages() {
+        assert_eq!(
+            pairs(tokenize("# note", "python")),
+            vec![("tok-com", "# note")]
+        );
+        assert!(!tokenize("#[derive(Debug)]", "rust")
+            .iter()
+            .any(|(class, _)| *class == "tok-com"));
+    }
+
+    #[test]
+    fn strings_keep_escapes_and_block_comments_terminate() {
+        let tokens = tokenize("\"a\\\"b\" /* x */", "rust");
+        assert_eq!(tokens[0], ("tok-str", "\"a\\\"b\"".to_string()));
+        assert_eq!(tokens[2], ("tok-com", "/* x */".to_string()));
+    }
+
+    #[test]
+    fn next_special_finds_the_nearest_marker() {
+        assert_eq!(next_special("abc **bold** `code`"), 4);
+        assert_eq!(next_special("http://x"), 0);
+        assert_eq!(next_special("plain"), 5);
+    }
+}
