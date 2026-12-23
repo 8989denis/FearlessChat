@@ -112,7 +112,9 @@ fn ChatSection(
     let mut state = use_context::<Signal<State>>();
     let mut nav = use_navigation();
     rsx! {
-        div { class: "list-section-title", "{title}" }
+        if !title.is_empty() {
+            div { class: "list-section-title", "{title}" }
+        }
         div { class: "list",
             for contact in contacts {
                 ChatRow {
@@ -558,17 +560,23 @@ pub fn Chats() -> Element {
                     p { {tid!("chats-filter-empty")} }
                 }
             } else {
-                if !notes.is_empty() {
-                    ChatSection { title: tid!("chats-section-notes").to_string(), contacts: notes, latest: latest.clone(), mls_ids: mls_ids.clone() }
-                }
-                if !channels.is_empty() {
-                    ChatSection { title: tid!("chats-section-channels").to_string(), contacts: channels, latest: latest.clone(), mls_ids: mls_ids.clone() }
-                }
-                if !groups.is_empty() {
-                    ChatSection { title: tid!("chats-section-groups").to_string(), contacts: groups, latest: latest.clone(), mls_ids: mls_ids.clone() }
-                }
-                if !people.is_empty() {
-                    ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                // Domyślnie jak w Messengerze: jedna lista, najnowsze rozmowy
+                // na górze. Nagłówki sekcji mają sens tylko po filtrze.
+                if filter() == 0 {
+                    ChatSection { title: String::new(), contacts: filtered, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                } else {
+                    if !notes.is_empty() {
+                        ChatSection { title: tid!("chats-section-notes").to_string(), contacts: notes, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                    }
+                    if !channels.is_empty() {
+                        ChatSection { title: tid!("chats-section-channels").to_string(), contacts: channels, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                    }
+                    if !groups.is_empty() {
+                        ChatSection { title: tid!("chats-section-groups").to_string(), contacts: groups, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                    }
+                    if !people.is_empty() {
+                        ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                    }
                 }
                 div { class: "list-foot",
                     div { class: "list-foot-row",
