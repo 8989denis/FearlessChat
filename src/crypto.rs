@@ -197,6 +197,9 @@ pub fn create_group(
 
     if let Some(contact) = state.contacts.iter_mut().find(|c| c.id == contact_id) {
         contact.mls_group_id = group_id;
+        // KeyPackage MLS jest jednorazowy - po zużyciu nie może wrócić do gry.
+        contact.mls_peer_package.clear();
+        contact.mls_peer_key.clear();
     }
     save_session(state, identity_id, &session);
     Ok(welcome_bytes)
@@ -254,6 +257,13 @@ pub fn create_group_multi(
         .map_err(|e| mls_error_message(&e.to_string(), "create-group-multi-serialize"))?;
     let group_id = group.group_id().as_slice().to_vec();
     save_session(state, identity_id, &session);
+    // Zużyte KeyPackage nie mogą być użyte drugi raz (MLS wymaga jednorazowości).
+    for contact_id in contact_ids {
+        if let Some(contact) = state.contacts.iter_mut().find(|c| &c.id == contact_id) {
+            contact.mls_peer_package.clear();
+            contact.mls_peer_key.clear();
+        }
+    }
     Ok((group_id, welcome_bytes))
 }
 
@@ -298,6 +308,13 @@ pub fn add_group_members(
         .tls_serialize_detached()
         .map_err(|e| mls_error_message(&e.to_string(), "add-group-members-serialize-welcome"))?;
     save_session(state, identity_id, &session);
+    // Zużyte KeyPackage nie mogą być użyte drugi raz (MLS wymaga jednorazowości).
+    for contact_id in contact_ids {
+        if let Some(contact) = state.contacts.iter_mut().find(|c| &c.id == contact_id) {
+            contact.mls_peer_package.clear();
+            contact.mls_peer_key.clear();
+        }
+    }
     Ok((commit_bytes, welcome_bytes))
 }
 

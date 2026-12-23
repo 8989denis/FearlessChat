@@ -348,7 +348,13 @@ pub fn set_password(state: &State, password: Option<&str>) -> Result<(), String>
             let mut full = state.clone();
             crate::media::inline_all(&mut full);
             match save_seq_locked(&full, next_save_seq()) {
-                Ok(_) => Ok(()),
+                Ok(_) => {
+                    // Poprzednia wersja pliku w souls.db.bak to jawna baza (przy
+                    // pierwszym haśle) albo kopia pod starym hasłem - nie może
+                    // zostać na dysku po włączeniu/zmianie hasła.
+                    remove_backup();
+                    Ok(())
+                }
                 Err(error) => {
                     set_session(previous);
                     Err(error)
@@ -521,6 +527,18 @@ fn save_to(path: &std::path::Path, state: &State) -> Result<(), String> {
 fn db_path() -> Option<std::path::PathBuf> {
     Some(data_dir()?.join(DB_FILE))
 }
+
+/// Usuwa kopię poprzedniej wersji bazy (po włączeniu/zmianie hasła zawiera
+/// wersję jawną albo zaszyfrowaną starym hasłem).
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+fn remove_backup() {
+    if let Some(path) = db_path() {
+        let _ = std::fs::remove_file(path.with_extension("db.bak"));
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", feature = "server"))]
+fn remove_backup() {}
 
 /// Przekazuje aktywności Androida ustawienie blokady zrzutów ekranu
 /// (MainActivity czyta `settings/secure_screen`: brak pliku = włączona).

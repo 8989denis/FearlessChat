@@ -968,9 +968,16 @@ pub fn Me() -> Element {
                                 db_msg.set(Some((false, "db-mismatch")));
                                 return;
                             }
-                            let snapshot = state();
+                            let mut snapshot = state();
+                            // Media wracają do żywego stanu: po ustawieniu hasła
+                            // baza trzyma je w środku, więc pliki na dysku nie są
+                            // już potrzebne (a GC mógłby je skasować, podczas gdy
+                            // stan nadal by się do nich odwoływał).
+                            crate::media::inline_all(&mut snapshot);
                             match crate::store::set_password(&snapshot, Some(&pw)) {
                                 Ok(()) => {
+                                    let mut state = state;
+                                    state.set(snapshot);
                                     db_encrypted.set(true);
                                     db_pw.set(String::new());
                                     db_pw2.set(String::new());
