@@ -38,6 +38,11 @@ case "$PLATFORM" in
             export ANDROID_NDK_HOME
         fi
         dx build --platform android $MODE_FLAG --target aarch64-linux-android
+        if [ "$MODE" != "debug" ]; then
+            # dx 0.7.10 wpisuje domyślne ikony Dioxusa i versionCode=1 –
+            # podmieniamy je na nasze i przebudowujemy APK.
+            ./scripts/android-icons.sh
+        fi
         ;;
     *)
         echo "Nieznana platforma: $PLATFORM (web | desktop | android)" >&2

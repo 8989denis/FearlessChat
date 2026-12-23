@@ -42,6 +42,16 @@ fn register_souls_scheme() {
         return;
     }
 
+    // Ikona dla menu aplikacji: bez pliku w hicolor menedżer pokazuje
+    // domyślną ikonę systemową, mimo wpisu `Icon=` w .desktop.
+    for (size, bytes) in [(256, assets_embed::ICON_256), (512, assets_embed::ICON_512)] {
+        let icon_dir = std::path::PathBuf::from(&home)
+            .join(format!(".local/share/icons/hicolor/{size}x{size}/apps"));
+        if std::fs::create_dir_all(&icon_dir).is_ok() {
+            let _ = std::fs::write(icon_dir.join("souls.png"), bytes);
+        }
+    }
+
     let desktop_path = apps_dir.join("souls.desktop");
     let content = format!(
         "[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec=\"{}\" %u\nIcon=souls\nCategories=Network;InstantMessaging;\nMimeType=x-scheme-handler/souls;\nTerminal=false\n",
