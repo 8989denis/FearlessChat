@@ -85,7 +85,7 @@ contact-err-duplicate = Taki kontakt już jest w tej tożsamości.
 
 # --- odkrywaj / Iskra ---
 discover-title = Odkrywaj
-discover-badge = Moduł Iskra • podgląd
+discover-badge = Moduł randek • podgląd
 discover-demo-title = Randki bez centralnego serwera
 discover-demo-body = Poniżej działający podgląd talii z profilami demonstracyjnymi. W pełnej wersji profile randkowe są opcjonalną warstwą nad tożsamością, a dopasowania i czat działają przez mixnet.
 discover-like = Polub
@@ -172,7 +172,7 @@ e2ee-retry = Ponów
 
 # --- hub usług / odkrywaj ---
 discover-hub-lead = Włącz usługi, które chcesz mieć pod ręką. Pasek na dole zmieni się razem z nimi.
-service-dating = Iskra (randki)
+service-dating = Randki
 service-dating-desc = Talia profili, polubienia i dopasowania. Opcjonalna warstwa nad Twoją tożsamością.
 service-social = Społeczności
 service-social-desc = Publiczne profile, wpisy i grupy na otwartych protokołach (Nostr / MLS).

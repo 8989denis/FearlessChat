@@ -1082,11 +1082,23 @@ pub fn ChatWindow() -> Element {
                                                     Delivery::Pending => "meta-status wait",
                                                     _ => "meta-status",
                                                 },
-                                                {match message.delivery {
+                                                title: {match message.delivery {
                                                     Delivery::Pending => tid!("chat-delivery-pending").to_string(),
                                                     Delivery::Sent => tid!("chat-delivery-sent").to_string(),
                                                     Delivery::Failed => tid!("chat-delivery-failed").to_string(),
                                                     Delivery::Local => tid!("chat-delivery-local").to_string(),
+                                                }},
+                                                aria_label: {match message.delivery {
+                                                    Delivery::Pending => tid!("chat-delivery-pending").to_string(),
+                                                    Delivery::Sent => tid!("chat-delivery-sent").to_string(),
+                                                    Delivery::Failed => tid!("chat-delivery-failed").to_string(),
+                                                    Delivery::Local => tid!("chat-delivery-local").to_string(),
+                                                }},
+                                                {match message.delivery {
+                                                    Delivery::Pending => "…",
+                                                    Delivery::Sent => "✓",
+                                                    Delivery::Failed => "!",
+                                                    Delivery::Local => "•",
                                                 }}
                                             }
                                         }
