@@ -8,16 +8,6 @@ use crate::views::{AddContactModal, ChatWindow};
 use dioxus::prelude::*;
 use dioxus_i18n::tid;
 
-/// Czasy życia historii (sekundy, klucz i18n).
-const STORY_TTLS: &[(u64, &str)] = &[
-    (900, "story-ttl-15m"),
-    (3600, "story-ttl-1h"),
-    (21600, "story-ttl-6h"),
-    (86_400, "story-ttl-24h"),
-    (172_800, "story-ttl-48h"),
-    (604_800, "story-ttl-7d"),
-];
-
 /// Ile czasu zostało do wygaśnięcia, po ludzku.
 pub fn time_left(secs: i64) -> String {
     if secs <= 0 {
@@ -133,6 +123,43 @@ fn ChatSection(
     }
 }
 
+/// Publikuje myśl: jedna na raz - starsze czysto tekstowe relacje znikają,
+/// a nowa od razu leci do kontaktów.
+fn publish_thought(mut state: Signal<State>, self_id: &str, text: &str) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let old: Vec<String> = state
+        .peek()
+        .active_stories(self_id)
+        .into_iter()
+        .filter(|s| story_frame(&s.body).is_none())
+        .map(|s| s.id.clone())
+        .collect();
+    for id in old {
+        state.write().remove_story(&id);
+    }
+    let id = state.write().add_story_message(self_id, text, 86_400);
+    crate::messaging::send_story(state, &id);
+}
+
+/// Suwak czasu życia relacji działa logarytmicznie: od minuty do 7 dni,
+/// więc i sekundy, i tygodnie są wygodne do ustawienia.
+fn ttl_from_pos(pos: u64) -> u64 {
+    const MIN: f64 = 60.0;
+    const MAX: f64 = 604_800.0;
+    let t = pos.min(1000) as f64 / 1000.0;
+    (MIN * (MAX / MIN).powf(t)) as u64
+}
+
+fn pos_from_ttl(ttl: u64) -> u64 {
+    const MIN: f64 = 60.0;
+    const MAX: f64 = 604_800.0;
+    let ttl = ttl.clamp(60, 604_800) as f64;
+    ((ttl / MIN).ln() / (MAX / MIN).ln() * 1000.0).round() as u64
+}
+
 /// Pasek relacji: jedna obwódka na osobę (własna + znajomi z aktywnymi
 /// relacjami). Klik wchodzi w przegląd relacji tej osoby - segmenty postępu,
 /// poprzednia/następna - jak na Instagramie.
@@ -142,8 +169,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut composer_open = use_signal(|| false);
     // (id kontaktu, numer relacji w przeglądzie)
     let mut draft = use_signal(String::new);
-    // Krótka „myśl” (tekst) publikowana prosto z paska nad relacjami.
+    // Krótka „myśl” (tekst) publikowana z dymka nad relacjami.
     let mut thought = use_signal(String::new);
+    let mut thought_open = use_signal(|| false);
     let mut ttl = use_signal(|| 86_400u64);
     // Zdjęcie/film do stories („img:data:…” / „vid:data:…”), zamiast samego tekstu.
     let mut story_media = use_signal(|| Option::<String>::None);
@@ -178,6 +206,11 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         .into_iter()
         .cloned()
         .collect();
+    let latest_thought = own
+        .iter()
+        .rev()
+        .find(|s| story_frame(&s.body).is_none())
+        .map(|s| s.body.clone());
     rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         for contact in snapshot.contacts_for(&identity_id) {
@@ -197,46 +230,67 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 
 
     rsx! {
-        // Myśl nad relacjami: krótki tekst, który od razu idzie do znajomych.
-        div { class: "thought-bar",
-            input {
-                class: "input thought-input",
-                r#type: "text",
-                maxlength: "200",
-                placeholder: tid!("thought-placeholder"),
-                value: "{thought}",
-                oninput: move |e| thought.set(e.value()),
-                onkeydown: {
-                    let mut state = state;
-                    let self_id = self_id_thought.clone();
-                    move |e: KeyboardEvent| {
-                        if e.key() == Key::Enter && !thought().trim().is_empty() {
-                            let id = state.write().add_story_message(&self_id, thought().trim(), 86_400);
-                            crate::messaging::send_story(state, &id);
-                            thought.set(String::new());
-                        }
+        div { class: "stories-wrap",
+            // Myśl w dymku w prawym górnym rogu (jedna na raz).
+            if thought_open() {
+                div { class: "thought-pop",
+                    input {
+                        class: "input thought-input",
+                        r#type: "text",
+                        maxlength: "200",
+                        placeholder: tid!("thought-placeholder"),
+                        value: "{thought}",
+                        oninput: move |e| thought.set(e.value()),
+                        onkeydown: {
+                            let state = state;
+                            let self_id = self_id_thought.clone();
+                            move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter && !thought().trim().is_empty() {
+                                    publish_thought(state, &self_id, &thought());
+                                    thought.set(String::new());
+                                    thought_open.set(false);
+                                }
+                            }
+                        },
                     }
-                },
-            }
-            button {
-                class: "btn btn-primary btn-sm",
-                r#type: "button",
-                disabled: thought().trim().is_empty(),
-                onclick: {
-                    let mut state = state;
-                    let self_id = self_id_button.clone();
-                    move |_| {
-                        if thought().trim().is_empty() {
-                            return;
-                        }
-                        let id = state.write().add_story_message(&self_id, thought().trim(), 86_400);
-                        crate::messaging::send_story(state, &id);
-                        thought.set(String::new());
+                    button {
+                        class: "btn btn-primary btn-sm",
+                        r#type: "button",
+                        disabled: thought().trim().is_empty(),
+                        onclick: {
+                            let state = state;
+                            let self_id = self_id_button.clone();
+                            move |_| {
+                                if thought().trim().is_empty() {
+                                    return;
+                                }
+                                publish_thought(state, &self_id, &thought());
+                                thought.set(String::new());
+                                thought_open.set(false);
+                            }
+                        },
+                        {tid!("thought-send")}
                     }
-                },
-                {tid!("thought-send")}
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        aria_label: tid!("common-close"),
+                        onclick: move |_| thought_open.set(false),
+                        "✕"
+                    }
+                }
+            } else {
+                button {
+                    class: "thought-bubble",
+                    r#type: "button",
+                    onclick: move |_| thought_open.set(true),
+                    if let Some(text) = latest_thought.clone() {
+                        "{text}"
+                    } else {
+                        {tid!("thought-placeholder")}
+                    }
+                }
             }
-        }
         div { class: "stories",
             for (contact_id, name, seed, items) in rings.iter() {
                 {
@@ -287,7 +341,15 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 }
                                 // „+” w rogu własnego kółka: można i dodać, i odczytać.
                                 if is_self {
-                                    span { class: "story-add-badge", "+" }
+                                    span {
+                                        class: "story-add-badge",
+                                        role: "button",
+                                        onclick: move |e: Event<MouseData>| {
+                                            e.stop_propagation();
+                                            composer_open.set(true);
+                                        },
+                                        "+"
+                                    }
                                 }
                             }
                             span { class: "story-name", "{shown_name}" }
@@ -297,6 +359,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         }
                     }
                 }
+            }
             }
         }
 
@@ -383,14 +446,15 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                     }
                     div { class: "field",
                         span { class: "eyebrow", {tid!("story-ttl")} }
-                        select {
-                            class: "input select",
-                            value: "{ttl()}",
-                            onchange: move |e| ttl.set(e.value().parse().unwrap_or(86_400)),
-                            for (seconds, key) in STORY_TTLS.iter().copied() {
-                                option { key: "{key}", value: "{seconds}", {tid!(key)} }
-                            }
+                        input {
+                            r#type: "range",
+                            class: "input range",
+                            min: "0",
+                            max: "1000",
+                            value: "{pos_from_ttl(ttl())}",
+                            oninput: move |e| ttl.set(ttl_from_pos(e.value().parse().unwrap_or(500))),
                         }
+                        span { class: "hint", {time_left(ttl() as i64)} }
                     }
                     div { class: "form-actions",
                         button {

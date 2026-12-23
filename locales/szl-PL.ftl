@@ -551,3 +551,5 @@ disappearing-off = Wyłōnczone
 disappearing-1h = 1 godzina
 disappearing-24h = 24 godziny
 disappearing-7d = 7 dni
+
+chat-play = Ôdtwōrz

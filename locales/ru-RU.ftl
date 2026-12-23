@@ -515,3 +515,5 @@ disappearing-off = Выкл.
 disappearing-1h = 1 час
 disappearing-24h = 24 часа
 disappearing-7d = 7 дней
+
+chat-play = Воспроизвести

@@ -324,8 +324,9 @@ pub fn ChatWindow() -> Element {
             }
             // Przypnij źródła (krótkie blob: URL) do elementów, także po re-renderze.
             let js = format!(
-                "window.__media = window.__media || {{}}; for (const id of [{list}]) {{ const el = document.getElementById(id); if (el && !el.src && window.__media[id]) el.src = window.__media[id]; }}"
+                "window.__media = window.__media || {{}}; for (const id of [{list}]) {{ const el = document.getElementById(id); if (el && !el.src && window.__media[id]) el.src = window.__media[id]; }} window.__drawVoiceWaves && window.__drawVoiceWaves();"
             );
+            let _ = document::eval(VOICE_WAVES_JS);
             let _ = document::eval(&js);
         });
     });
@@ -1101,11 +1102,39 @@ pub fn ChatWindow() -> Element {
                                                                 onclick: move |_| lightbox.set(Some(mid.clone())),
                                                             }
                                                         } else if is_audio {
-                                                            audio { id: "media-{message.id}", controls: true }
+                                                            div { class: "voice-msg",
+                                                                button {
+                                                                    class: "icon-btn voice-play",
+                                                                    r#type: "button",
+                                                                    aria_label: tid!("chat-play"),
+                                                                    onclick: {
+                                                                        let mid = message.id.clone();
+                                                                        move |_| {
+                                                                            let _ = document::eval(&format!(
+                                                                                "const a = document.getElementById('media-{mid}'); if (a) {{ if (a.paused) a.play(); else a.pause(); }}"
+                                                                            ));
+                                                                        }
+                                                                    },
+                                                                    svg {
+                                                                        view_box: "0 0 24 24",
+                                                                        width: "20",
+                                                                        height: "20",
+                                                                        fill: "currentColor",
+                                                                        path { d: "M8 5v14l11-7z" }
+                                                                    }
+                                                                }
+                                                                canvas {
+                                                                    class: "voice-wave",
+                                                                    id: "wave-{message.id}",
+                                                                    width: "220",
+                                                                    height: "34",
+                                                                }
+                                                                audio { id: "media-{message.id}", class: "voice-audio" }
+                                                            }
                                                         } else if is_video {
                                                             video { id: "media-{message.id}", controls: true, "controlslist": "nofullscreen" }
                                                         }
-                                                        if !is_image {
+                                                        if !is_image && !is_audio {
                                                             button {
                                                                 class: "media-expand",
                                                                 r#type: "button",
@@ -1897,7 +1926,49 @@ fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
 }
 
 
+/// Rysuje przebieg wysłanych głosówek: dekoduje audio i maluje słupki na
+/// `<canvas class="voice-wave">` - widać, gdzie ktoś mówił głośno, a gdzie cicho.
+const VOICE_WAVES_JS: &str = r#"
+window.__drawVoiceWaves = window.__drawVoiceWaves || (() => {
+    if (!window.__audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        window.__audioCtx = new Ctx();
+    }
+    document.querySelectorAll('canvas.voice-wave').forEach(async (canvas) => {
+        if (canvas.dataset.drawn) return;
+        const audio = document.getElementById(canvas.id.replace('wave-', 'media-'));
+        if (!audio || !audio.src) return;
+        canvas.dataset.drawn = '1';
+        try {
+            const buffer = await (await fetch(audio.src)).arrayBuffer();
+            const decoded = await window.__audioCtx.decodeAudioData(buffer);
+            const channel = decoded.getChannelData(0);
+            const g = canvas.getContext('2d');
+            const bars = 48;
+            const step = Math.max(1, Math.floor(channel.length / bars));
+            g.clearRect(0, 0, canvas.width, canvas.height);
+            g.fillStyle = getComputedStyle(document.documentElement)
+                .getPropertyValue('--muted').trim() || '#9aa0b5';
+            for (let i = 0; i < bars; i++) {
+                let peak = 0;
+                for (let j = 0; j < step; j++) {
+                    peak = Math.max(peak, Math.abs(channel[i * step + j] || 0));
+                }
+                const h = Math.max(2, peak * canvas.height * 1.6);
+                const w = canvas.width / bars;
+                g.fillRect(i * w + 1, (canvas.height - h) / 2, w - 2, h);
+            }
+        } catch (e) {
+            delete canvas.dataset.drawn;
+        }
+    });
+});
+"#;
+
 /// Nagrywanie głosówki: MediaRecorder w WebView, wynik wraca jako base64.
+/// Rysuje też żywy przebieg na `<canvas id="voice-wave">` - widać, kiedy mówisz
+/// głośno, a kiedy cicho (jak w Messengerze).
 const VOICE_START_JS: &str = r#"
 (async () => {
     try {
@@ -1907,8 +1978,44 @@ const VOICE_START_JS: &str = r#"
         const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
         const chunks = [];
         recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
+        // Żywy podgląd poziomu mikrofonu.
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const levels = new Uint8Array(analyser.frequencyBinCount);
+        let running = true;
+        const draw = () => {
+            if (!running) return;
+            const canvas = document.getElementById('voice-wave');
+            if (canvas) {
+                const g = canvas.getContext('2d');
+                analyser.getByteTimeDomainData(levels);
+                g.clearRect(0, 0, canvas.width, canvas.height);
+                g.fillStyle = getComputedStyle(document.documentElement)
+                    .getPropertyValue('--accent').trim() || '#7c5cff';
+                const bars = 48;
+                const step = Math.max(1, Math.floor(levels.length / bars));
+                for (let i = 0; i < bars; i++) {
+                    let sum = 0;
+                    for (let j = 0; j < step; j++) {
+                        const v = (levels[i * step + j] - 128) / 128;
+                        sum += v * v;
+                    }
+                    const amp = Math.min(1, Math.sqrt(sum / step) * 3);
+                    const h = Math.max(3, amp * canvas.height);
+                    const w = canvas.width / bars;
+                    g.fillRect(i * w + 1, (canvas.height - h) / 2, w - 2, h);
+                }
+            }
+            requestAnimationFrame(draw);
+        };
+        draw();
         recorder.onstop = async () => {
+            running = false;
             stream.getTracks().forEach((track) => track.stop());
+            try { await ctx.close(); } catch (e) {}
             const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
             const bytes = new Uint8Array(await blob.arrayBuffer());
             let binary = '';
@@ -2122,6 +2229,12 @@ fn Composer(
         }
 
         div { class: "composer",
+            if recording() {
+                div { class: "voice-live",
+                    canvas { id: "voice-wave", class: "voice-live-wave", width: "600", height: "48" }
+                    span { class: "voice-live-hint", {tid!("chat-record-stop")} }
+                }
+            } else {
             textarea {
                 id: "chat-input",
                 class: "input",
@@ -2160,6 +2273,7 @@ fn Composer(
                         }
                     }
                 },
+            }
             }
             button {
                 class: "icon-btn",
@@ -2243,6 +2357,7 @@ fn Composer(
                 }
                 }
             }
+            if recording() || !can_send {
             button {
                 class: if recording() { "icon-btn rec-btn recording" } else { "icon-btn rec-btn" },
                 r#type: "button",
@@ -2307,6 +2422,8 @@ fn Composer(
                     }
                 }
             }
+            }
+            if can_send && !recording() {
             button {
                 class: "btn btn-primary send-btn",
                 r#type: "button",
@@ -2329,6 +2446,7 @@ fn Composer(
                     path { d: "M4 12 20 4l-8 16-2.5-6.5L4 12Z" }
                 }
                 span { class: "sr-only", {tid!("chat-send")} }
+            }
             }
         }
     }

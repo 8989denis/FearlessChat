@@ -511,3 +511,5 @@ disappearing-off = 關閉
 disappearing-1h = 1 小時
 disappearing-24h = 24 小時
 disappearing-7d = 7 天
+
+chat-play = 播放
