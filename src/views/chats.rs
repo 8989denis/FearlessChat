@@ -474,7 +474,7 @@ pub fn Chats() -> Element {
             .collect(),
         3 => contacts
             .iter()
-            .filter(|c| c.is_group || c.is_channel)
+            .filter(|c| c.is_group && !c.is_channel)
             .cloned()
             .collect(),
         4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),
