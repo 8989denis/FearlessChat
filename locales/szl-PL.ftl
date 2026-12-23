@@ -519,3 +519,6 @@ search-empty = Brak wynika.
 language-default = Domyślny ({ $language })
 material-frosted = Szkło mrozōne
 material-noir = Czarne szkło
+
+code-wrap = Zawijej linie
+code-unwrap = Niy zawijej
