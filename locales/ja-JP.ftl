@@ -561,3 +561,9 @@ attach-location = 位置情報
 app-unlock-biometric = 指紋でロック解除
 
 media-unavailable = Attachment unavailable
+poll-new = 新しいアンケート
+poll-question = 質問
+poll-option = 選択肢 { $n }
+poll-add-option = 選択肢を追加
+poll-create = アンケートを作成
+poll-votes = 投票数: { $n }

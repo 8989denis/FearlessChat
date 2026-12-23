@@ -564,3 +564,9 @@ attach-location = Localização
 app-unlock-biometric = Desbloquear com digital
 
 media-unavailable = Attachment unavailable
+poll-new = Nova enquete
+poll-question = Pergunta
+poll-option = Opção { $n }
+poll-add-option = Adicionar opção
+poll-create = Criar enquete
+poll-votes = Votos: { $n }

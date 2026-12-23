@@ -630,17 +630,26 @@ pub fn Chats() -> Element {
     // Ostatnia wiadomość na kontakt liczona raz (O(n)) i bez załączników.
     let mut latest: HashMap<String, LastPreview> = HashMap::new();
     for message in &snapshot.messages {
+        // Votes are metadata counted by the poll card - keep the previous preview.
+        if crate::messaging::decode_vote_text(&message.body).is_some() {
+            continue;
+        }
         let newer = latest
             .get(&message.contact_id)
             .map(|current| message.ts >= current.ts)
             .unwrap_or(true);
         if newer {
-            // A voice message previews as a label, not the recorded file name.
-            let body = match &message.attachment {
-                Some(attachment) if attachment.mime.starts_with("audio/") => {
-                    format!("🎙 {}", tid!("chat-voice"))
+            // A poll previews as its question; a voice message as a label,
+            // not the recorded file name.
+            let body = if let Some(poll) = crate::messaging::PollText::decode(&message.body) {
+                format!("📊 {}", poll.question)
+            } else {
+                match &message.attachment {
+                    Some(attachment) if attachment.mime.starts_with("audio/") => {
+                        format!("🎙 {}", tid!("chat-voice"))
+                    }
+                    _ => message.body.clone(),
                 }
-                _ => message.body.clone(),
             };
             let text = if message.outgoing {
                 format!("{} {}", tid!("chats-you-prefix"), body)

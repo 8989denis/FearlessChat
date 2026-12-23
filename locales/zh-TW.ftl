@@ -561,3 +561,9 @@ attach-location = 位置
 app-unlock-biometric = 用指紋解鎖
 
 media-unavailable = Attachment unavailable
+poll-new = 新投票
+poll-question = 問題
+poll-option = 選項 { $n }
+poll-add-option = 新增選項
+poll-create = 建立投票
+poll-votes = 票數：{ $n }
