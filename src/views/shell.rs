@@ -466,12 +466,24 @@ fn AppLock() -> Element {
     let mut nav = use_navigation();
     let mut pin = use_signal(String::new);
     let mut error = use_signal(|| false);
-    let stored = state().extensions().app_pin.unwrap_or_default();
 
     let mut press = move |digit: &str| {
-        if pin().len() < 8 {
-            pin.write().push_str(digit);
-            error.set(false);
+        if pin().len() >= 8 {
+            return;
+        }
+        pin.write().push_str(digit);
+        error.set(false);
+        let entered = pin();
+        // The PIN length is unknown (only its hash is stored), so check from
+        // 4 digits on: a match unlocks at once, 8 digits without one is an error.
+        let stored = state().extensions().app_pin.unwrap_or_default();
+        if entered.len() >= 4 && crate::store::hash_pin(&entered) == stored {
+            pin.set(String::new());
+            nav.app_locked.set(false);
+            let _ = document::eval("window.__lastActivity = Date.now();");
+        } else if entered.len() == 8 {
+            pin.set(String::new());
+            error.set(true);
         }
     };
 
@@ -479,6 +491,7 @@ fn AppLock() -> Element {
         if pin().is_empty() {
             return;
         }
+        let stored = state().extensions().app_pin.unwrap_or_default();
         if crate::store::hash_pin(&pin()) == stored {
             pin.set(String::new());
             error.set(false);
@@ -489,6 +502,33 @@ fn AppLock() -> Element {
             error.set(true);
         }
     };
+
+    let mut ask_biometrics = move || {
+        let mut nav = nav;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__biometricResult = (ok) => dioxus.send(ok ? 'ok' : 'no');
+                if (window.FearlessAndroid
+                    && window.FearlessAndroid.promptDeviceCredential) {
+                    window.FearlessAndroid.promptDeviceCredential();
+                } else {
+                    dioxus.send('no');
+                }
+                "#,
+            );
+            if eval.recv::<String>().await.unwrap_or_default() == "ok" {
+                nav.app_locked.set(false);
+                let _ = document::eval("window.__lastActivity = Date.now();");
+            }
+        });
+    };
+    // On Android the system prompt opens by itself - no extra tap.
+    use_hook(move || {
+        if cfg!(target_os = "android") {
+            ask_biometrics();
+        }
+    });
 
     rsx! {
         div { class: "lock-screen app-lock",
@@ -517,15 +557,8 @@ fn AppLock() -> Element {
                             "{digit}"
                         }
                     }
-                    button {
-                        class: "pin-key ghost",
-                        r#type: "button",
-                        onclick: move |_| {
-                            pin.set(String::new());
-                            error.set(false);
-                        },
-                        {tid!("common-cancel")}
-                    }
+                    // Empty cell keeps the 0/backspace row aligned.
+                    span { class: "pin-key spacer" }
                     button {
                         class: "pin-key",
                         r#type: "button",
@@ -548,6 +581,15 @@ fn AppLock() -> Element {
                     r#type: "button",
                     onclick: move |_| unlock(),
                     {tid!("app-unlock")}
+                }
+                // Fingerprint / face / device PIN - the bridge exists on Android.
+                if cfg!(target_os = "android") {
+                    button {
+                        class: "btn btn-soft pin-bio",
+                        r#type: "button",
+                        onclick: move |_| ask_biometrics(),
+                        "🔒 " {tid!("app-unlock-biometric")}
+                    }
                 }
             }
         }

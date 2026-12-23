@@ -561,3 +561,4 @@ chats-mark-read = Marquer comme lu
 attach-media = Photo ou vidéo
 attach-file = Fichier
 attach-location = Position
+app-unlock-biometric = Déverrouiller par empreinte

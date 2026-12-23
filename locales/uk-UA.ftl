@@ -563,3 +563,4 @@ chats-mark-read = Позначити як прочитане
 attach-media = Фото або відео
 attach-file = Файл
 attach-location = Геопозиція
+app-unlock-biometric = Розблокувати відбитком
