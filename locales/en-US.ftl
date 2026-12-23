@@ -551,3 +551,16 @@ disappearing-24h = 24 hours
 disappearing-7d = 7 days
 
 chat-play = Play
+
+feedback-title = Feedback
+feedback-hint = Bugs and ideas go straight to our GitHub.
+feedback-open = Report something
+feedback-type = Type
+feedback-type-bug = Bug
+feedback-type-feature = Feature
+feedback-type-other = Other
+feedback-subject = Subject
+feedback-body = Description
+feedback-diagnostics = Attach diagnostics
+feedback-diagnostics-hint = Version, platform and language are added to the report.
+feedback-open-github = Open on GitHub
