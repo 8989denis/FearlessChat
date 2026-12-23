@@ -226,7 +226,7 @@ jobs:
           flatpak install -y --user flathub org.gnome.Platform//48 org.gnome.Sdk//48
       - name: Build bundle
         run: |
-          cp flatpak/com.securesouls.FearlessChat.yml linux-bundle/
+          cp flatpak/com.securesouls.FearlessChat.yml flatpak/com.securesouls.FearlessChat.metainfo.xml linux-bundle/
           cd linux-bundle
           flatpak-builder --user --disable-rofiles-fuse --force-clean \
             --repo=repo builddir com.securesouls.FearlessChat.yml

@@ -18,11 +18,17 @@ a device) has to check on real hardware.
 
 ## UI audit (web build)
 
-Open the web build in a browser and check every element for: an accessible
-name, a title/aria-label on icon buttons, a hover rule for every styled class,
-a pointer cursor on enabled buttons, labelled inputs, loaded media, no
-duplicate ids and WCAG AA contrast. The audit used during development reported
-zero issues after the last round of fixes.
+Run `scripts/ui-audit.js` in the DevTools console of the web build (or through
+a browser automation tool) on every screen. It checks each element for: an
+accessible name, a title/aria-label on icon buttons, a hover rule for
+interactive classes, a pointer cursor on enabled controls, labelled inputs,
+loaded media, no duplicate ids and WCAG AA contrast (approximate when a
+gradient sits behind the text). It prints a table of findings and returns
+`{ url, counts, issues }`. The audit reported zero issues on the onboarding
+screen after the last round of fixes.
+
+The script deliberately has no dependencies: it is a plain browser snippet, so
+it also runs against a file preview and needs no Node/browser runner in CI.
 
 ## Manual device checklist
 
