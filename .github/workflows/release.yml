@@ -169,6 +169,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
+      - name: Checksums (SHA-256)
+        run: sha256sum fearlesschat-* FearlessChat* > SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
@@ -177,11 +179,8 @@ jobs:
             **Windows builds are temporarily unavailable** - a Nym SDK dependency does not compile on Windows (upstream sqlx query cache issue).
           # v0.4.0-beta.1 etc. are GitHub pre-releases.
           prerelease: ${{ contains(github.ref_name, '-') }}
+          # dx nazywa część plików z wielkiej litery (FearlessChat_*.AppImage).
           files: |
-            fearlesschat-web.tar.gz
-            fearlesschat-*.AppImage
-            fearlesschat-*.deb
-            fearlesschat-*.rpm
-            fearlesschat-*.exe
-            fearlesschat-*.msi
-            fearlesschat-android-arm64.apk
+            fearlesschat-*
+            FearlessChat*
+            SHA256SUMS
