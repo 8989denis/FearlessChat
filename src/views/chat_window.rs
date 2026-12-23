@@ -246,6 +246,10 @@ pub fn ChatWindow() -> Element {
     let mut profile_confirm = use_signal(|| false);
     // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
     let mut actions_for = use_signal(|| Option::<String>::None);
+    // Przesunięcie palcem po wiadomości w prawo otwiera te same akcje.
+    let mut swipe_start = use_signal(|| (0.0f64, 0.0f64));
+    let mut swipe_delta = use_signal(|| 0.0f64);
+    let mut swipe_id = use_signal(String::new);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -708,6 +712,10 @@ pub fn ChatWindow() -> Element {
     };
 
     let extensions = state.read().extensions();
+    // Wiadomość wybrana przytrzymaniem albo przesunięciem - pokazywana
+    // w dolnym arkuszu akcji (poza listą, bo wiersze mają contain).
+    let action_message = actions_for()
+        .and_then(|id| state.read().messages.iter().find(|m| m.id == id).cloned());
     rsx! {
         div { class: "chat-shell",
             header { class: "chat-head",
@@ -876,11 +884,24 @@ pub fn ChatWindow() -> Element {
                             }
                             div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
                                 div {
-                                    class: "bubble",
+                                    class: if swipe_id() == message.id && swipe_delta() > 0.0 {
+                                        "bubble swiping"
+                                    } else {
+                                        "bubble"
+                                    },
+                                    style: if swipe_id() == message.id && swipe_delta() > 0.0 {
+                                        format!("transform: translateX({}px);", swipe_delta())
+                                    } else {
+                                        String::new()
+                                    },
                                     onpointerdown: {
                                         let mid = message.id.clone();
-                                        move |_| {
+                                        move |e: PointerEvent| {
                                             let mid = mid.clone();
+                                            let point = e.client_coordinates();
+                                            swipe_start.set((point.x, point.y));
+                                            swipe_id.set(mid.clone());
+                                            swipe_delta.set(0.0);
                                             spawn(async move {
                                                 // Krótkie czekanie; puszczenie palca anuluje.
                                                 let mut eval = document::eval(
@@ -892,11 +913,38 @@ pub fn ChatWindow() -> Element {
                                             });
                                         }
                                     },
-                                    onpointerup: move |_| {
-                                        let _ = document::eval("window.__holdCancel = true;");
+                                    onpointermove: {
+                                        let mid = message.id.clone();
+                                        move |e: PointerEvent| {
+                                            if swipe_id() != mid {
+                                                return;
+                                            }
+                                            let point = e.client_coordinates();
+                                            let (start_x, start_y) = swipe_start();
+                                            let dx = point.x - start_x;
+                                            let dy = point.y - start_y;
+                                            // Poziomy gest w prawo wygrywa z pionowym przewijaniem.
+                                            if dx > 0.0 && dx.abs() > dy.abs() {
+                                                swipe_delta.set(dx.min(72.0));
+                                                let _ = document::eval("window.__holdCancel = true;");
+                                            }
+                                        }
+                                    },
+                                    onpointerup: {
+                                        let mid = message.id.clone();
+                                        move |_| {
+                                            let _ = document::eval("window.__holdCancel = true;");
+                                            if swipe_delta() > 48.0 {
+                                                actions_for.set(Some(mid.clone()));
+                                            }
+                                            swipe_delta.set(0.0);
+                                            swipe_id.set(String::new());
+                                        }
                                     },
                                     onpointerleave: move |_| {
                                         let _ = document::eval("window.__holdCancel = true;");
+                                        swipe_delta.set(0.0);
+                                        swipe_id.set(String::new());
                                     },
                                     if let Some(reply) = extensions.replies.get(&message.id) {
                                         div { class: "reply-quote",
@@ -1132,92 +1180,110 @@ pub fn ChatWindow() -> Element {
                                                 }
                                                 span { class: "meta-status", "{size_label(done)} / {size_label(total)}" }
                                             }
-                                        {
-                                            let mid_delete = message.id.clone();
-                                            let mid_reply = message.id.clone();
-                                            let mid_edit = message.id.clone();
-                                            let body_copy = message.body.clone();
-                                            let body_edit = message.body.clone();
-                                            let body_reply = message.body.clone();
-                                            let reply_name = if message.outgoing {
-                                                tid!("chats-you-prefix").to_string()
-                                            } else {
-                                                contact.name.clone()
-                                            };
-                                            let can_edit = message.outgoing && message.attachment.is_none();
-                                            rsx! {
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-copy"),
-                                                    title: tid!("chat-copy"),
-                                                    onclick: move |_| {
-                                                        let b64 = STANDARD.encode(body_copy.as_bytes());
-                                                        let _ = document::eval(&format!(
-                                                            "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
-                                                        ));
-                                                    },
-                                                    "⧉"
-                                                }
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("a11y-read-message"),
-                                                    title: tid!("a11y-read-message"),
-                                                    onclick: {
-                                                        let spoken = message.body.clone();
-                                                        move |_| speak(&spoken)
-                                                    },
-                                                    "🔊"
-                                                }
-                                                button {
-                                                    class: "msg-action",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-reply"),
-                                                    title: tid!("chat-reply"),
-                                                    onclick: {
-                                                        let mut reply_target = reply_target;
-                                                        move |_| {
-                                                            reply_target.set(Some(ReplyInfo {
-                                                                to: mid_reply.clone(),
-                                                                name: reply_name.clone(),
-                                                                snippet: short_text(&body_reply),
-                                                            }));
-                                                        }
-                                                    },
-                                                    "↪"
-                                                }
-                                                if can_edit {
-                                                    button {
-                                                        class: "msg-action",
-                                                        r#type: "button",
-                                                        aria_label: tid!("chat-edit"),
-                                                        title: tid!("chat-edit"),
-                                                        onclick: {
-                                                            let mut editing = editing;
-                                                            let mut edit_draft = edit_draft;
-                                                            move |_| {
-                                                                editing.set(Some(mid_edit.clone()));
-                                                                edit_draft.set(body_edit.clone());
-                                                            }
-                                                        },
-                                                        "✎"
-                                                    }
-                                                }
-                                                button {
-                                                    class: "msg-action danger",
-                                                    r#type: "button",
-                                                    aria_label: tid!("chat-delete-message"),
-                                                    title: tid!("chat-delete-message"),
-                                                    onclick: move |_| state.write().delete_message(&mid_delete),
-                                                    "✕"
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if let Some(message) = action_message {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| actions_for.set(None),
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title",
+                        if message.outgoing { {tid!("chats-you-prefix")} } else { "{contact.name}" }
+                    }
+                    div { class: "sheet-quote", "{short_text(&message.body)}" }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let body = message.body.clone();
+                            move |_| {
+                                let b64 = STANDARD.encode(body.as_bytes());
+                                let _ = document::eval(&format!(
+                                    "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
+                                ));
+                                actions_for.set(None);
+                            }
+                        },
+                        "⧉ " {tid!("chat-copy")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let spoken = message.body.clone();
+                            move |_| {
+                                speak(&spoken);
+                                actions_for.set(None);
+                            }
+                        },
+                        "🔊 " {tid!("a11y-read-message")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let mut reply_target = reply_target;
+                            let mid = message.id.clone();
+                            let name = if message.outgoing {
+                                tid!("chats-you-prefix").to_string()
+                            } else {
+                                contact.name.clone()
+                            };
+                            let snippet = short_text(&message.body);
+                            move |_| {
+                                reply_target.set(Some(ReplyInfo {
+                                    to: mid.clone(),
+                                    name: name.clone(),
+                                    snippet: snippet.clone(),
+                                }));
+                                actions_for.set(None);
+                            }
+                        },
+                        "↪ " {tid!("chat-reply")}
+                    }
+                    if message.outgoing && message.attachment.is_none() {
+                        button {
+                            class: "sheet-row",
+                            r#type: "button",
+                            onclick: {
+                                let mut editing = editing;
+                                let mut edit_draft = edit_draft;
+                                let mid = message.id.clone();
+                                let body = message.body.clone();
+                                move |_| {
+                                    editing.set(Some(mid.clone()));
+                                    edit_draft.set(body.clone());
+                                    actions_for.set(None);
+                                }
+                            },
+                            "✎ " {tid!("chat-edit")}
+                        }
+                    }
+                    button {
+                        class: "sheet-row danger",
+                        r#type: "button",
+                        onclick: {
+                            let id = message.id.clone();
+                            move |_| {
+                                state.write().delete_message(&id);
+                                actions_for.set(None);
+                            }
+                        },
+                        "✕ " {tid!("chat-delete-message")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: move |_| actions_for.set(None),
+                        {tid!("common-cancel")}
                     }
                 }
             }
@@ -2126,6 +2192,44 @@ async fn resize_image_fallback(bytes: Vec<u8>, mime: &str, target: usize) -> Opt
 
 /// Kompozytor wiadomości. Ma własny stan (tekst, emoji, błąd pliku), więc
 /// pisanie nie przerysowuje całej historii rozmowy - to realna oszczędność.
+/// Wspólna obsługa wybranych plików w kompozytorze: media i dowolne pliki
+/// idą tą samą drogą (bez limitu rozmiaru, obrazy kompresowane).
+fn picked_files(
+    evt: FormEvent,
+    contact_id: String,
+    is_self: bool,
+    state: Signal<State>,
+    mut file_error: Signal<bool>,
+) {
+    let files = evt.files();
+    spawn(async move {
+        for file in files {
+            let name = file.name();
+            let declared = guess_mime(&name, file.content_type().unwrap_or_default());
+            let Ok(bytes) = file.read_bytes().await else {
+                continue;
+            };
+            // Typ rozpoznany po zawartości wygrywa z systemowym.
+            let mime = sniff_mime(&bytes)
+                .map(str::to_string)
+                .unwrap_or(declared);
+            let _ = (&is_self, &mut file_error);
+            let mut bytes = bytes.to_vec();
+            let mut mime = mime;
+            if mime.starts_with("image/")
+                && mime != "image/gif"
+                && bytes.len() > 1_000_000
+                && let Some((small, small_mime)) =
+                    resize_image(bytes.clone(), &mime, 1_500_000).await
+            {
+                bytes = small;
+                mime = small_mime;
+            }
+            send_file_message(state, &contact_id, bytes, name, mime);
+        }
+    });
+}
+
 #[component]
 fn Composer(
     contact_id: String,
@@ -2137,6 +2241,7 @@ fn Composer(
     let state = use_context::<Signal<State>>();
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
+    let mut attach_sheet = use_signal(|| false);
     let mut file_error = use_signal(|| false);
     let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();
@@ -2178,6 +2283,24 @@ fn Composer(
                     span { class: "voice-live-hint", {tid!("chat-record-stop")} }
                 }
             } else {
+            button {
+                class: "icon-btn attach-btn",
+                r#type: "button",
+                aria_label: tid!("chat-attach"),
+                title: tid!("chat-attach"),
+                disabled: channel_readonly,
+                onclick: move |_| attach_sheet.set(!attach_sheet()),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    path { d: "M12 5v14M5 12h14" }
+                }
+            }
             div { class: "composer-input",
             textarea {
                 id: "chat-input",
@@ -2239,68 +2362,6 @@ fn Composer(
                 }
             }
             }
-            }
-            {
-                // input jest niewidoczną nakładką na etykietę: dotknięcie trafia
-                // prosto w niego (na Androidzie `click()` z JS nie ma gestu
-                // użytkownika i nie otwierał wyboru plików).
-                let disabled = channel_readonly;
-                rsx! {
-                label {
-                    class: "icon-btn attach-btn",
-                    aria_label: tid!("chat-attach"),
-                    title: tid!("chat-attach"),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "22",
-                        height: "22",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 6" }
-                    }
-                    input {
-                        id: "file-input",
-                        class: "attach-input",
-                        r#type: "file",
-                        disabled: disabled,
-                        onchange: {
-                        let cid = contact_id.clone();
-                        move |evt: FormEvent| {
-                            let files = evt.files();
-                            let cid = cid.clone();
-                            spawn(async move {
-                                let mut file_error = file_error;
-                                for file in files {
-                                    let name = file.name();
-                                    let declared = guess_mime(&name, file.content_type().unwrap_or_default());
-                                    if let Ok(bytes) = file.read_bytes().await {
-                                        // Typ rozpoznany po zawartości wygrywa z systemowym.
-                                        let mime = sniff_mime(&bytes)
-                                            .map(str::to_string)
-                                            .unwrap_or(declared);
-                                        // Bez limitu rozmiaru - duże pliki jadą kawałkami.
-                                        let _ = (&is_self, &mut file_error);
-                                        // Obrazy: najmniejszy format (AVIF/WebP/JPEG).
-                                        let mut bytes = bytes.to_vec();
-                                        let mut mime = mime;
-                                        if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
-                                            if let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 1_500_000).await {
-                                                bytes = small;
-                                                mime = small_mime;
-                                            }
-                                        }
-                                        send_file_message(state, &cid, bytes, name, mime);
-                                    }
-                                }
-                            });
-                        }
-                    },
-                }
-                }
-                }
             }
             if recording() || !can_send {
             button {
@@ -2392,6 +2453,79 @@ fn Composer(
                 }
                 span { class: "sr-only", {tid!("chat-send")} }
             }
+            }
+            if attach_sheet() {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| attach_sheet.set(false),
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title", {tid!("chat-attach")} }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "🖼 " {tid!("attach-media")}
+                    }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "📄 " {tid!("attach-file")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let on_send = on_send;
+                            move |_| {
+                                spawn(async move {
+                                    let mut eval = document::eval(
+                                        "if (!navigator.geolocation) { dioxus.send('ERR'); } else { navigator.geolocation.getCurrentPosition((pos) => dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude), () => dioxus.send('ERR'), { timeout: 8000 }); }"
+                                    );
+                                    let value = eval.recv::<String>().await.unwrap_or_default();
+                                    attach_sheet.set(false);
+                                    if value == "ERR" || value.is_empty() {
+                                        return;
+                                    }
+                                    let (lat, lon) = value.split_once(',').unwrap_or(("0", "0"));
+                                    on_send.call(format!(
+                                        "📍 https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
+                                    ));
+                                });
+                            }
+                        },
+                        "📍 " {tid!("attach-location")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: move |_| attach_sheet.set(false),
+                        {tid!("common-cancel")}
+                    }
+                }
             }
         }
     }

@@ -594,3 +594,7 @@ app-unlock = Odblokuj
 presence-online = Online
 presence-just-now = Ôstatnio online przed chwilōm
 presence-last-seen = Ôstatnio online { $time } tymu
+chats-mark-read = Zaznacz jako przeczytane
+attach-media = Zdjyńcie abo film
+attach-file = Plik
+attach-location = Lokalizacyjo

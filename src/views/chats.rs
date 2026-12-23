@@ -37,12 +37,17 @@ fn ChatRow(
     mls: bool,
     online: bool,
     on_open: EventHandler<String>,
+    on_hold: EventHandler<Contact>,
 ) -> Element {
     let id = contact.id.clone();
     let unread = contact.unread;
     let is_group = contact.is_group;
     let is_channel = contact.is_channel;
     let members = contact.members.len();
+    // Przytrzymanie wiersza otwiera arkusz akcji (jak w Messengerze).
+    let hold_contact = contact.clone();
+    let mut hold_gen = use_signal(|| 0u32);
+    let mut suppress_click = use_signal(|| false);
     let preview = last
         .as_ref()
         .map(|p| p.text.clone())
@@ -55,7 +60,30 @@ fn ChatRow(
             class: "row chat-row",
             role: "button",
             tabindex: "0",
-            onclick: move |_| on_open.call(id.clone()),
+            onpointerdown: move |_| {
+                let generation = hold_gen() + 1;
+                hold_gen.set(generation);
+                suppress_click.set(false);
+                let hold_contact = hold_contact.clone();
+                spawn(async move {
+                    let mut ev = document::eval(
+                        "setTimeout(() => dioxus.send('hold'), 450);",
+                    );
+                    if ev.recv::<String>().await.is_ok() && hold_gen() == generation {
+                        on_hold.call(hold_contact);
+                        suppress_click.set(true);
+                    }
+                });
+            },
+            onpointerup: move |_| hold_gen.set(hold_gen() + 1),
+            onpointerleave: move |_| hold_gen.set(hold_gen() + 1),
+            onclick: move |_| {
+                if suppress_click() {
+                    suppress_click.set(false);
+                    return;
+                }
+                on_open.call(id.clone());
+            },
             onkeydown: {
                 let id = contact.id.clone();
                 move |e: KeyboardEvent| {
@@ -100,6 +128,7 @@ fn ChatSection(
     contacts: Vec<Contact>,
     latest: HashMap<String, LastPreview>,
     mls_ids: Vec<String>,
+    on_hold: EventHandler<Contact>,
 ) -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut nav = use_navigation();
@@ -115,6 +144,7 @@ fn ChatSection(
                     mls: mls_ids.contains(&contact.id),
                     online: state.peek().is_online_contact(&contact.id),
                     contact: contact.clone(),
+                    on_hold,
                     on_open: move |id: String| {
                         state.write().mark_read(&id);
                         nav.open_chat(id);
@@ -528,7 +558,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 /// Zakładka Czaty: lista rozmów aktywnej tożsamości albo otwarty czat.
 #[component]
 pub fn Chats() -> Element {
-    let state = use_context::<Signal<State>>();
+    let mut state = use_context::<Signal<State>>();
     let mut nav = use_navigation();
     let mut adding = use_signal(|| false);
     let mut filter = use_signal(|| 0usize);
@@ -557,6 +587,10 @@ pub fn Chats() -> Element {
     };
     let self_contact = contacts.iter().find(|c| c.is_self).cloned();
     let invites = snapshot.extensions().invites;
+    // Arkusz akcji czatu trzymany na poziomie strony - wiersze mają
+    // content-visibility, które zawęża pozycjonowanie fixed do wiersza.
+    let mut sheet_contact = use_signal(|| Option::<Contact>::None);
+    let mut confirm_delete = use_signal(|| false);
 
     // Ostatnia wiadomość na kontakt liczona raz (O(n)) i bez załączników.
     let mut latest: HashMap<String, LastPreview> = HashMap::new();
@@ -724,19 +758,19 @@ pub fn Chats() -> Element {
                 // Domyślnie jak w Messengerze: jedna lista, najnowsze rozmowy
                 // na górze. Nagłówki sekcji mają sens tylko po filtrze.
                 if filter() == 0 {
-                    ChatSection { title: String::new(), contacts: filtered, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                    ChatSection { title: String::new(), contacts: filtered, latest: latest.clone(), mls_ids: mls_ids.clone(), on_hold: move |c| { sheet_contact.set(Some(c)); confirm_delete.set(false); } }
                 } else {
                     if !notes.is_empty() {
-                        ChatSection { title: tid!("chats-section-notes").to_string(), contacts: notes, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                        ChatSection { title: tid!("chats-section-notes").to_string(), contacts: notes, latest: latest.clone(), mls_ids: mls_ids.clone(), on_hold: move |c| { sheet_contact.set(Some(c)); confirm_delete.set(false); } }
                     }
                     if !channels.is_empty() {
-                        ChatSection { title: tid!("chats-section-channels").to_string(), contacts: channels, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                        ChatSection { title: tid!("chats-section-channels").to_string(), contacts: channels, latest: latest.clone(), mls_ids: mls_ids.clone(), on_hold: move |c| { sheet_contact.set(Some(c)); confirm_delete.set(false); } }
                     }
                     if !groups.is_empty() {
-                        ChatSection { title: tid!("chats-section-groups").to_string(), contacts: groups, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                        ChatSection { title: tid!("chats-section-groups").to_string(), contacts: groups, latest: latest.clone(), mls_ids: mls_ids.clone(), on_hold: move |c| { sheet_contact.set(Some(c)); confirm_delete.set(false); } }
                     }
                     if !people.is_empty() {
-                        ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone() }
+                        ChatSection { title: tid!("chats-section-people").to_string(), contacts: people, latest: latest.clone(), mls_ids: mls_ids.clone(), on_hold: move |c| { sheet_contact.set(Some(c)); confirm_delete.set(false); } }
                     }
                 }
                 div { class: "list-foot" }
@@ -954,6 +988,95 @@ pub fn Chats() -> Element {
                             circle { cx: "11", cy: "11", r: "7" }
                             path { d: "m20 20-3.5-3.5" }
                         }
+                    }
+                }
+            }
+
+            if let Some(contact) = sheet_contact() {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| {
+                        sheet_contact.set(None);
+                        confirm_delete.set(false);
+                    },
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title", "{contact.name}" }
+                    if contact.unread > 0 {
+                        button {
+                            class: "sheet-row",
+                            r#type: "button",
+                            onclick: {
+                                let id = contact.id.clone();
+                                move |_| {
+                                    state.write().mark_read(&id);
+                                    sheet_contact.set(None);
+                                }
+                            },
+                            "✓ " {tid!("chats-mark-read")}
+                        }
+                    }
+                    {
+                        let id = contact.id.clone();
+                        let blocked = state
+                            .peek()
+                            .extensions()
+                            .blocked
+                            .contains(&contact.id);
+                        rsx! {
+                            button {
+                                class: "sheet-row",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let mut extensions = state.peek().extensions();
+                                    if extensions.blocked.contains(&id) {
+                                        extensions.blocked.retain(|blocked| blocked != &id);
+                                    } else {
+                                        extensions.blocked.push(id.clone());
+                                    }
+                                    state.write().set_extensions(&extensions);
+                                },
+                                if blocked {
+                                    "🔓 " {tid!("contact-unblock")}
+                                } else {
+                                    "🚫 " {tid!("contact-block")}
+                                }
+                            }
+                        }
+                    }
+                    button {
+                        class: "sheet-row danger",
+                        r#type: "button",
+                        onclick: move |_| confirm_delete.set(true),
+                        "🗑 " {tid!("contacts-delete")}
+                    }
+                    if confirm_delete() {
+                        p { class: "sheet-confirm",
+                            {tid!("contacts-delete-confirm", name: contact.name.clone())}
+                        }
+                        button {
+                            class: "btn btn-danger",
+                            r#type: "button",
+                            onclick: {
+                                let id = contact.id.clone();
+                                move |_| {
+                                    state.write().remove_contact(&id);
+                                    sheet_contact.set(None);
+                                    confirm_delete.set(false);
+                                }
+                            },
+                            {tid!("common-delete")}
+                        }
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: move |_| {
+                            sheet_contact.set(None);
+                            confirm_delete.set(false);
+                        },
+                        {tid!("common-cancel")}
                     }
                 }
             }

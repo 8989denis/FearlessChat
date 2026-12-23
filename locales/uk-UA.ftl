@@ -559,3 +559,7 @@ app-unlock = Розблокувати
 presence-online = У мережі
 presence-just-now = Був(ла) в мережі щойно
 presence-last-seen = Був(ла) в мережі { $time } тому
+chats-mark-read = Позначити як прочитане
+attach-media = Фото або відео
+attach-file = Файл
+attach-location = Геопозиція
