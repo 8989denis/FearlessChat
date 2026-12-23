@@ -790,6 +790,7 @@ impl State {
     }
 
     /// Dodawaj wrażliwe dane do tożsamości (base64).
+    #[allow(dead_code)]
     pub fn add_sensitive_data(&mut self, label: &str, data: Vec<u8>) {
         self.sensitive_data.push(SensitiveData {
             label: label.to_string(),
@@ -798,6 +799,7 @@ impl State {
     }
 
     /// Usuń wrażliwe dane po etykiecie.
+    #[allow(dead_code)]
     pub fn remove_sensitive_data(&mut self, label: &str) {
         self.sensitive_data.retain(|d| d.label != label);
     }

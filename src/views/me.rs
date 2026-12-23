@@ -69,6 +69,26 @@ fn font_index(scale: u8) -> usize {
         .unwrap_or(2)
 }
 
+/// Nazwa materiału wyglądu (pusty = domyślny).
+fn extensions_material(state: &State) -> String {
+    state
+        .extensions()
+        .material
+        .unwrap_or_else(|| "default".to_string())
+}
+
+/// Mała ikona „i” - wyjaśnienie ustawienia w dymku po najechaniu
+/// lub przytrzymaniu (dotyk).
+#[component]
+fn InfoTip(text: String) -> Element {
+    rsx! {
+        span { class: "info-tip", tabindex: "0",
+            span { class: "info-dot", "i" }
+            span { class: "info-bubble", "{text}" }
+        }
+    }
+}
+
 /// Sekcje ustawień (zakładka Ja). Pierwsza pokazuje wszystko naraz.
 const SECTIONS: &[&str] = &[
     "settings-all",
@@ -97,9 +117,6 @@ pub fn Me() -> Element {
     let mut adding = use_signal(|| false);
     let mut new_name = use_signal(String::new);
     let mut confirm_delete = use_signal(|| Option::<String>::None);
-    let mut sens_label = use_signal(String::new);
-    let mut sens_value = use_signal(String::new);
-    let mut sens_saved = use_signal(|| false);
     let mut nav = use_navigation();
     let mut db_pw = use_signal(String::new);
     let mut db_pw2 = use_signal(String::new);
@@ -135,6 +152,7 @@ pub fn Me() -> Element {
     } else {
         accent.clone()
     };
+    let material = extensions_material(&snapshot);
     let accent_label = if accent.is_empty() {
         tid!("me-accent-default").to_string()
     } else {
@@ -210,6 +228,47 @@ pub fn Me() -> Element {
                     p { class: "page-sub", {tid!("me-settings-sub")} }
                 }
                 NetPill {}
+            }
+
+            // Duży kafelek konta - jak w Messengerze: kto jest zalogowany.
+            section { class: "account-card",
+                Avatar {
+                    name: identity.name.clone(),
+                    seed: identity.seed,
+                    size: "lg".to_string(),
+                }
+                div { class: "account-main",
+                    span { class: "account-name",
+                        "{identity.name}"
+                        if !identity.surname.is_empty() {
+                            " {identity.surname}"
+                        }
+                    }
+                    span { class: "account-sub",
+                        if identity.bio.is_empty() {
+                            {tid!("me-settings-sub")}
+                        } else {
+                            "{identity.bio}"
+                        }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
+                    aria_label: tid!("identity-edit-title"),
+                    title: tid!("identity-edit-title"),
+                    onclick: {
+                        let identity = identity.clone();
+                        move |_| {
+                            edit_id.set(identity.id.clone());
+                            edit_name.set(identity.name.clone());
+                            edit_surname.set(identity.surname.clone());
+                            edit_bio.set(identity.bio.clone());
+                            edit_open.set(true);
+                        }
+                    },
+                    "✎"
+                }
             }
 
             div { class: "settings-tabs", role: "tablist",
@@ -306,90 +365,6 @@ pub fn Me() -> Element {
                     }
                     p { class: "hint", {tid!("me-identities-hint")} }
                 }
-
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-sensitive")} }
-                        span { class: "tag", {tid!("me-sensitive-local")} }
-                    }
-                    p { class: "muted", {tid!("me-sensitive-hint")} }
-                    if snapshot.sensitive_data.is_empty() {
-                        p { class: "hint", {tid!("me-sensitive-empty")} }
-                    } else {
-                        div { class: "list",
-                            for item in snapshot.sensitive_data.clone() {
-                                div { key: "{item.label}", class: "row",
-                                    span { class: "file-glyph", "🔐" }
-                                    div { class: "row-main",
-                                        span { class: "row-name", "{item.label}" }
-                                        span { class: "row-sub", "•••••• ({item.data.len()} B)" }
-                                    }
-                                    button {
-                                        class: "icon-btn danger",
-                                        r#type: "button",
-                                        aria_label: tid!("common-delete"),
-                                        title: tid!("common-delete"),
-                                        onclick: {
-                                            let label = item.label.clone();
-                                            move |_| {
-                                                state.write().remove_sensitive_data(&label);
-                                            }
-                                        },
-                                        "✕"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    div { class: "form",
-                        div { class: "field-row",
-                            input {
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "40",
-                                placeholder: tid!("me-sensitive-label"),
-                                value: "{sens_label}",
-                                oninput: move |e| sens_label.set(e.value()),
-                            }
-                            input {
-                                class: "input",
-                                r#type: "password",
-                                maxlength: "120",
-                                placeholder: tid!("me-sensitive-value"),
-                                value: "{sens_value}",
-                                oninput: move |e| sens_value.set(e.value()),
-                            }
-                        }
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            disabled: sens_label().trim().is_empty() || sens_value().is_empty(),
-                            onclick: move |_| {
-                                let label = sens_label().trim().to_string();
-                                let value = sens_value();
-                                if label.is_empty() || value.is_empty() {
-                                    return;
-                                }
-                                state.write().add_sensitive_data(&label, value.into_bytes());
-                                sens_label.set(String::new());
-                                sens_value.set(String::new());
-                                sens_saved.set(true);
-                            },
-                            {tid!("me-sensitive-add")}
-                        }
-                        if sens_saved() {
-                            div { class: "ok-note toast",
-                                span { {tid!("common-saved")} }
-                                button {
-                                    class: "toast-close",
-                                    r#type: "button",
-                                    onclick: move |_| sens_saved.set(false),
-                                    "✕"
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // ---------- WYGLĄD ----------
@@ -397,8 +372,39 @@ pub fn Me() -> Element {
                 if section() == 0 {
                     h2 { class: "all-head", {tid!("settings-appearance")} }
                 }
+                // Podgląd na żywo: motyw, akcent, materiał i czcionka
+                // składają się na przykładowy czat - jak w Telegramie.
+                section { class: "card chat-preview-card",
+                    h2 { class: "section-title", {tid!("preview-title")} }
+                    div {
+                        class: "chat-preview theme-{theme.id()} material-{material}",
+                        style: "--accent: {accent_value}; font-size: {font_px}px;",
+                        div { class: "preview-head",
+                            Avatar {
+                                name: identity.name.clone(),
+                                seed: identity.seed,
+                                size: "sm".to_string(),
+                            }
+                            span { class: "preview-name", "{identity.name}" }
+                            span { class: "preview-dot" }
+                        }
+                        div { class: "preview-body",
+                            div { class: "bubble-row them",
+                                div { class: "bubble", {tid!("preview-them")} }
+                            }
+                            div { class: "bubble-row me",
+                                div { class: "bubble bubble-me", {tid!("preview-me")} }
+                            }
+                        }
+                        div { class: "preview-composer",
+                            span { class: "preview-input", {tid!("chat-placeholder")} }
+                            span { class: "preview-send", "➤" }
+                        }
+                    }
+                }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-theme")} }
+                    InfoTip { text: tid!("me-theme-hint").to_string() }
                     div { class: "theme-grid",
                         for item in Theme::ALL.iter().copied() {
                             button {
@@ -415,6 +421,7 @@ pub fn Me() -> Element {
                 }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-material")} }
+                    InfoTip { text: tid!("me-material-hint").to_string() }
                     p { class: "muted", {tid!("me-material-hint")} }
                     div { class: "chip-row",
                         for (value, key) in [("", "material-default"), ("matte", "material-matte"), ("glass", "material-glass"), ("frosted", "material-frosted"), ("noir", "material-noir")] {
@@ -437,6 +444,7 @@ pub fn Me() -> Element {
                 }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-accent")} }
+                    InfoTip { text: tid!("me-accent-hint").to_string() }
                     p { class: "muted", {tid!("me-accent-hint")} }
                     div { class: "color-row",
                         input {
@@ -457,6 +465,7 @@ pub fn Me() -> Element {
                 }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-font-size")} }
+                    InfoTip { text: tid!("me-font-size-hint").to_string() }
                     p { class: "muted", {tid!("me-font-size-hint")} }
                     div { class: "font-stepper",
                         button {
@@ -494,6 +503,7 @@ pub fn Me() -> Element {
                 }
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-language")} }
+                    InfoTip { text: tid!("me-language-hint").to_string() }
                     div { class: "lang-list",
                         // Domyślny: język urządzenia (desktop/Android), w nawiasie nazwa.
                         button {
@@ -837,6 +847,7 @@ pub fn Me() -> Element {
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("db-security")} }
+                    InfoTip { text: tid!("db-security-hint").to_string() }
                         if db_encrypted() {
                             span { class: "tag tag-ok", {tid!("db-status-encrypted")} }
                         } else {

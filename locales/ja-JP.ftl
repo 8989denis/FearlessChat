@@ -529,3 +529,8 @@ feedback-open-github = GitHubで開く
 
 contact-block = ブロック
 contact-unblock = ブロック解除
+
+preview-title = プレビュー
+preview-them = やあ！元気？
+preview-me = いいね – チャットはこんな感じになります。
+me-theme-hint = テーマはアプリ全体の色を変えます – 上のプレビューがすぐ反映されます。

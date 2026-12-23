@@ -151,3 +151,50 @@ fn App() -> Element {
         Shell {}
     }
 }
+
+#[cfg(test)]
+mod locale_tests {
+    use super::LOCALES;
+    use std::collections::BTreeSet;
+
+    /// Klucze wiadomości z pliku Fluent (`klucz = wartość`).
+    fn keys(source: &str) -> BTreeSet<String> {
+        source
+            .lines()
+            .filter_map(|line| {
+                let (key, _) = line.split_once(" = ")?;
+                let key = key.trim();
+                (!key.is_empty()
+                    && !key.starts_with('#')
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .then(|| key.to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_locale_has_the_same_keys() {
+        let files: Vec<_> = LOCALES
+            .files()
+            .filter(|file| file.path().extension().is_some_and(|ext| ext == "ftl"))
+            .collect();
+        assert!(files.len() >= 2, "locales are embedded");
+        let base_file = files
+            .iter()
+            .find(|file| file.path().ends_with("en-US.ftl"))
+            .expect("en-US.ftl exists");
+        let base = keys(base_file.contents_utf8().unwrap_or_default());
+        for file in files {
+            let other = keys(file.contents_utf8().unwrap_or_default());
+            let missing: Vec<_> = base.difference(&other).cloned().collect();
+            let extra: Vec<_> = other.difference(&base).cloned().collect();
+            assert!(
+                missing.is_empty() && extra.is_empty(),
+                "{}: missing {missing:?}, extra {extra:?}",
+                file.path().display()
+            );
+        }
+    }
+}
