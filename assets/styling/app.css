@@ -3911,13 +3911,16 @@ textarea::selection {
 /* Myśl: mały dymek w prawym górnym rogu, nie cały pasek ekranu. */
 .thought-bubble {
     position: absolute;
-    top: 0;
-    left: 68px;
+    top: 2px;
+    left: 34px;
     z-index: 2;
     max-width: min(46%, 220px);
     padding: 7px 12px;
     border-radius: 16px 16px 16px 4px;
-    background: var(--panel-2);
+    /* Naklejka na kółku: lekko przezroczyste tło jak w Messengerze. */
+    background: color-mix(in srgb, var(--panel-2) 82%, transparent);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     border: 1px solid var(--line-strong);
     color: var(--text);
     font-size: 12px;
@@ -3930,8 +3933,8 @@ textarea::selection {
 
 .thought-pop {
     position: absolute;
-    top: 0;
-    left: 68px;
+    top: 2px;
+    left: 34px;
     z-index: 3;
     display: flex;
     gap: 6px;
@@ -4054,4 +4057,22 @@ textarea::selection {
 
 .qr-wrap .btn {
     width: auto;
+}
+
+/* Bez widocznych pasków przewijania w polu tekstowym i poziomych listach -
+   pasek w środku pola wyglądał jak przypadkowa kreska. */
+.composer textarea,
+.chat-filters,
+.lang-list,
+.theme-grid,
+.stories {
+    scrollbar-width: none;
+}
+
+.composer textarea::-webkit-scrollbar,
+.chat-filters::-webkit-scrollbar,
+.lang-list::-webkit-scrollbar,
+.theme-grid::-webkit-scrollbar,
+.stories::-webkit-scrollbar {
+    display: none;
 }
