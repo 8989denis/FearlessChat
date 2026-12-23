@@ -1,4 +1,4 @@
-use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, story_frame};
+use crate::components::{Avatar, Modal, StoryAvatar, VerifiedBadge, icon, story_frame};
 use crate::state::{NetStatus, NET_STATUS, STORY_VIEWER};
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
@@ -41,8 +41,8 @@ fn ChatRow(
 ) -> Element {
     let id = contact.id.clone();
     let unread = contact.unread;
-    let is_group = contact.is_group;
-    let is_channel = contact.is_channel;
+    let is_group = contact.is_group();
+    let is_channel = contact.is_channel();
     let members = contact.members.len();
     // Przytrzymanie wiersza otwiera arkusz akcji (jak w Messengerze).
     let hold_contact = contact.clone();
@@ -269,7 +269,8 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     // Obwódki: pierwsza zawsze własna, potem wszyscy znajomi (z relacjami
     // najpierw, reszta dalej) - rząd przewija się w bok jak w Messengerze.
     let snapshot = state();
-    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool)> = Vec::new();
+    // (id, nazwa, seed awatara, relacje, online, wszystkie obejrzane)
+    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool, bool)> = Vec::new();
     let own: Vec<StoryMessage> = snapshot
         .active_stories(&self_id)
         .into_iter()
@@ -280,10 +281,10 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         .rev()
         .find(|s| story_frame(&s.body).is_none())
         .map(|s| s.body.clone());
-    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false));
+    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         for contact in snapshot.contacts_for(&identity_id) {
-            if contact.id == self_id || contact.is_group || contact.is_channel {
+            if contact.id == self_id || contact.is_collective() {
                 continue;
             }
             let items: Vec<StoryMessage> = snapshot
@@ -291,16 +292,18 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 .into_iter()
                 .cloned()
                 .collect();
+            let seen = !items.is_empty() && items.iter().all(|s| snapshot.story_seen(&s.id));
             rings.push((
                 contact.id.clone(),
                 contact.name.clone(),
                 contact.seed,
                 items,
                 crate::model::is_online(contact, &snapshot.extensions().presence),
+                seen,
             ));
         }
         // Stabilnie: relacje najpierw, potem reszta znajomych bez zmian kolejności.
-        rings.sort_by_key(|(_, _, _, items, _)| items.is_empty());
+        rings.sort_by_key(|(_, _, _, items, _, _)| items.is_empty());
     }
 
 
@@ -367,7 +370,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 }
             }
         div { class: "stories",
-            for (contact_id, name, seed, items, online) in rings.iter() {
+            for (contact_id, name, seed, items, online, seen) in rings.iter() {
                 {
                     let cid = contact_id.clone();
                     let frame = items
@@ -387,7 +390,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty && is_self { "story-ring add" } else if empty { "story-ring seen" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else if empty || *seen { "story-ring seen" } else { "story-ring" },
                             r#type: "button",
                             onclick: {
                                 let chat_id = contact_id.clone();
@@ -569,6 +572,26 @@ pub fn Chats() -> Element {
     let mut fab_open = use_signal(|| false);
     let mut invites_open = use_signal(|| false);
 
+    // Escape or losing window focus closes the invites panel - no explicit X.
+    use_hook(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                if (!window.__invitesWatch) {
+                    window.__invitesWatch = true;
+                    document.addEventListener('keydown', (e) => {
+                        if (e.key === 'Escape') dioxus.send('close');
+                    });
+                    window.addEventListener('blur', () => dioxus.send('close'));
+                }
+                "#
+            );
+            while eval.recv::<String>().await.is_ok() {
+                invites_open.set(false);
+            }
+        });
+    });
+
     if let Some(chat_id) = nav.chat()
         && state().contact(&chat_id).is_some() {
             return rsx! { ChatWindow {} };
@@ -621,15 +644,19 @@ pub fn Chats() -> Element {
         1 => contacts.iter().filter(|c| c.unread > 0).cloned().collect(),
         2 => contacts
             .iter()
-            .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+            .filter(|c| !c.is_self && !c.is_collective())
             .cloned()
             .collect(),
         3 => contacts
             .iter()
-            .filter(|c| c.is_group && !c.is_channel)
+            .filter(|c| c.kind() == crate::model::ContactType::Group)
             .cloned()
             .collect(),
-        4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),
+        4 => contacts
+            .iter()
+            .filter(|c| c.kind() == crate::model::ContactType::Channel)
+            .cloned()
+            .collect(),
         _ => contacts.clone(),
     };
     // Wpisywanie w okrągłej wyszukiwarce zawęża listę na żywo.
@@ -646,15 +673,19 @@ pub fn Chats() -> Element {
             .collect()
     };
     let notes: Vec<Contact> = filtered.iter().filter(|c| c.is_self).cloned().collect();
-    let channels: Vec<Contact> = filtered.iter().filter(|c| c.is_channel).cloned().collect();
+    let channels: Vec<Contact> = filtered
+        .iter()
+        .filter(|c| c.kind() == crate::model::ContactType::Channel)
+        .cloned()
+        .collect();
     let groups: Vec<Contact> = filtered
         .iter()
-        .filter(|c| c.is_group && !c.is_channel)
+        .filter(|c| c.kind() == crate::model::ContactType::Group)
         .cloned()
         .collect();
     let people: Vec<Contact> = filtered
         .iter()
-        .filter(|c| !c.is_self && !c.is_group && !c.is_channel)
+        .filter(|c| !c.is_self && !c.is_collective())
         .cloned()
         .collect();
     let mls_ids: Vec<String> = contacts
@@ -800,13 +831,6 @@ pub fn Chats() -> Element {
                 div { class: "notify-pop",
                     div { class: "notify-head",
                         span { class: "notify-title", {tid!("invites-title")} }
-                        button {
-                            class: "icon-btn",
-                            r#type: "button",
-                            aria_label: tid!("common-cancel"),
-                            onclick: move |_| invites_open.set(false),
-                            "✕"
-                        }
                     }
                     if invites.is_empty() {
                         p { class: "hint", {tid!("invites-empty")} }
@@ -858,6 +882,17 @@ pub fn Chats() -> Element {
                 }
             }
 
+            // Tapping outside the expanded actions closes the FABs.
+            if fab_open() || search_open() {
+                div {
+                    class: "fab-backdrop",
+                    onclick: move |_| {
+                        fab_open.set(false);
+                        search_open.set(false);
+                    },
+                }
+            }
+
             // Okrągłe akcje nad nawigacją: „+” rozwija grupę/kanał/kontakt,
             // lupa rozwija pole wyszukiwania w lewo od kółka.
             div { class: "chat-fabs",
@@ -868,20 +903,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("groups-new"),
                             onclick: move |_| creating.set(Some(false)),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                circle { cx: "9", cy: "8", r: "3.2" }
-                                path { d: "M2.8 20a6.2 6.2 0 0 1 12.4 0" }
-                                path { d: "M16 5.2a3.2 3.2 0 0 1 0 5.6" }
-                                path { d: "M18 14.4a6.2 6.2 0 0 1 3.2 5.6" }
-                            }
+                            {icon("group-plus", 20)}
                             span { class: "fab-tip", {tid!("groups-new")} }
                         }
                         button {
@@ -889,19 +911,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("channels-new"),
                             onclick: move |_| creating.set(Some(true)),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                path { d: "M4 10v4l11 5V5L4 10Z" }
-                                path { d: "M15 8.5a4 4 0 0 1 0 7" }
-                                path { d: "M18 6a7.5 7.5 0 0 1 0 12" }
-                            }
+                            {icon("channel-plus", 20)}
                             span { class: "fab-tip", {tid!("channels-new")} }
                         }
                         button {
@@ -909,19 +919,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("chats-add"),
                             onclick: move |_| adding.set(true),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                circle { cx: "10", cy: "8", r: "3.5" }
-                                path { d: "M3.5 20a6.5 6.5 0 0 1 13 0" }
-                                path { d: "M19 8v6M16 11h6" }
-                            }
+                            {icon("contact-plus", 20)}
                             span { class: "fab-tip", {tid!("chats-add")} }
                         }
                     }
@@ -930,16 +928,7 @@ pub fn Chats() -> Element {
                         r#type: "button",
                         aria_label: tid!("chats-add"),
                         onclick: move |_| fab_open.toggle(),
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "24",
-                            height: "24",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            path { d: "M12 5v14M5 12h14" }
-                        }
+                        {icon("plus", 24)}
                     }
                 }
                 div { class: "fab-row",
@@ -981,17 +970,7 @@ pub fn Chats() -> Element {
                                 });
                             }
                         },
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "22",
-                            height: "22",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            circle { cx: "11", cy: "11", r: "7" }
-                            path { d: "m20 20-3.5-3.5" }
-                        }
+                        {icon("search", 22)}
                     }
                 }
             }
@@ -1107,7 +1086,7 @@ fn GroupCreateModal(
                 .contacts_for(&identity.id)
                 .into_iter()
                 .filter(|c| {
-                    !c.is_self && !c.is_group && !c.is_channel && crate::crypto::is_ready(c)
+                    !c.is_self && !c.is_collective() && crate::crypto::is_ready(c)
                 })
                 .cloned()
                 .collect()

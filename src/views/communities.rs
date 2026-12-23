@@ -152,7 +152,7 @@ pub fn Communities() -> Element {
                 (
                     c.id.clone(),
                     c.name.clone(),
-                    c.is_channel,
+                    c.is_channel(),
                     c.seed,
                 )
             })

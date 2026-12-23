@@ -1778,11 +1778,6 @@ code {
     background: rgba(52, 211, 153, 0.08);
 }
 
-.nav-glyph {
-    font-size: 20px;
-    line-height: 1;
-}
-
 /* ---------- motywy: wybór ---------- */
 
 .theme-grid {
@@ -4658,6 +4653,8 @@ button:active,
     left: 8px;
     max-width: min(70%, 260px);
     padding: 8px 10px;
+}
+
 /* ---------- arkusz akcji po przytrzymaniu czatu ---------- */
 
 .chat-row {
@@ -4767,6 +4764,8 @@ button:active,
     padding: 4px 6px;
     font-size: 13px;
     color: var(--muted);
+}
+
 /* Wiersze arkusza załączników: cały wiersz to cel dotknięcia ukrytego
    pola pliku (Android wymaga gestu na samym input). */
 .sheet-file {
@@ -4869,4 +4868,18 @@ button:active,
     color: #fff;
     font-size: 11px;
     font-weight: 700;
+}
+
+/* Closes expanded FABs when tapping beside them (under the FABs themselves). */
+.fab-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 89;
+}
+
+/* Invisible layer behind the invites panel: tapping outside closes it. */
+.notify-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
 }
