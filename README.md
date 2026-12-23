@@ -5,6 +5,7 @@
 [![Dioxus](https://img.shields.io/badge/DIOXUS-0.7-664aff?style=for-the-badge)](https://dioxuslabs.com)
 [![Platforms](https://img.shields.io/badge/ANDROID%20%7C%20LINUX%20%7C%20WEB-10b981?style=for-the-badge)](https://github.com/8989denis/FearlessChat)
 [![CI](https://img.shields.io/github/actions/workflow/status/8989denis/FearlessChat/ci.yml?style=for-the-badge&label=CI)](https://github.com/8989denis/FearlessChat/actions)
+[![Sponsor](https://img.shields.io/badge/SPONSOR-8989denis-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/8989denis)
 
 **Private messaging that belongs to you.** Local-first: identities, contacts
 and history live on your device. Messages travel through the **Nym mixnet** and
@@ -124,6 +125,12 @@ privately.
 
 All contributions go through issues and pull requests - see
 [CONTRIBUTING.md](CONTRIBUTING.md). `main` is protected.
+
+## Support the project
+
+FearlessChat is built in the open. If it helps you, you can sponsor the work:
+**[github.com/sponsors/8989denis](https://github.com/sponsors/8989denis)** - guided
+by the FPS rule: *Freedom, Privacy & Safety*.
 
 ## License
 
