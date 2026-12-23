@@ -296,7 +296,7 @@ pub fn ChatWindow() -> Element {
     // trzymałby w pamięci wszystkie obejrzane obrazki i filmy.
     use_drop(|| {
         let _ = document::eval(
-            "try { if (window.__voiceRec && window.__voiceRec.state === 'recording') window.__voiceRec.stop(); } catch (e) {} if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; } if (window.__lbUrl) { URL.revokeObjectURL(window.__lbUrl); window.__lbUrl = null; }",
+            "try { if (window.__voiceRec && window.__voiceRec.state === 'recording') window.__voiceRec.stop(); } catch (e) {} if (window.__callStream) { window.__callStream.getTracks().forEach(t => t.stop()); window.__callStream = null; } if (window.__media) { for (const k in window.__media) URL.revokeObjectURL(window.__media[k]); window.__media = {}; } if (window.__lbUrl) { URL.revokeObjectURL(window.__lbUrl); window.__lbUrl = null; }",
         );
     });
 
@@ -573,7 +573,7 @@ pub fn ChatWindow() -> Element {
     // Odpowiedź (cytowanie) i edycja wiadomości.
     let mut reply_target = use_signal(|| Option::<ReplyInfo>::None);
     let mut editing = use_signal(|| Option::<String>::None);
-    let mut edit_draft = use_signal(String::new);
+    let edit_draft = use_signal(String::new);
 
     let send = Callback::new(move |raw: String| {
         // Bez limitu długości: długie wiadomości jadą mixnetem jako kawałki.
@@ -695,8 +695,17 @@ pub fn ChatWindow() -> Element {
                     (async () => {{
                         try {{
                             const stream = await navigator.mediaDevices.getUserMedia({{ audio: true, video: {want_video} }});
+                            window.__callStream = stream;
                             const v = document.getElementById('call-preview');
-                            if (v) {{ v.srcObject = stream; await v.play().catch(() => {{}}); }}
+                            if (!v) {{
+                                // Okno zamknięto, zanim zdążyliśmy podłączyć podgląd.
+                                stream.getTracks().forEach(t => t.stop());
+                                window.__callStream = null;
+                                dioxus.send('closed');
+                                return;
+                            }}
+                            v.srcObject = stream;
+                            await v.play().catch(() => {{}});
                             dioxus.send('ok');
                         }} catch (e) {{
                             dioxus.send('err:' + (e && e.message ? e.message : 'unknown'));
@@ -713,8 +722,9 @@ pub fn ChatWindow() -> Element {
                 });
             }
             None => {
+                // Element mógł już zniknąć z DOM - strumień trzymamy też globalnie.
                 let _ = document::eval(
-                    "document.getElementById('call-preview')?.srcObject?.getTracks().forEach(t => t.stop());",
+                    "if (window.__callStream) { window.__callStream.getTracks().forEach(t => t.stop()); window.__callStream = null; } document.getElementById('call-preview')?.srcObject?.getTracks().forEach(t => t.stop());",
                 );
             }
         }
