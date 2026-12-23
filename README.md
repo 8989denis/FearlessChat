@@ -16,7 +16,7 @@
 [![Release](https://www.shieldcn.dev/github/release/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/releases/latest)
 [![CI](https://www.shieldcn.dev/github/ci/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/actions/workflows/ci.yml?query=branch%3Astable)
 [![License](https://www.shieldcn.dev/github/license/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/blob/stable/LICENSE.md)
-[![Sponsor](https://img.shields.io/badge/SPONSOR-8989denis-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/8989denis)
+[![Sponsor](https://img.shields.io/badge/SPONSOR-Secure--Your--Soul-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Secure-Your-Soul)
 
 </div>
 
@@ -142,7 +142,7 @@ All contributions go through issues and pull requests - see
 ## Support the project
 
 FearlessChat is built in the open. If it helps you, you can sponsor the work:
-**[github.com/sponsors/8989denis](https://github.com/sponsors/8989denis)** - guided
+**[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)** - guided
 by the FPS rule: *Freedom, Privacy & Safety*.
 
 ## License
