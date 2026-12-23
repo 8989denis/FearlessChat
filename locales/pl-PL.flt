@@ -473,4 +473,8 @@ server-channel-readonly-hint = Tu pisze tylko właściciel.
 server-channel-text-hint = Piszą wszyscy członkowie.
 
 chat-delete-message = Usuń wiadomość
+chat-copy = Kopiuj
+chat-reply = Odpowiedz
+chat-edit = Edytuj
+chat-edited = edytowano
 common-saved = Zapisano
