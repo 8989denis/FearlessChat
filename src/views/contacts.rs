@@ -1,4 +1,3 @@
-use crate::clipboard::copy_text;
 use crate::components::{Avatar, Modal, NetPill, QRCode, VerifiedBadge};
 use crate::model::{Contact, State, short_address};
 use crate::nav::{Tab, use_navigation};
@@ -54,19 +53,7 @@ pub fn Contacts() -> Element {
                     if address.is_empty() {
                         p { class: "muted", {tid!("contacts-address-loading")} }
                     } else {
-                        code { class: "address-value", "{address}" }
                         p { class: "hint", {tid!("contacts-your-address-hint")} }
-                        div { class: "actions",
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "button",
-                                onclick: {
-                                    let value = invite.clone();
-                                    move |_| copy_text(&value)
-                                },
-                                {tid!("contacts-copy-address")}
-                            }
-                        }
                     }
                 }
                 if !invite.is_empty() {

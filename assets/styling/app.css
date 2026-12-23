@@ -4043,3 +4043,15 @@ textarea::selection {
     background: var(--panel);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
+
+/* Kod QR: przycisk zapisu pod grafiką, nie obok niej. */
+.qr-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.qr-wrap .btn {
+    width: auto;
+}

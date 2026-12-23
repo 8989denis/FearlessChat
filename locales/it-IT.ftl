@@ -82,7 +82,7 @@ contact-err-duplicate = Questo contatto esiste già in questa identità.
 
 # --- scopri / Iskra ---
 discover-title = Scopri
-discover-badge = Modulo Iskra • anteprima
+discover-badge = Modulo incontri • anteprima
 discover-demo-title = Incontri senza server centrale
 discover-demo-body = Sotto c'è un'anteprima funzionante del mazzo con profili demo. Nella versione completa i profili sono uno strato opzionale sopra l'identità, e match e chat passano dalla mixnet.
 discover-like = Mi piace
@@ -169,7 +169,7 @@ e2ee-retry = Riprova
 
 # --- hub servizi / scopri ---
 discover-hub-lead = Attiva i servizi che vuoi avere a portata di mano. La barra in basso cambia con loro.
-service-dating = Iskra (incontri)
+service-dating = Incontri
 service-dating-desc = Mazzo di profili, mi piace e match. Strato opzionale sopra la tua identità.
 service-social = Community
 service-social-desc = Profili pubblici, post e gruppi su protocolli aperti (Nostr / MLS).

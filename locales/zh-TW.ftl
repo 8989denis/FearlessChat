@@ -82,7 +82,7 @@ contact-err-duplicate = 此身分下已有這個聯絡人。
 
 # --- 探索 / Iskra ---
 discover-title = 探索
-discover-badge = Iskra 模組 • 預覽
+discover-badge = 交友模組・預覽
 discover-demo-title = 沒有中央伺服器的約會
 discover-demo-body = 下方是含示範資料的可用卡牌預覽。完整版中約會是身分之上的選用層，配對與聊天透過 mixnet 進行。
 discover-like = 喜歡
@@ -169,7 +169,7 @@ e2ee-retry = 重試
 
 # --- 服務中心 / 探索 ---
 discover-hub-lead = 啟用你想隨手使用的服務。底部列會隨之變化。
-service-dating = Iskra（約會）
+service-dating = 交友
 service-dating-desc = 資料卡牌、喜歡和配對。身分之上的選用層。
 service-social = 社群
 service-social-desc = 基於開放協定的公開資料、貼文和群組（Nostr / MLS）。
