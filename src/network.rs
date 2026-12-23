@@ -32,6 +32,21 @@ pub enum Kind {
     Invite = 5,
 }
 
+impl Kind {
+    /// Rodzaj z numeru (most web/relay przekazuje go jako liczbę).
+    #[cfg_attr(feature = "native", allow(dead_code))]
+    pub fn from_u8(value: u8) -> Option<Kind> {
+        match value {
+            1 => Some(Kind::Hello),
+            2 => Some(Kind::Welcome),
+            3 => Some(Kind::Mls),
+            4 => Some(Kind::Ping),
+            5 => Some(Kind::Invite),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub struct Envelope {

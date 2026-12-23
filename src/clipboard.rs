@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 
 /// Bezpieczny literał napisowy JavaScript (bez zależności od JSON).
-fn js_string(text: &str) -> String {
+pub(crate) fn js_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

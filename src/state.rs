@@ -75,7 +75,21 @@ pub fn send_mixnet_command(command: NetCommand) -> bool {
     }
     #[cfg(not(feature = "native"))]
     {
-        let _ = command;
+        use base64::Engine as _;
+        // Web: przekaż do mostu JS, który woła lokalny relay (axum + Nym).
+        #[allow(irrefutable_let_patterns)]
+        if let NetCommand::Send { to, kind, payload, from_name, .. } = command {
+            let payload = base64::engine::general_purpose::STANDARD.encode(&payload);
+            let script = format!(
+                "window.__relaySend && window.__relaySend({}, {}, {}, {});",
+                crate::clipboard::js_string(&to),
+                kind as u8,
+                crate::clipboard::js_string(&payload),
+                crate::clipboard::js_string(&from_name),
+            );
+            let _ = dioxus::prelude::document::eval(&script);
+            return true;
+        }
         false
     }
 }
@@ -161,7 +175,87 @@ pub fn init_network(state: Signal<State>, nav: Navigation) {
 
     #[cfg(not(feature = "native"))]
     {
-        let _ = (state, nav);
+        use base64::Engine as _;
+        let mut state = state;
+        // Web: mixnet przez lokalny serwer relay - most JS do HTTP/SSE.
+        dioxus::prelude::spawn(async move {
+            let mut eval = dioxus::prelude::document::eval(WEB_RELAY_JS);
+            while let Ok(message) = eval.recv::<String>().await {
+                let mut parts = message.split('\u{1}');
+                match parts.next() {
+                    Some("address") => {
+                        let address = parts.next().unwrap_or_default().to_string();
+                        if address.is_empty() {
+                            continue;
+                        }
+                        *NET_ADDRESS.write() = address.clone();
+                        if state().mixnet_address.as_deref() != Some(address.as_str()) {
+                            state.write().mixnet_address = Some(address);
+                        }
+                        *NET_STATUS.write() = NetStatus::Ready;
+                    }
+                    Some("status") => {
+                        *NET_STATUS.write() = if parts.next() == Some("ready") {
+                            NetStatus::Ready
+                        } else {
+                            NetStatus::WebPreview
+                        };
+                    }
+                    Some("incoming") => {
+                        let from = parts.next().map(str::to_string);
+                        let name = parts.next().map(str::to_string);
+                        let kind = parts
+                            .next()
+                            .and_then(|value| value.parse::<u8>().ok())
+                            .and_then(crate::network::Kind::from_u8);
+                        let payload = parts
+                            .next()
+                            .and_then(|value| base64::engine::general_purpose::STANDARD.decode(value).ok())
+                            .unwrap_or_default();
+                        let ts = parts.next().and_then(|value| value.parse::<i64>().ok());
+                        if let Some(kind) = kind {
+                            crate::messaging::handle_incoming(
+                                state, nav, from, name, kind, payload, ts,
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
         *NET_STATUS.write() = NetStatus::WebPreview;
     }
 }
+
+/// Most JS wersji web: wysyłka do lokalnego relay-a (axum + Nym) i strumień
+/// SSE z odebranymi kopertami. Pola rozdziela znak `\u{1}`.
+#[cfg(not(feature = "native"))]
+const WEB_RELAY_JS: &str = r#"
+(() => {
+    if (window.__relayBound) return;
+    window.__relayBound = true;
+    window.__relaySend = (to, kind, payload, fromName) => {
+        fetch('/api/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to, kind, payload, from_name: fromName }),
+        }).catch(() => {});
+    };
+    const source = new EventSource('/api/events');
+    source.onopen = () => dioxus.send('status\u0001ready');
+    source.onerror = () => dioxus.send('status\u0001error');
+    source.onmessage = (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'address') {
+                dioxus.send('address\u0001' + data.address);
+            } else if (data.type === 'incoming') {
+                dioxus.send(
+                    'incoming\u0001' + data.from + '\u0001' + data.name + '\u0001' +
+                    data.kind + '\u0001' + data.payload + '\u0001' + data.ts
+                );
+            }
+        } catch (e) {}
+    };
+})();
+"#;
