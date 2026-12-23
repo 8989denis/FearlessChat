@@ -1208,6 +1208,17 @@ pub fn ChatWindow() -> Element {
                                                 }}
                                             }
                                         }
+                                        if message.outgoing
+                                            && let Some((done, total)) = crate::state::SEND_PROGRESS().get(&message.id).copied() {
+                                                div {
+                                                    class: "send-progress",
+                                                    div {
+                                                        class: "send-progress-fill",
+                                                        style: "width: {done * 100 / total.max(1)}%;",
+                                                    }
+                                                }
+                                                span { class: "meta-status", "{size_label(done)} / {size_label(total)}" }
+                                            }
                                         {
                                             let mid_delete = message.id.clone();
                                             let mid_reply = message.id.clone();
@@ -1814,6 +1825,15 @@ async fn deliver_picked_file(
             .unwrap_or(false)
     };
     let _ = is_self_chat;
+    // Obrazy kompresujemy do najmniejszego formatu (AVIF/WebP/JPEG wybiera worker).
+    let (bytes, mime) = if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
+        match resize_image(bytes.clone(), &mime, 1_500_000).await {
+            Some((small, small_mime)) => (small, small_mime),
+            None => (bytes, mime),
+        }
+    } else {
+        (bytes, mime)
+    };
     send_file_message(state, &cid, bytes, name, mime);
 }
 
@@ -2186,7 +2206,16 @@ fn Composer(
                                             .unwrap_or(declared);
                                         // Bez limitu rozmiaru - duże pliki jadą kawałkami.
                                         let _ = (&is_self, &mut file_error);
-                                        send_file_message(state, &cid, bytes.to_vec(), name, mime);
+                                        // Obrazy: najmniejszy format (AVIF/WebP/JPEG).
+                                        let mut bytes = bytes.to_vec();
+                                        let mut mime = mime;
+                                        if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
+                                            if let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 1_500_000).await {
+                                                bytes = small;
+                                                mime = small_mime;
+                                            }
+                                        }
+                                        send_file_message(state, &cid, bytes, name, mime);
                                     }
                                 }
                             });
@@ -2287,6 +2316,18 @@ fn Composer(
     }
 }
 
+
+/// Rozmiar bajtów po ludzku (B/KB/MB/GB) - do postępu wysyłki.
+fn size_label(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
 
 /// Skrót tekstu do podglądu w dymku (pierwsze 500 znaków).
 fn short_text(text: &str) -> String {

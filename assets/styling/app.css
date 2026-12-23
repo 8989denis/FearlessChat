@@ -3866,3 +3866,19 @@ textarea::selection {
     font-size: 11px;
     word-break: break-all;
 }
+
+/* Postęp wysyłki pliku w dymku */
+.send-progress {
+    width: 84px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.send-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--grad);
+    transition: width 140ms ease;
+}

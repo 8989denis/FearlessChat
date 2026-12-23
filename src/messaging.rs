@@ -597,31 +597,53 @@ pub fn flush_pending(state: &mut Signal<State>, contact_id: &str) {
             })
             .collect()
     };
-    let name = my_name(&state());
-    for (message_id, payload) in pending {
-        let encoded = payload.encode();
-        // Duży plik nie mieści się w jednym pakiecie Sphinx - dzielimy go na
-        // kawałki; każdy szyfrujemy osobno, a status dostarczenia ustawia
-        // dopiero ostatni kawałek.
-        let chunks = split_into_chunks(&encoded);
-        let last = chunks.len() - 1;
-        for (index, chunk) in chunks.into_iter().enumerate() {
-            let payload = {
-                let mut guard = state.write();
-                match crypto::encrypt(&mut guard, &identity_id, contact_id, &chunk) {
-                    Ok(payload) => payload,
-                    Err(_) => return,
-                }
-            };
-            send_mixnet_command(NetCommand::Send {
-                message_id: (index == last).then(|| message_id.clone()),
-                to: address.clone(),
-                kind: Kind::Mls,
-                payload,
-                from_name: name.clone(),
-            });
-        }
+    if pending.is_empty() {
+        return;
     }
+    use std::sync::atomic::Ordering;
+    if SENDING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let name = my_name(&state());
+    let mut sender = *state;
+    let contact = contact_id.to_string();
+    // Wysyłka w tle: UI nie zamarza przy dużych plikach, a dymek pokazuje
+    // postęp (ile z całości już poszło).
+    spawn(async move {
+        for (message_id, payload) in pending {
+            let encoded = payload.encode();
+            let total = encoded.len() as u64;
+            // Duży plik nie mieści się w jednym pakiecie Sphinx - dzielimy go
+            // na kawałki; każdy szyfrujemy osobno, a status dostarczenia
+            // ustawia dopiero ostatni kawałek.
+            let chunks = split_into_chunks(&encoded);
+            let last = chunks.len() - 1;
+            let mut sent = 0u64;
+            for (index, chunk) in chunks.into_iter().enumerate() {
+                sent += chunk.len() as u64;
+                crate::state::SEND_PROGRESS
+                    .write()
+                    .insert(message_id.clone(), (sent, total));
+                let payload = {
+                    let mut guard = sender.write();
+                    match crypto::encrypt(&mut guard, &identity_id, &contact, &chunk) {
+                        Ok(payload) => payload,
+                        Err(_) => break,
+                    }
+                };
+                send_mixnet_command(NetCommand::Send {
+                    message_id: (index == last).then(|| message_id.clone()),
+                    to: address.clone(),
+                    kind: Kind::Mls,
+                    payload,
+                    from_name: name.clone(),
+                });
+                yield_thread().await;
+            }
+            crate::state::SEND_PROGRESS.write().remove(&message_id);
+        }
+        SENDING.store(false, Ordering::Relaxed);
+    });
 }
 
 /// Wysyła oczekujące wiadomości grupy.
@@ -1435,6 +1457,16 @@ fn push_chunk(key: &str, chunk: Chunk) -> Option<Vec<u8>> {
         return Some(full);
     }
     None
+}
+
+/// Wysyłka w tle już trwa? Kolejne flush-e wracają - wiadomości zostają
+/// w bazie i pójdą przy następnej okazji (bez dublowania kawałków).
+static SENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Oddaje sterowanie wątkowi UI między kawałkami (na web nie ma wysyłki).
+async fn yield_thread() {
+    #[cfg(feature = "native")]
+    tokio::task::yield_now().await;
 }
 
 /// Przetwarza odszyfrowany ładunek: tekst, plik albo kawałek dużej całości.
