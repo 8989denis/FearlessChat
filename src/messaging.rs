@@ -1310,6 +1310,11 @@ pub fn handle_incoming(
         }
     };
 
+    // Zablokowany kontakt: wiadomości są po cichu odrzucane.
+    if state.peek().extensions().blocked.contains(&contact_id) {
+        return;
+    }
+
     // Każda odebrana koperta = kontakt jest online (zielona kropka).
     crate::state::PRESENCE
         .write()

@@ -26,6 +26,33 @@ pub fn AddContactModal(
     let mut error = use_signal(|| Option::<&'static str>::None);
     let mut qr_error = use_signal(|| false);
 
+    // Plik z natywnego wyboru (most w Shell) - dekodujemy z niego kod QR.
+    use_effect(move || {
+        let Some((purpose, path, _, _)) = crate::state::PICKED_FILE() else {
+            return;
+        };
+        if purpose != "contact-qr-file" {
+            return;
+        }
+        *crate::state::PICKED_FILE.write() = None;
+        spawn(async move {
+            let mut address = address;
+            let mut qr_error = qr_error;
+            let mut error = error;
+            let Some(bytes) = crate::views::read_picked_file(path).await else {
+                return;
+            };
+            match decode_qr(&bytes) {
+                Some(text) => {
+                    address.set(crate::model::clean_invite(&text));
+                    error.set(None);
+                    qr_error.set(false);
+                }
+                None => qr_error.set(true),
+            }
+        });
+    });
+
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
         error.set(None);
@@ -81,6 +108,7 @@ pub fn AddContactModal(
                     label { class: "btn btn-ghost btn-sm attach-btn",
                         {tid!("contact-qr-load")}
                         input {
+                            id: "contact-qr-file",
                             class: "attach-input",
                             r#type: "file",
                             accept: "image/*",

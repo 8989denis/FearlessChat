@@ -526,3 +526,6 @@ feedback-body = 説明
 feedback-diagnostics = 診断情報を添付
 feedback-diagnostics-hint = バージョン・プラットフォーム・言語がレポートに追加されます。
 feedback-open-github = GitHubで開く
+
+contact-block = ブロック
+contact-unblock = ブロック解除

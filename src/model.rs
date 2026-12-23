@@ -469,6 +469,9 @@ pub struct Extensions {
     /// Znikające wiadomości: id kontaktu → czas życia w sekundach.
     #[serde(default)]
     pub disappearing: std::collections::HashMap<Id, u64>,
+    /// Zablokowane kontakty - ich wiadomości są odrzucane.
+    #[serde(default)]
+    pub blocked: Vec<Id>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w

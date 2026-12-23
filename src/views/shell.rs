@@ -163,6 +163,47 @@ pub fn Shell() -> Element {
 
     use_hook(move || crate::state::init_network(state, nav));
 
+    // Android: własny most plikowy z MainActivity. WebView na telefonie nie
+    // woła onShowFileChooser, więc klik na <input type=file> przejmujemy i
+    // otwieramy picker przez window.FearlessAndroid.pickFile(). Wybrany plik
+    // wraca ścieżką w katalogu aplikacji - do konsumenta po id pola
+    // (czat, tapeta, relacja, QR kontaktu) przez globalny PICKED_FILE.
+    use_hook(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__fileSink = (path, name, mime) =>
+                    dioxus.send((window.__filePurpose || 'file-input') + '' + path + '' + name + '' + mime);
+                if (!window.__filePickerBound && window.FearlessAndroid) {
+                    window.__filePickerBound = true;
+                    document.addEventListener('click', (event) => {
+                        const el = event.target;
+                        if (el && el.tagName === 'INPUT' && el.type === 'file') {
+                            event.preventDefault();
+                            window.__filePurpose = el.id || 'file-input';
+                            window.FearlessAndroid.pickFile(el.accept || '');
+                        }
+                    }, true);
+                }
+                "#,
+            );
+            while let Ok(picked) = eval.recv::<String>().await {
+                let mut parts = picked.split('\u{1}');
+                let (Some(purpose), Some(path), Some(name), Some(mime)) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                *crate::state::PICKED_FILE.write() = Some((
+                    purpose.to_string(),
+                    path.to_string(),
+                    name.to_string(),
+                    mime.to_string(),
+                ));
+            }
+        });
+    });
+
     // Linux: WebKitGTK domyślnie blokuje kamerę i mikrofon. Włączamy strumień
     // mediów i zezwalamy na żądanie uprawnienia - inaczej podgląd połączeń
     // kończy się komunikatem „Could not start camera/microphone”.

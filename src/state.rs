@@ -32,6 +32,9 @@ pub static NET_BYTES_RECEIVED: std::sync::atomic::AtomicU64 = std::sync::atomic:
 /// Ostatnie odezwanie się kontaktu (unix) - zielona kropka „online”.
 pub static PRESENCE: GlobalSignal<std::collections::HashMap<String, i64>> =
     Signal::global(std::collections::HashMap::new);
+/// Plik wybrany natywnym mostem: (id pola, ścieżka, nazwa, mime).
+pub static PICKED_FILE: GlobalSignal<Option<(String, String, String, String)>> =
+    Signal::global(|| None);
 /// Postęp wysyłki dużych plików: id wiadomości → (wysłane bajty, całość).
 pub static SEND_PROGRESS: GlobalSignal<std::collections::HashMap<String, (u64, u64)>> =
     Signal::global(std::collections::HashMap::new);
