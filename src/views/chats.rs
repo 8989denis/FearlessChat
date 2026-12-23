@@ -308,9 +308,11 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         .filter(|s| story_frame(&s.body).is_none())
                         .map(|s| s.body.clone());
                     rsx! {
-                        button {
+                        div {
                             key: "{contact_id}",
                             class: "story",
+                            button {
+                            class: if empty { "story-ring add" } else { "story-ring" },
                             r#type: "button",
                             onclick: move |_| {
                                 if is_self && empty {
@@ -319,8 +321,6 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                     *STORY_VIEWER.write() = Some((cid.clone(), 0));
                                 }
                             },
-                            div {
-                                class: if empty { "story-ring add" } else { "story-ring" },
                                 {
                                     match frame {
                                         Some((kind, url)) => rsx! {
@@ -339,17 +339,15 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                         },
                                     }
                                 }
-                                // „+” w rogu własnego kółka: można i dodać, i odczytać.
-                                if is_self {
-                                    span {
-                                        class: "story-add-badge",
-                                        role: "button",
-                                        onclick: move |e: Event<MouseData>| {
-                                            e.stop_propagation();
-                                            composer_open.set(true);
-                                        },
-                                        "+"
-                                    }
+                            }
+                            // Osobny przycisk: zawsze tworzy nową relację.
+                            if is_self {
+                                button {
+                                    class: "story-add-badge",
+                                    r#type: "button",
+                                    aria_label: tid!("story-new-title"),
+                                    onclick: move |_| composer_open.set(true),
+                                    "+"
                                 }
                             }
                             span { class: "story-name", "{shown_name}" }
