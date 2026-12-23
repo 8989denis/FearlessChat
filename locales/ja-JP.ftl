@@ -555,3 +555,6 @@ presence-online = オンライン
 presence-just-now = たった今オンライン
 presence-last-seen = { $time }前にオンライン
 chats-mark-read = 既読にする
+attach-media = 写真または動画
+attach-file = ファイル
+attach-location = 位置情報

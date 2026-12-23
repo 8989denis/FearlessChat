@@ -558,3 +558,6 @@ presence-online = Online
 presence-just-now = Visto por último agora
 presence-last-seen = Visto por último há { $time }
 chats-mark-read = Marcar como lido
+attach-media = Foto ou vídeo
+attach-file = Arquivo
+attach-location = Localização
