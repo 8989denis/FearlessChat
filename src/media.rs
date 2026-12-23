@@ -76,21 +76,31 @@ fn write_file(hash: &str, bytes: &[u8]) -> bool {
 }
 
 /// Faktyczne bajty załącznika: z bazy albo z pliku na dysku.
-pub fn resolve(attachment: &Attachment) -> Vec<u8> {
+///
+/// `None`, gdy plik zniknął albo nie zgadza się z referencją (rozmiar lub
+/// SHA-256) - wołający pokazuje wtedy brak załącznika, a nie puste bajty.
+pub fn resolve(attachment: &Attachment) -> Option<Vec<u8>> {
     match attachment.external_ref() {
         #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
-        Some((_, hash)) => read_file(hash).unwrap_or_default(),
+        Some((size, hash)) => {
+            let bytes = read_file(hash)?;
+            if bytes.len() as u64 != size || sha256_hex(&bytes).as_deref() != Some(hash) {
+                return None;
+            }
+            Some(bytes)
+        }
         #[cfg(any(target_arch = "wasm32", feature = "server"))]
-        Some(_) => Vec::new(),
-        None => attachment.data.clone(),
+        Some(_) => None,
+        None => Some(attachment.data.clone()),
     }
 }
 
 /// Kopia załącznika z doczytanymi bajtami (do wysyłki i zapisu na dysk).
-pub fn resolved(attachment: &Attachment) -> Attachment {
+/// `None` zostawia referencję bez zmian - nie wysyłamy pustego pliku.
+pub fn resolved(attachment: &Attachment) -> Option<Attachment> {
     let mut out = attachment.clone();
-    out.data = resolve(attachment);
-    out
+    out.data = resolve(attachment)?;
+    Some(out)
 }
 
 /// Przenosi duże załączniki z bazy na dysk (idempotentnie).
@@ -137,8 +147,9 @@ pub fn inline_all(state: &mut State) {
         if attachment.external_ref().is_none() {
             continue;
         }
-        let bytes = resolve(attachment);
-        if !bytes.is_empty() {
+        // Brak lub uszkodzony plik: referencja zostaje (do odzyskania), nie
+        // podmieniamy jej na puste bajty.
+        if let Some(bytes) = resolve(attachment) {
             attachment.data = bytes;
         }
     }
@@ -264,7 +275,7 @@ mod tests {
         assert!(attachment.external_ref().is_some());
         assert_eq!(attachment.size_bytes(), big.len() as u64);
         assert!(attachment.data.len() < 100);
-        assert_eq!(resolve(&attachment), big);
+        assert_eq!(resolve(&attachment), Some(big.clone()));
 
         // Drugie wywołanie nic nie robi (idempotentne).
         assert_eq!(externalize(&mut state), 0);
@@ -281,6 +292,49 @@ mod tests {
             .unwrap();
         assert!(attachment.external_ref().is_none());
         assert_eq!(attachment.data, big);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        unsafe { std::env::remove_var("SOULS_MEDIA_DIR") };
+    }
+
+    #[test]
+    fn missing_or_corrupted_media_resolves_to_none() {
+        use crate::model::Delivery;
+        let _guard = ENV_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("souls-media-integrity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // SAFETY: serializowane przez ENV_LOCK.
+        unsafe { std::env::set_var("SOULS_MEDIA_DIR", &dir) };
+
+        let good = vec![3u8; INLINE_LIMIT + 10];
+        let hash = sha256_hex(&good).expect("hash");
+        let mut state = State::default();
+        let id = state.add_message("i", "c", "plik", true, Delivery::Sent, None);
+        state.messages.iter_mut().find(|m| m.id == id).unwrap().attachment = Some(Attachment {
+            name: "big.bin".into(),
+            mime: "application/octet-stream".into(),
+            data: sentinel(good.len() as u64, &hash),
+        });
+        let attachment = state.messages.iter().find(|m| m.id == id).unwrap().attachment.clone().unwrap();
+
+        // Pliku nie ma - żadnych pustych bajtów.
+        assert_eq!(resolve(&attachment), None);
+        assert_eq!(resolved(&attachment), None);
+
+        // Plik jest, ale podmieniony (inna treść niż w referencji).
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(&hash), b"tampered").unwrap();
+        assert_eq!(resolve(&attachment), None);
+
+        // Eksport nie gubi referencji zepsutego media.
+        inline_all(&mut state);
+        let kept = state.messages.iter().find(|m| m.id == id).unwrap().attachment.clone().unwrap();
+        assert!(kept.external_ref().is_some());
+
+        // Właściwy plik wraca - rozmiar i hash się zgadzają.
+        std::fs::write(dir.join(&hash), &good).unwrap();
+        assert_eq!(resolve(&attachment), Some(good.clone()));
+        assert_eq!(resolved(&attachment).map(|a| a.data), Some(good));
 
         let _ = std::fs::remove_dir_all(&dir);
         unsafe { std::env::remove_var("SOULS_MEDIA_DIR") };

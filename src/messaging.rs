@@ -662,7 +662,10 @@ pub fn flush_pending(state: &mut Signal<State>, contact_id: &str) {
             .into_iter()
             .map(|m| {
                 let payload = match &m.attachment {
-                    Some(attachment) => ChatPayload::File(crate::media::resolved(attachment)),
+                    // Brak mediów: wysyłamy samą referencję, nie pusty plik.
+                    Some(attachment) => ChatPayload::File(
+                        crate::media::resolved(attachment).unwrap_or_else(|| attachment.clone()),
+                    ),
                     None => ChatPayload::Text(m.body.clone()),
                 };
                 (m.id.clone(), payload)

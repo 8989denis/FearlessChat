@@ -562,3 +562,4 @@ attach-media = Foto oder Video
 attach-file = Datei
 attach-location = Standort
 app-unlock-biometric = Mit Fingerabdruck entsperren
+media-unavailable = Anhang nicht verfügbar

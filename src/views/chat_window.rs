@@ -143,15 +143,16 @@ pub(crate) fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
 
 /// Bajty załącznika. Duży plik z dysku czytamy w osobnym wątku, żeby
 /// przewijanie historii z filmami nie zamrażało UI.
-async fn read_attachment(attachment: Attachment) -> Vec<u8> {
+async fn read_attachment(attachment: Attachment) -> Option<Vec<u8>> {
     if attachment.external_ref().is_none() {
-        return attachment.data;
+        return Some(attachment.data);
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         tokio::task::spawn_blocking(move || crate::media::resolve(&attachment))
             .await
-            .unwrap_or_default()
+            .ok()
+            .flatten()
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -232,8 +233,12 @@ pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
 }
 
 /// Otwiera plik w aplikacji systemowej (pobranie przez blob URL).
-fn download_file(attachment: &Attachment) {
-    let b64 = STANDARD.encode(&crate::media::resolve(attachment));
+/// Zapisuje załącznik przez blob URL. `false`, gdy mediów nie ma na dysku.
+fn download_file(attachment: &Attachment) -> bool {
+    let Some(bytes) = crate::media::resolve(attachment) else {
+        return false;
+    };
+    let b64 = STANDARD.encode(&bytes);
     let mime = safe_mime(&attachment.mime);
     let js = format!(
         r#"
@@ -256,6 +261,7 @@ fn download_file(attachment: &Attachment) {
         name = attachment.name,
     );
     let _ = document::eval(&js);
+    true
 }
 
 /// Otwarta rozmowa z jednym kontaktem. Wiadomości są per tożsamość i kontakt;
@@ -265,6 +271,8 @@ pub fn ChatWindow() -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut nav = use_navigation();
     let mut wall_error = use_signal(|| false);
+    // Załącznik, którego nie ma na dysku (albo jest uszkodzony).
+    let mut media_error = use_signal(|| false);
     let mut wallpaper_open = use_signal(|| false);
     let mut lightbox = use_signal(|| Option::<String>::None);
     let mut call_open = use_signal(|| Option::<&'static str>::None);
@@ -343,7 +351,10 @@ pub fn ChatWindow() -> Element {
         spawn(async move {
             for (id, mime, attachment) in media {
                 let bytes = read_attachment(attachment).await;
+                // Oznaczamy jako obsłużone także brak mediów - ponawianie
+                // odczytu zepsutego pliku przy każdym renderze nic nie da.
                 done.write().insert(id.clone());
+                let Some(bytes) = bytes else { continue };
                 let mime = safe_mime(&mime);
                 let b64 = STANDARD.encode(&bytes);
                 let js = format!(
@@ -744,7 +755,7 @@ pub fn ChatWindow() -> Element {
         if !attachment.mime.starts_with("image/") {
             return None;
         }
-        Some(data_url(&attachment.mime, &crate::media::resolve(attachment)))
+        crate::media::resolve(attachment).map(|bytes| data_url(&attachment.mime, &bytes))
     });
 
     // Wideo/audio w powiększeniu: data URL bywa czarny w WebView, więc
@@ -775,7 +786,7 @@ pub fn ChatWindow() -> Element {
             return;
         }
         spawn(async move {
-            let bytes = read_attachment(attachment).await;
+            let Some(bytes) = read_attachment(attachment).await else { return };
             // Podgląd mógł w międzyczasie zostać zamknięty albo zmieniony.
             if lightbox.peek().as_deref() != Some(mid.as_str()) {
                 return;
@@ -948,6 +959,18 @@ pub fn ChatWindow() -> Element {
                     }
                 }
             }
+            if media_error() {
+                div { class: "error small toast", style: "margin: 8px 16px 0;",
+                    span { {tid!("media-unavailable")} }
+                    button {
+                        class: "toast-close",
+                        r#type: "button",
+                        aria_label: tid!("common-close"),
+                        onclick: move |_| media_error.set(false),
+                        "✕"
+                    }
+                }
+            }
 
             div { class: "messages-wrap",
                 if let Some(url) = wall_video_url.as_ref() {
@@ -1080,7 +1103,8 @@ pub fn ChatWindow() -> Element {
                                                         | "py" | "sh" | "ini"
                                                 );
                                             let text_body = if is_text && attachment.size_bytes() <= 300_000 {
-                                                Some(String::from_utf8_lossy(&crate::media::resolve(attachment)).to_string())
+                                                crate::media::resolve(attachment)
+                                                    .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
                                             } else {
                                                 None
                                             };
@@ -1214,7 +1238,11 @@ pub fn ChatWindow() -> Element {
                                                             r#type: "button",
                                                             aria_label: tid!("chat-file-open"),
                                                             title: tid!("chat-file-open"),
-                                                            onclick: move |_| download_file(&download_copy),
+                                                            onclick: move |_| {
+                                                                if !download_file(&download_copy) {
+                                                                    media_error.set(true);
+                                                                }
+                                                            },
                                                             "⤓"
                                                         }
                                                     }
@@ -1855,12 +1883,16 @@ pub fn ChatWindow() -> Element {
                                             }
                                         }
                                         if mime.starts_with("image/") {
-                                            img {
-                                                id: "lightbox-media",
-                                                class: "lightbox-media",
-                                                style: "transform: scale({zoom()});",
-                                                src: "{lightbox_image().unwrap_or_default()}",
-                                                alt: "{attachment.name}",
+                                            if let Some(url) = lightbox_image() {
+                                                img {
+                                                    id: "lightbox-media",
+                                                    class: "lightbox-media",
+                                                    style: "transform: scale({zoom()});",
+                                                    src: "{url}",
+                                                    alt: "{attachment.name}",
+                                                }
+                                            } else {
+                                                p { class: "muted", {tid!("media-unavailable")} }
                                             }
                                         } else if mime.starts_with("video/") {
                                             video {
@@ -2961,6 +2993,7 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
     let state = use_context::<Signal<State>>();
     let mut category = use_signal(|| 0usize);
     let mut saved = use_signal(|| Option::<String>::None);
+    let mut save_error = use_signal(|| false);
 
     // Tylko referencje: modal pokazuje metadane, a bajty pliku czytamy
     // dopiero po kliknięciu „pobierz” - bez kopii buforów przy renderze.
@@ -3032,10 +3065,15 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
                                                 .iter()
                                                 .find(|m| m.id == message_id)
                                                 .and_then(|m| m.attachment.as_ref())
-                                                .map(crate::media::resolve)
-                                                .unwrap_or_default();
-                                            if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
-                                                saved.set(Some(path));
+                                                .and_then(crate::media::resolve);
+                                            match bytes {
+                                                Some(bytes) => {
+                                                    save_error.set(false);
+                                                    if let Some(path) = save_bytes(&save_name, &save_mime, &bytes) {
+                                                        saved.set(Some(path));
+                                                    }
+                                                }
+                                                None => save_error.set(true),
                                             }
                                         },
                                         {tid!("files-download")}
@@ -3048,6 +3086,9 @@ fn FilesModal(contact_id: String, on_close: EventHandler<()>) -> Element {
             }
             if let Some(path) = saved() {
                 p { class: "hint", {tid!("qr-saved", path: path)} }
+            }
+            if save_error() {
+                p { class: "error", {tid!("media-unavailable")} }
             }
         }
     }

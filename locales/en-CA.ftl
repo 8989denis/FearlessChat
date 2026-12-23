@@ -497,3 +497,4 @@ attach-media = Photo or video
 attach-file = File
 attach-location = Location
 app-unlock-biometric = Unlock with fingerprint
+media-unavailable = Attachment unavailable

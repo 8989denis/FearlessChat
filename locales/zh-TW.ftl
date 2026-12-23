@@ -559,3 +559,4 @@ attach-media = 照片或影片
 attach-file = 檔案
 attach-location = 位置
 app-unlock-biometric = 用指紋解鎖
+media-unavailable = 附件無法使用

@@ -599,3 +599,4 @@ attach-media = Zdjyńcie abo film
 attach-file = Plik
 attach-location = Lokalizacyjo
 app-unlock-biometric = Ôdblokuj ôdciskiem palca
+media-unavailable = Załącznik niydostympny
