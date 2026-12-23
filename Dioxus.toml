@@ -35,7 +35,6 @@ homepage = "https://securesouls.com"
 license = "AGPL-3.0-or-later"
 
 icon = [
-  "assets/favicon.ico",
   "assets/icons/32x32.png",
   "assets/icons/128x128.png",
   "assets/icons/256x256.png",
