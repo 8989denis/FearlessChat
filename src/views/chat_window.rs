@@ -241,6 +241,8 @@ pub fn ChatWindow() -> Element {
     let mut call_open = use_signal(|| Option::<&'static str>::None);
     let mut call_status = use_signal(|| "idle".to_string());
     let visible = use_signal(|| 40usize);
+    // Wyszukiwanie w otwartym czacie: Some(zapytanie) = pasek widoczny.
+    let mut chat_search = use_signal(|| Option::<String>::None);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -410,6 +412,16 @@ pub fn ChatWindow() -> Element {
     // (z załącznikami) przy każdym renderze.
     let snapshot = state.read();
     let messages: Vec<&ChatMessage> = snapshot.messages_for(&contact_id);
+    let messages: Vec<&ChatMessage> = match chat_search() {
+        Some(query) if !query.trim().is_empty() => {
+            let query = query.to_lowercase();
+            messages
+                .into_iter()
+                .filter(|m| m.body.to_lowercase().contains(&query))
+                .collect()
+        }
+        _ => messages,
+    };
     let total = messages.len();
     // Jak w Matrix: najnowsze od razu, starsze doczytujemy przyciskiem.
     let start = total.saturating_sub(visible());
@@ -698,6 +710,35 @@ pub fn ChatWindow() -> Element {
                 button {
                     class: "icon-btn",
                     r#type: "button",
+                    aria_label: tid!("search-title"),
+                    title: tid!("search-title"),
+                    onclick: move |_| {
+                        let opening = chat_search().is_none();
+                        chat_search.set(if opening { Some(String::new()) } else { None });
+                        if opening {
+                            spawn(async move {
+                                let _ = document::eval(
+                                    "setTimeout(() => { const el = document.getElementById('chat-search-input'); if (el) el.focus(); }, 60);",
+                                )
+                                .await;
+                            });
+                        }
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        circle { cx: "11", cy: "11", r: "7" }
+                        path { d: "m20 20-3.5-3.5" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
                     aria_label: tid!("transfer-export"),
                     title: tid!("transfer-export"),
                     onclick: move |_| export_open.set(true),
@@ -856,6 +897,25 @@ pub fn ChatWindow() -> Element {
                         muted: true,
                         loop: true,
                         playsinline: true,
+                    }
+                }
+                if let Some(query) = chat_search() {
+                    div { class: "chat-search",
+                        input {
+                            id: "chat-search-input",
+                            class: "input",
+                            r#type: "search",
+                            placeholder: tid!("search-messages"),
+                            value: "{query}",
+                            oninput: move |e| chat_search.set(Some(e.value())),
+                        }
+                        button {
+                            class: "icon-btn",
+                            r#type: "button",
+                            aria_label: tid!("common-close"),
+                            onclick: move |_| chat_search.set(None),
+                            "✕"
+                        }
                     }
                 }
                 div { class: "{messages_class}", id: "messages", style: "{messages_style}",
