@@ -1,0 +1,6 @@
+# Wymóg Androida 15+: natywne biblioteki muszą być wyrównane do 16 KB stron
+# pamięci (max-page-size), inaczej nie załadują się na urządzeniach z 16 KB
+# stronami. NDK r28 robi to domyślnie, ale nie każdy toolchain go używa -
+# wymuszamy jawnie dla wszystkich targetów Androida.
+[target.'cfg(target_os = "android")']
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
