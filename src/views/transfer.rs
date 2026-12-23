@@ -14,11 +14,13 @@ fn download_bytes(name: &str, bytes: &[u8]) {
             const arr = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
             const blob = new Blob([arr], {{ type: "application/octet-stream" }});
+            const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
+            a.href = url;
             a.download = {name:?};
             document.body.appendChild(a);
             a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
             a.remove();
         }})();
         "#
@@ -135,7 +137,9 @@ pub fn ImportModal(on_close: EventHandler<()>) -> Element {
     let mut error = use_signal(String::new);
     let mut imported_count = use_signal(|| Option::<usize>::None);
 
-    let chats: Vec<(String, String, usize)> = match decoded() {
+    // Czytamy przez referencję - `decoded()` klonowałby całą zaimportowaną bazę
+    // (z mediami) przy każdym renderze.
+    let chats: Vec<(String, String, usize)> = match &*decoded.read() {
         Some(db) => db
             .contacts
             .iter()
@@ -224,7 +228,7 @@ pub fn ImportModal(on_close: EventHandler<()>) -> Element {
                         onchange: read_file,
                     }
                     if !file_name().is_empty() {
-                        p { class: "hint", "{file_name} · {file_bytes().len()} B" }
+                        p { class: "hint", "{file_name} · {file_bytes.read().len()} B" }
                     }
                 }
                 div { class: "field",
@@ -252,7 +256,7 @@ pub fn ImportModal(on_close: EventHandler<()>) -> Element {
                         {tid!("transfer-decode")}
                     }
                 }
-                if decoded().is_some() {
+                if decoded.read().is_some() {
                     div { class: "field",
                         span { class: "eyebrow", {tid!("transfer-pick-chats")} }
                         div { class: "member-list",
@@ -263,10 +267,11 @@ pub fn ImportModal(on_close: EventHandler<()>) -> Element {
                                         label { key: "{id}", class: "check-row",
                                             input {
                                                 r#type: "checkbox",
-                                                checked: selected().contains(&id),
+                                                checked: selected.read().contains(&id),
                                                 onchange: move |e: FormEvent| {
                                                     if e.checked() {
-                                                        if !selected().contains(&cid) {
+                                                        let already = selected.peek().contains(&cid);
+                                                        if !already {
                                                             selected.write().push(cid.clone());
                                                         }
                                                     } else {
@@ -294,7 +299,7 @@ pub fn ImportModal(on_close: EventHandler<()>) -> Element {
                     button {
                         class: "btn btn-primary",
                         r#type: "button",
-                        disabled: decoded().is_none() || selected().is_empty(),
+                        disabled: decoded.read().is_none() || selected.read().is_empty(),
                         onclick: do_import,
                         {tid!("transfer-import-selected")}
                     }

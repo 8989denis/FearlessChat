@@ -141,6 +141,7 @@ pub fn Me() -> Element {
     let mut db_pw = use_signal(String::new);
     let mut db_pw2 = use_signal(String::new);
     let mut db_msg = use_signal(|| Option::<(bool, &'static str)>::None);
+    let mut db_error = use_signal(|| Option::<String>::None);
     let mut db_encrypted = use_signal(crate::store::is_encrypted);
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
@@ -183,15 +184,24 @@ pub fn Me() -> Element {
         accent.clone()
     };
 
-    let stats: Vec<(crate::model::Contact, usize, u64)> = snapshot
-        .contacts_for(&identity.id)
-        .into_iter()
-        .map(|contact| {
-            let (count, bytes) = snapshot.chat_stats(&contact.id);
-            (contact.clone(), count, bytes)
-        })
-        .collect();
-    let total_bytes: u64 = stats.iter().map(|(_, _, bytes)| *bytes).sum();
+    // Statystyki liczymy tylko wtedy, gdy sekcja „Dane” jest naprawdę widoczna
+    // - jedno przejście po wiadomościach zamiast skanowania ich per kontakt.
+    let (stats, total_bytes) = if section() == 4 {
+        let by_contact = snapshot.chat_stats_all();
+        let stats: Vec<(crate::model::Contact, usize, u64)> = snapshot
+            .contacts_for(&identity.id)
+            .into_iter()
+            .map(|contact| {
+                let (count, bytes) =
+                    by_contact.get(contact.id.as_str()).copied().unwrap_or((0, 0));
+                (contact.clone(), count, bytes)
+            })
+            .collect();
+        let total = stats.iter().map(|(_, _, bytes)| *bytes).sum();
+        (stats, total)
+    } else {
+        (Vec::new(), 0)
+    };
 
     let live_address = NET_ADDRESS();
     let address = if !live_address.is_empty() {
@@ -958,14 +968,26 @@ pub fn Me() -> Element {
                                 db_msg.set(Some((false, "db-mismatch")));
                                 return;
                             }
-                            let snapshot = state();
-                            if crate::store::set_password(&snapshot, Some(&pw)) {
-                                db_encrypted.set(true);
-                                db_pw.set(String::new());
-                                db_pw2.set(String::new());
-                                db_msg.set(Some((true, "db-saved")));
-                            } else {
-                                db_msg.set(Some((false, "db-failed")));
+                            let mut snapshot = state();
+                            // Media wracają do żywego stanu: po ustawieniu hasła
+                            // baza trzyma je w środku, więc pliki na dysku nie są
+                            // już potrzebne (a GC mógłby je skasować, podczas gdy
+                            // stan nadal by się do nich odwoływał).
+                            crate::media::inline_all(&mut snapshot);
+                            match crate::store::set_password(&snapshot, Some(&pw)) {
+                                Ok(()) => {
+                                    let mut state = state;
+                                    state.set(snapshot);
+                                    db_encrypted.set(true);
+                                    db_pw.set(String::new());
+                                    db_pw2.set(String::new());
+                                    db_error.set(None);
+                                    db_msg.set(Some((true, "db-saved")));
+                                }
+                                Err(error) => {
+                                    db_error.set(Some(error));
+                                    db_msg.set(Some((false, "db-failed")));
+                                }
                             }
                         },
                         div { class: "field-row",
@@ -989,6 +1011,9 @@ pub fn Me() -> Element {
                         if let Some((ok, key)) = db_msg() {
                             div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
                         }
+                        if let Some(error) = db_error() {
+                            div { class: "error", "{error}" }
+                        }
                         div { class: "actions",
                             button {
                                 class: "btn btn-soft btn-sm",
@@ -1001,9 +1026,16 @@ pub fn Me() -> Element {
                                     r#type: "button",
                                     onclick: move |_| {
                                         let snapshot = state();
-                                        if crate::store::set_password(&snapshot, None) {
-                                            db_encrypted.set(false);
-                                            db_msg.set(Some((true, "db-removed")));
+                                        match crate::store::set_password(&snapshot, None) {
+                                            Ok(()) => {
+                                                db_encrypted.set(false);
+                                                db_error.set(None);
+                                                db_msg.set(Some((true, "db-removed")));
+                                            }
+                                            Err(error) => {
+                                                db_error.set(Some(error));
+                                                db_msg.set(Some((false, "db-failed")));
+                                            }
                                         }
                                     },
                                     {tid!("db-remove")}

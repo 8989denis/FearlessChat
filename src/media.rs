@@ -179,12 +179,19 @@ pub fn gc(state: &State) {
             let Some(name) = name.to_str() else {
                 continue;
             };
+            // Zaszyfrowana baza trzyma media w środku - pliki obok niej są
+            // zbędne i nie mogą czekać 24 h w jawnym katalogu.
+            let max_age = if crate::store::has_session() {
+                0
+            } else {
+                24 * 3600
+            };
             let stale = entry
                 .metadata()
                 .and_then(|m| m.modified())
                 .ok()
                 .and_then(|t| now.duration_since(t).ok())
-                .map(|age| age.as_secs() > 24 * 3600)
+                .map(|age| age.as_secs() > max_age)
                 .unwrap_or(false);
             let referenced = used.contains(name);
             if !referenced && stale {

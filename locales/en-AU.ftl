@@ -337,6 +337,10 @@ db-status-encrypted = Encrypted
 chats-empty-title = All quiet…
 common-back = Back
 chat-last-seen = { $minutes ->
+    [0] Active just now
+    [1] Active a minute ago
+   *[other] Active { $minutes } minutes ago
+}
 transfer-no-file = Pick a file first.
 contact-note-ph = Note (optional)
 chat-zoom-in = Zoom in
@@ -365,6 +369,9 @@ story-body-ph = What do you want to show for a while?
 update-available = Version {$version} is available.
 contacts-empty = No contacts in this identity yet. Add someone by their Nym address or let them scan your QR code.
 me-stats-line = { $count ->
+    [one] { $count } message • { $size }
+   *[other] { $count } messages • { $size }
+}
 nav-discover = Discover
 chats-filter-all = All
 net-error = No mixnet connection
