@@ -41,7 +41,7 @@ try {
     const __wasmBytes = Uint8Array.from(atob('${btoa(bin)}'), (c) => c.charCodeAt(0));
     initSync(__wasmBytes);
     self.onmessage = (event) => {
-      const out = compress_image(new Uint8Array(event.data.bytes), event.data.target);
+      const out = compress_image(new Uint8Array(event.data.bytes), event.data.target, event.data.avif);
       self.postMessage({ buffer: out.buffer }, [out.buffer]);
     };
   `;
