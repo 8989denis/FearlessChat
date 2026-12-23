@@ -284,17 +284,32 @@ pub fn Shell() -> Element {
                             if ((window.__lockTimeout || 0) > 0) dioxus.send('lock');
                         }
                     });
+                    // Every 4 s: maybe lock after idle time; every 2 min: a
+                    // presence probe for the open conversation.
+                    window.__presenceTicks = 0;
                     window.__lockWatch = setInterval(() => {
                         const timeout = window.__lockTimeout || 0;
                         if (timeout > 0 && Date.now() - window.__lastActivity > timeout * 1000) {
                             dioxus.send('lock');
                         }
+                        window.__presenceTicks = (window.__presenceTicks + 1) % 30;
+                        if (window.__presenceTicks === 0) dioxus.send('presence');
                     }, 4000);
                 }
                 "#
             );
-            while eval.recv::<String>().await.is_ok() {
-                nav.app_locked.set(true);
+            while let Ok(event) = eval.recv::<String>().await {
+                match event.as_str() {
+                    "presence" => {
+                        if nav.app_locked() || !crate::state::NET_STATUS().is_ready() {
+                            continue;
+                        }
+                        if let Some(chat_id) = nav.chat() {
+                            crate::messaging::ping_presence(state, &chat_id);
+                        }
+                    }
+                    _ => nav.app_locked.set(true),
+                }
             }
         });
     });
