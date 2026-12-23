@@ -290,6 +290,16 @@ me-sensitive-add = Save locally
 
 # --- privacy switches ---
 me-controls = Controls
+me-accessibility = Accessibility
+a11y-enter-sends = Enter sends the message
+a11y-enter-sends-hint = When off, Enter inserts a new line (Shift+Enter always does).
+a11y-read-aloud = Read messages aloud
+a11y-read-message = Read aloud
+a11y-read-aloud-hint = New messages are spoken with the system speech synthesis.
+a11y-high-contrast = High contrast
+a11y-high-contrast-hint = Stronger colors and borders.
+a11y-large-targets = Larger buttons
+a11y-large-targets-hint = Bigger touch targets for people with motor limitations.
 privacy-block-gifs = Block GIFs from strangers
 privacy-block-gifs-hint = GIFs from people outside your contacts show as a plain link (protection against media-based attacks).
 privacy-reduce-motion = Reduce motion

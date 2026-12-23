@@ -442,6 +442,24 @@ pub struct Extensions {
     /// id wiadomości → czas edycji (znacznik „edytowano”).
     #[serde(default)]
     pub edited: std::collections::HashMap<Id, i64>,
+    /// Czy Enter wysyła wiadomość (None = domyślnie zależnie od platformy).
+    #[serde(default)]
+    pub enter_sends: Option<bool>,
+    /// Czytanie wiadomości na głos (osoby niewidome).
+    #[serde(default)]
+    pub read_aloud: Option<bool>,
+    /// Wysoki kontrast.
+    #[serde(default)]
+    pub high_contrast: Option<bool>,
+    /// Większe cele dotykowe.
+    #[serde(default)]
+    pub large_targets: Option<bool>,
+}
+
+/// Domyślne zachowanie Enter: na komputerze wysyła, na telefonie robi nową
+/// linię (klawiatura ekranowa ma osobny przycisk wysyłania).
+pub fn enter_sends_default() -> bool {
+    !cfg!(any(target_os = "android", target_os = "ios"))
 }
 
 /// Co wiadomość cytuje – do wyświetlenia bloku odpowiedzi nad treścią.

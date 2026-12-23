@@ -134,6 +134,7 @@ pub fn Me() -> Element {
 
     // 0 = „Wszystko”: pokazuje każdą sekcję po kolei.
     let show = move |n: usize| section() == 0 || section() == n;
+    let extensions = snapshot.extensions();
 
     let add = move |evt: FormEvent| {
         evt.prevent_default();
@@ -501,6 +502,86 @@ pub fn Me() -> Element {
                             class: "switch",
                             checked: snapshot.compact,
                             onchange: move |e: FormEvent| state.write().compact = e.checked(),
+                        }
+                    }
+                }
+
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-accessibility")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-enter-sends")} }
+                            span { class: "row-sub", {tid!("a11y-enter-sends-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.enter_sends.unwrap_or_else(crate::model::enter_sends_default),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.enter_sends = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-read-aloud")} }
+                            span { class: "row-sub", {tid!("a11y-read-aloud-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.read_aloud.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.read_aloud = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-high-contrast")} }
+                            span { class: "row-sub", {tid!("a11y-high-contrast-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.high_contrast.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.high_contrast = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-large-targets")} }
+                            span { class: "row-sub", {tid!("a11y-large-targets-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.large_targets.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.large_targets = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
                         }
                     }
                 }

@@ -292,6 +292,16 @@ me-sensitive-add = Zapisz lokalnie
 
 # --- przełączniki prywatności ---
 me-controls = Kontrola
+me-accessibility = Dostępność
+a11y-enter-sends = Enter wysyła wiadomość
+a11y-enter-sends-hint = Gdy wyłączone, Enter robi nową linię (Shift+Enter zawsze).
+a11y-read-aloud = Czytaj wiadomości na głos
+a11y-read-message = Czytaj na głos
+a11y-read-aloud-hint = Nowe wiadomości są wypowiadane przez syntezę mowy systemu.
+a11y-high-contrast = Wysoki kontrast
+a11y-high-contrast-hint = Mocniejsze kolory i obramowania.
+a11y-large-targets = Większe przyciski
+a11y-large-targets-hint = Większe cele dotykowe dla osób z ograniczeniami ruchu.
 privacy-block-gifs = Blokuj GIF-y od obcych
 privacy-block-gifs-hint = GIF-y od osób spoza Twoich kontaktów pokażą się jako zwykły link (ochrona przed atakami przez media).
 privacy-reduce-motion = Ogranicz animacje

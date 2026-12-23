@@ -153,6 +153,9 @@ pub fn Shell() -> Element {
     let theme = state().theme;
     let accent = state().accent.clone();
     let reduce_motion = state().reduce_motion;
+    let extensions = state().extensions();
+    let high_contrast = extensions.high_contrast.unwrap_or(false);
+    let large_targets = extensions.large_targets.unwrap_or(false);
     let compact = state().compact;
     let font_scale = match state().font_scale {
         0 => 100,
@@ -166,8 +169,10 @@ pub fn Shell() -> Element {
         root_style.push_str(&format!("zoom: {};", font_scale as f64 / 100.0));
     }
     let extra_class = format!(
-        "{}{}",
+        "{}{}{}{}",
         if reduce_motion { " reduce-motion" } else { "" },
+        if high_contrast { " high-contrast" } else { "" },
+        if large_targets { " large-targets" } else { "" },
         if compact { " compact" } else { "" }
     );
 

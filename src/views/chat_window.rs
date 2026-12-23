@@ -159,6 +159,14 @@ async fn read_attachment(attachment: Attachment) -> Vec<u8> {
     }
 }
 
+/// Czyta tekst na głos syntezą mowy systemu (bez zależności).
+fn speak(text: &str) {
+    let b64 = STANDARD.encode(text.as_bytes());
+    let _ = document::eval(&format!(
+        "(() => {{ const text = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (window.speechSynthesis) {{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }} }})();"
+    ));
+}
+
 /// Typ nagrania głosowego po nagłówku bajtów (WebM/Ogg/MP4).
 fn audio_mime(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
@@ -454,6 +462,29 @@ pub fn ChatWindow() -> Element {
         if !self_chat {
             // Wyśle od razu (jeśli MLS gotowy) albo po ustanowieniu grupy.
             messaging::ensure_handshake(state, &cid);
+        }
+    });
+
+    // Czytanie na głos nowych wiadomości przychodzących (osoby niewidome).
+    let mut last_spoken = use_signal(String::new);
+    use_effect(move || {
+        if !state.peek().extensions().read_aloud.unwrap_or(false) {
+            return;
+        }
+        let cid = nav.chat().unwrap_or_default();
+        let latest = state
+            .read()
+            .messages
+            .iter()
+            .filter(|m| m.contact_id == cid && !m.outgoing)
+            .last()
+            .map(|m| (m.id.clone(), m.body.clone()));
+        let Some((id, body)) = latest else {
+            return;
+        };
+        if last_spoken() != id {
+            last_spoken.set(id);
+            speak(&body);
         }
     });
 
@@ -986,6 +1017,17 @@ pub fn ChatWindow() -> Element {
                                                         ));
                                                     },
                                                     "⧉"
+                                                }
+                                                button {
+                                                    class: "msg-action",
+                                                    r#type: "button",
+                                                    aria_label: tid!("a11y-read-message"),
+                                                    title: tid!("a11y-read-message"),
+                                                    onclick: {
+                                                        let spoken = message.body.clone();
+                                                        move |_| speak(&spoken)
+                                                    },
+                                                    "🔊"
                                                 }
                                                 button {
                                                     class: "msg-action",
@@ -1647,9 +1689,18 @@ fn Composer(
                     );
                 },
                 onkeydown: move |e| {
-                    // Enter wysyła, Shift+Enter (i Enter na klawiaturze ekranowej
-                    // przy włączonym trybie wielolinijkowym) wstawia nową linię.
-                    if e.key() == Key::Enter && !e.modifiers().contains(Modifiers::SHIFT) {
+                    // Enter zachowuje się jak w ustawieniach: domyślnie wysyła
+                    // na komputerze, a na telefonie robi nową linię.
+                    // Shift+Enter zawsze wstawia nową linię.
+                    let enter_sends = state
+                        .peek()
+                        .extensions()
+                        .enter_sends
+                        .unwrap_or_else(crate::model::enter_sends_default);
+                    if e.key() == Key::Enter
+                        && !e.modifiers().contains(Modifiers::SHIFT)
+                        && enter_sends
+                    {
                         e.prevent_default();
                         if can_send {
                             on_send.call(draft());
@@ -1681,10 +1732,14 @@ fn Composer(
                     circle { cx: "15", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
                 }
             }
-            if !is_group {
+            {
+                // input jest niewidoczną nakładką na etykietę: dotknięcie trafia
+                // prosto w niego (na Androidzie `click()` z JS nie ma gestu
+                // użytkownika i nie otwierał wyboru plików).
+                let disabled = channel_readonly;
+                rsx! {
                 label {
-                    class: "icon-btn",
-                    r#for: "file-input",
+                    class: "icon-btn attach-btn",
                     aria_label: tid!("chat-attach"),
                     title: tid!("chat-attach"),
                     svg {
@@ -1698,12 +1753,12 @@ fn Composer(
                         stroke_linejoin: "round",
                         path { d: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 6" }
                     }
-                }
-                input {
-                    id: "file-input",
-                    r#type: "file",
-                    style: "display: none;",
-                    onchange: {
+                    input {
+                        id: "file-input",
+                        class: "attach-input",
+                        r#type: "file",
+                        disabled: disabled,
+                        onchange: {
                         let cid = contact_id.clone();
                         move |evt: FormEvent| {
                             let files = evt.files();
@@ -1743,6 +1798,8 @@ fn Composer(
                             });
                         }
                     },
+                }
+                }
                 }
             }
             button {
