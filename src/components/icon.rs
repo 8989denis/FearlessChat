@@ -99,6 +99,17 @@ pub fn icon(name: &str, size: u32) -> Element {
         "plus" => rsx! {
             path { d: "M12 5v14M5 12h14" }
         },
+        "send" => rsx! {
+            path { d: "M21 3 3 10.5l6.5 2.5L12 19.5 21 3z" }
+            path { d: "m9.5 13 5-5" }
+        },
+        "trash" => rsx! {
+            path { d: "M4 7h16" }
+            path { d: "M9.5 7V4.5h5V7" }
+            path { d: "m6.5 7 1 13h9l1-13" }
+            path { d: "M10 11v5" }
+            path { d: "M14 11v5" }
+        },
         "search" => rsx! {
             circle { cx: "11", cy: "11", r: "7" }
             path { d: "m20 20-3.5-3.5" }

@@ -309,9 +309,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 
     rsx! {
         div { class: "stories-wrap",
-            // Myśl w dymku w prawym górnym rogu (jedna na raz).
+            // Thought bubble: writing happens inside the bubble itself.
             if thought_open() {
-                div { class: "thought-pop",
+                div { class: "thought-pop editing",
                     input {
                         class: "input thought-input",
                         r#type: "text",
@@ -332,8 +332,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         },
                     }
                     button {
-                        class: "btn btn-primary btn-sm",
+                        class: "thought-action thought-send",
                         r#type: "button",
+                        aria_label: tid!("thought-send"),
                         disabled: thought().trim().is_empty(),
                         onclick: {
                             let state = state;
@@ -347,14 +348,17 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 thought_open.set(false);
                             }
                         },
-                        {tid!("thought-send")}
+                        {icon("send", 16)}
                     }
                     button {
-                        class: "icon-btn",
+                        class: "thought-action thought-trash",
                         r#type: "button",
                         aria_label: tid!("common-close"),
-                        onclick: move |_| thought_open.set(false),
-                        "✕"
+                        onclick: move |_| {
+                            thought.set(String::new());
+                            thought_open.set(false);
+                        },
+                        {icon("trash", 16)}
                     }
                 }
             } else {
@@ -434,8 +438,10 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 }
                             }
                             span { class: "story-name", "{shown_name}" }
+                            // A thought is a sticker on the avatar, not a
+                            // separate line in the stories row.
                             if let Some(text) = latest_thought {
-                                span { class: "story-thought", "{text}" }
+                                span { class: "story-thought-sticker", "{text}" }
                             }
                         }
                     }

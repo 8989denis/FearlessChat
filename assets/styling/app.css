@@ -4909,3 +4909,81 @@ button:active,
     background: transparent;
     border-color: transparent;
 }
+
+/* Thought editor: the bubble itself becomes the writing row. */
+.thought-pop.editing {
+    top: 2px;
+    left: 34px;
+    width: min(92%, 460px);
+    max-width: none;
+    padding: 6px 8px 6px 12px;
+    border-radius: 18px 18px 18px 4px;
+    background: color-mix(in srgb, var(--panel-2) 82%, transparent);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+    animation: thought-in 160ms ease both;
+}
+
+@keyframes thought-in {
+    from { opacity: 0; transform: scale(0.96) translateY(-2px); }
+    to { opacity: 1; transform: none; }
+}
+
+.thought-action {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+}
+
+.thought-action.thought-send {
+    background: var(--accent);
+    color: #fff;
+}
+
+.thought-action:disabled {
+    opacity: 0.45;
+}
+
+/* The trash lid wiggles before the thought is discarded. */
+.thought-trash:hover svg,
+.thought-trash:focus-visible svg {
+    animation: trash-wiggle 320ms ease;
+}
+
+@keyframes trash-wiggle {
+    0%, 100% { transform: rotate(0); }
+    25% { transform: rotate(-9deg); }
+    75% { transform: rotate(9deg); }
+}
+
+/* A thought is a sticker on the avatar, not a line under the ring. */
+.story-thought-sticker {
+    position: absolute;
+    top: 36px;
+    left: 50%;
+    transform: translateX(-50%) rotate(-4deg);
+    max-width: 66px;
+    padding: 2px 6px;
+    border-radius: 8px;
+    background: var(--grad);
+    border: 2px solid var(--bg);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: center;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    pointer-events: none;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}
