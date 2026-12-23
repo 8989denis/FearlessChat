@@ -8,7 +8,7 @@ that can be encrypted with a password.
 ## Supported versions
 
 We are in the 0.x series: only the **latest release** gets security fixes.
-Check the [releases page](https://github.com/8989denis/FearlessChat/releases).
+Check the [releases page](https://github.com/Secure-Your-Soul/FearlessChat/releases).
 
 ## Reporting a vulnerability
 

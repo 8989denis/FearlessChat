@@ -4,19 +4,19 @@
 
 ![FearlessChat Header](https://shieldcn.dev/header/transparent.svg?title=8989denis%2FFearlessChat&size=square&mode=dark&font=geist&subtitle=Private+messenger+in+Rust%3A+MLS+end-to-end+encryption+over+the+Nym+mixnet.&image=https%3A%2F%2Fraw.githubusercontent.com%2F8989denis%2FFearlessChat%2Fstable%2Flogo.jpg&overlay=0.6)
 
-[![GitHub Stars](https://www.shieldcn.dev/github/stars/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/stargazers)
-[![GitHub Forks](https://www.shieldcn.dev/github/forks/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/forks)
-[![Watchers](https://www.shieldcn.dev/github/watchers/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/watchers)
-[![Branches](https://www.shieldcn.dev/github/branches/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/branches)
-[![Contributors](https://www.shieldcn.dev/github/contributors/8989denis/FearlessChat?theme=emerald&variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/graphs/contributors)
-[![Last commit](https://www.shieldcn.dev/github/last-commit/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/commits/stable/)
-[![Open issues](https://www.shieldcn.dev/github/open-issues/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/issues)
-[![Open PRs](https://www.shieldcn.dev/github/open-prs/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/pulls)
-[![Merged PRs](https://www.shieldcn.dev/github/merged-prs/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/pulls?q=is%3Apr+state%3Amerged)
-[![Release](https://www.shieldcn.dev/github/release/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/releases/latest)
-[![CI](https://www.shieldcn.dev/github/ci/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/actions/workflows/ci.yml?query=branch%3Astable)
-[![License](https://www.shieldcn.dev/github/license/8989denis/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/8989denis/FearlessChat/blob/stable/LICENSE.md)
-[![Sponsor](https://img.shields.io/badge/SPONSOR-8989denis-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/8989denis)
+[![GitHub Stars](https://www.shieldcn.dev/github/stars/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/stargazers)
+[![GitHub Forks](https://www.shieldcn.dev/github/forks/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/forks)
+[![Watchers](https://www.shieldcn.dev/github/watchers/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/watchers)
+[![Branches](https://www.shieldcn.dev/github/branches/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/branches)
+[![Contributors](https://www.shieldcn.dev/github/contributors/Secure-Your-Soul/FearlessChat?theme=emerald&variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/graphs/contributors)
+[![Last commit](https://www.shieldcn.dev/github/last-commit/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/commits/stable/)
+[![Open issues](https://www.shieldcn.dev/github/open-issues/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/issues)
+[![Open PRs](https://www.shieldcn.dev/github/open-prs/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/pulls)
+[![Merged PRs](https://www.shieldcn.dev/github/merged-prs/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/pulls?q=is%3Apr+state%3Amerged)
+[![Release](https://www.shieldcn.dev/github/release/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/releases/latest)
+[![CI](https://www.shieldcn.dev/github/ci/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/actions/workflows/ci.yml?query=branch%3Astable)
+[![License](https://www.shieldcn.dev/github/license/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/blob/stable/LICENSE.md)
+[![Sponsor](https://img.shields.io/badge/SPONSOR-Secure--Your--Soul-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Secure-Your-Soul)
 
 </div>
 
@@ -61,7 +61,7 @@ the web.
 ## Install
 
 Download the latest release from
-[Releases](https://github.com/8989denis/FearlessChat/releases):
+[Releases](https://github.com/Secure-Your-Soul/FearlessChat/releases):
 
 - `fearlesschat-android-arm64.apk` - Android
 - `fearlesschat-linux.tar.gz` - Linux desktop
@@ -142,7 +142,7 @@ All contributions go through issues and pull requests - see
 ## Support the project
 
 FearlessChat is built in the open. If it helps you, you can sponsor the work:
-**[github.com/sponsors/8989denis](https://github.com/sponsors/8989denis)** - guided
+**[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)** - guided
 by the FPS rule: *Freedom, Privacy & Safety*.
 
 ## License
