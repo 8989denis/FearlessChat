@@ -76,21 +76,25 @@ fn write_file(hash: &str, bytes: &[u8]) -> bool {
 }
 
 /// Faktyczne bajty załącznika: z bazy albo z pliku na dysku.
-pub fn resolve(attachment: &Attachment) -> Vec<u8> {
+/// `None` oznacza, że plik zaginął albo nie zgadza się z rozmiarem/hashem
+/// zapisanym w referencji - nie udajemy wtedy pustej zawartości.
+pub fn resolve(attachment: &Attachment) -> Option<Vec<u8>> {
     match attachment.external_ref() {
         #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
-        Some((_, hash)) => read_file(hash).unwrap_or_default(),
+        Some((size, hash)) => read_file(hash).filter(|bytes| {
+            bytes.len() as u64 == size && sha256_hex(bytes).as_deref() == Some(hash)
+        }),
         #[cfg(any(target_arch = "wasm32", feature = "server"))]
-        Some(_) => Vec::new(),
-        None => attachment.data.clone(),
+        Some(_) => None,
+        None => Some(attachment.data.clone()),
     }
 }
 
 /// Kopia załącznika z doczytanymi bajtami (do wysyłki i zapisu na dysk).
-pub fn resolved(attachment: &Attachment) -> Attachment {
+pub fn resolved(attachment: &Attachment) -> Option<Attachment> {
     let mut out = attachment.clone();
-    out.data = resolve(attachment);
-    out
+    out.data = resolve(attachment)?;
+    Some(out)
 }
 
 /// Przenosi duże załączniki z bazy na dysk (idempotentnie).
@@ -137,8 +141,7 @@ pub fn inline_all(state: &mut State) {
         if attachment.external_ref().is_none() {
             continue;
         }
-        let bytes = resolve(attachment);
-        if !bytes.is_empty() {
+        if let Some(bytes) = resolve(attachment) {
             attachment.data = bytes;
         }
     }
@@ -264,7 +267,17 @@ mod tests {
         assert!(attachment.external_ref().is_some());
         assert_eq!(attachment.size_bytes(), big.len() as u64);
         assert!(attachment.data.len() < 100);
-        assert_eq!(resolve(&attachment), big);
+        assert_eq!(resolve(&attachment).unwrap(), big);
+
+        // Uszkodzony plik na dysku nie jest pokazywany jako poprawny załącznik.
+        let (_, hash) = attachment.external_ref().unwrap();
+        let path = dir.join(hash);
+        std::fs::write(&path, b"zepsute").unwrap();
+        assert!(resolve(&attachment).is_none(), "zły rozmiar i hash");
+        std::fs::remove_file(&path).unwrap();
+        assert!(resolve(&attachment).is_none(), "brak pliku");
+        // Przywracamy poprawny plik - dalsza część testu sprawdza inline.
+        std::fs::write(&path, &big).unwrap();
 
         // Drugie wywołanie nic nie robi (idempotentne).
         assert_eq!(externalize(&mut state), 0);
