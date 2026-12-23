@@ -424,6 +424,35 @@ pub struct State {
     /// Serwery społeczności i ich kanały.
     #[serde(default)]
     pub servers: Vec<CommunityServer>,
+    /// Rozszerzenia stanu (MessagePack) – patrz [`Extensions`]. Na końcu
+    /// struktury celowo: brak tego pola w starej bazie czyta się jako puste.
+    #[serde(default)]
+    pub ext: Vec<u8>,
+}
+
+/// Rozszerzenia stanu, których nie da się dopisać wprost do struktur Postcard
+/// (format jest bez samoopisu – nowe pole w środku zepsułoby stare bazy).
+/// Trzymamy je jako MessagePack w [`State::ext`]: MessagePack jest
+/// samoopisujący, więc kolejne pola dokładamy z `#[serde(default)]`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Extensions {
+    /// id wiadomości → informacja o cytowanej wiadomości.
+    #[serde(default)]
+    pub replies: std::collections::HashMap<Id, ReplyInfo>,
+    /// id wiadomości → czas edycji (znacznik „edytowano”).
+    #[serde(default)]
+    pub edited: std::collections::HashMap<Id, i64>,
+}
+
+/// Co wiadomość cytuje – do wyświetlenia bloku odpowiedzi nad treścią.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplyInfo {
+    /// Id cytowanej wiadomości.
+    pub to: Id,
+    /// Nazwa nadawcy cytowanej wiadomości.
+    pub name: String,
+    /// Skrót cytowanej treści.
+    pub snippet: String,
 }
 
 impl Default for State {
@@ -450,11 +479,40 @@ impl Default for State {
             compact: false,
             font_scale: 100,
             servers: Vec::new(),
+            ext: Vec::new(),
         }
     }
 }
 
 impl State {
+    /// Rozszerzenia stanu; uszkodzony blob traktujemy jako puste.
+    pub fn extensions(&self) -> Extensions {
+        rmp_serde::from_slice(&self.ext).unwrap_or_default()
+    }
+
+    pub fn set_extensions(&mut self, extensions: &Extensions) {
+        self.ext = rmp_serde::to_vec_named(extensions).unwrap_or_default();
+    }
+
+    /// Zapisuje informację, że wiadomość `message_id` jest odpowiedzią na inną.
+    pub fn set_reply(&mut self, message_id: &str, reply: ReplyInfo) {
+        let mut extensions = self.extensions();
+        extensions.replies.insert(message_id.to_string(), reply);
+        self.set_extensions(&extensions);
+    }
+
+    /// Edytuje treść wiadomości i oznacza ją jako edytowaną.
+    pub fn edit_message(&mut self, message_id: &str, body: &str) -> bool {
+        let Some(message) = self.messages.iter_mut().find(|m| m.id == message_id) else {
+            return false;
+        };
+        message.body = body.to_string();
+        let mut extensions = self.extensions();
+        extensions.edited.insert(message_id.to_string(), now());
+        self.set_extensions(&extensions);
+        true
+    }
+
     pub fn active_identity(&self) -> Option<&Identity> {
         self.active_identity
             .as_ref()

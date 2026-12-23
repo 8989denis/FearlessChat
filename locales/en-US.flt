@@ -471,4 +471,8 @@ server-channel-readonly-hint = Only the owner can post here.
 server-channel-text-hint = All members can write.
 
 chat-delete-message = Delete message
+chat-copy = Copy
+chat-reply = Reply
+chat-edit = Edit
+chat-edited = edited
 common-saved = Saved

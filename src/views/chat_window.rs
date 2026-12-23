@@ -1,7 +1,7 @@
 use crate::components::{Avatar, Markdown, Modal, VerifiedBadge};
 use crate::messaging::{self, is_self_contact};
 use crate::model::{
-    Attachment, ChatMessage, DayLabel, Delivery, State, format_day, format_time,
+    Attachment, ChatMessage, DayLabel, Delivery, ReplyInfo, State, format_day, format_time,
 };
 use crate::nav::use_navigation;
 use crate::views::ExportModal;
@@ -403,6 +403,11 @@ pub fn ChatWindow() -> Element {
     };
 
     let cid = contact_id.clone();
+    // Odpowiedź (cytowanie) i edycja wiadomości.
+    let mut reply_target = use_signal(|| Option::<ReplyInfo>::None);
+    let mut editing = use_signal(|| Option::<String>::None);
+    let mut edit_draft = use_signal(String::new);
+
     let send = Callback::new(move |raw: String| {
         let text: String = raw
             .trim()
@@ -426,9 +431,13 @@ pub fn ChatWindow() -> Element {
             (identity.id.clone(), is_self_contact(&snapshot, target))
         };
         let delivery = if self_chat { Delivery::Local } else { Delivery::Pending };
-        state
+        let message_id = state
             .write()
             .add_message(&identity_id, &cid, &text, true, delivery, None);
+        let mut reply_target = reply_target;
+        if let Some(reply) = reply_target.write().take() {
+            state.write().set_reply(&message_id, reply);
+        }
         if !self_chat {
             // Wyśle od razu (jeśli MLS gotowy) albo po ustanowieniu grupy.
             messaging::ensure_handshake(state, &cid);
@@ -538,6 +547,7 @@ pub fn ChatWindow() -> Element {
         _ => None,
     };
 
+    let extensions = state.read().extensions();
     rsx! {
         div { class: "chat-shell",
             header { class: "chat-head",
@@ -755,6 +765,12 @@ pub fn ChatWindow() -> Element {
                             }
                             div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
                                 div { class: "bubble",
+                                    if let Some(reply) = extensions.replies.get(&message.id) {
+                                        div { class: "reply-quote",
+                                            span { class: "reply-name", "{reply.name}" }
+                                            span { class: "reply-snippet", "{reply.snippet}" }
+                                        }
+                                    }
                                     if let Some(attachment) = &message.attachment {
                                         {
                                             let mime = attachment.mime.clone();
@@ -879,8 +895,43 @@ pub fn ChatWindow() -> Element {
                                             rsx! { Markdown { text: message.body.clone(), allow_gifs } }
                                         }
                                     }
+                                    if editing() == Some(message.id.clone()) {
+                                        div { class: "edit-box",
+                                            textarea {
+                                                class: "input edit-input",
+                                                value: "{edit_draft}",
+                                                oninput: move |e| edit_draft.set(e.value()),
+                                            }
+                                            div { class: "edit-actions",
+                                                button {
+                                                    class: "btn btn-primary btn-sm",
+                                                    r#type: "button",
+                                                    onclick: {
+                                                        let mid = message.id.clone();
+                                                        move |_| {
+                                                            let text = edit_draft();
+                                                            if !text.trim().is_empty() {
+                                                                state.write().edit_message(&mid, &text);
+                                                            }
+                                                            editing.set(None);
+                                                        }
+                                                    },
+                                                    {tid!("common-save")}
+                                                }
+                                                button {
+                                                    class: "btn btn-ghost btn-sm",
+                                                    r#type: "button",
+                                                    onclick: move |_| editing.set(None),
+                                                    {tid!("common-cancel")}
+                                                }
+                                            }
+                                        }
+                                    }
                                     div { class: "bubble-meta",
                                         span { "{format_time(message.ts)}" }
+                                        if extensions.edited.contains_key(&message.id) {
+                                            span { class: "meta-status", "· ", {tid!("chat-edited")} }
+                                        }
                                         if message.outgoing {
                                             span {
                                                 class: match message.delivery {
@@ -897,14 +948,72 @@ pub fn ChatWindow() -> Element {
                                             }
                                         }
                                         {
-                                            let mid = message.id.clone();
+                                            let mid_delete = message.id.clone();
+                                            let mid_reply = message.id.clone();
+                                            let mid_edit = message.id.clone();
+                                            let body_copy = message.body.clone();
+                                            let body_edit = message.body.clone();
+                                            let body_reply = message.body.clone();
+                                            let reply_name = if message.outgoing {
+                                                tid!("chats-you-prefix").to_string()
+                                            } else {
+                                                contact.name.clone()
+                                            };
+                                            let can_edit = message.outgoing && message.attachment.is_none();
                                             rsx! {
                                                 button {
-                                                    class: "msg-delete",
+                                                    class: "msg-action",
+                                                    r#type: "button",
+                                                    aria_label: tid!("chat-copy"),
+                                                    title: tid!("chat-copy"),
+                                                    onclick: move |_| {
+                                                        let b64 = STANDARD.encode(body_copy.as_bytes());
+                                                        let _ = document::eval(&format!(
+                                                            "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
+                                                        ));
+                                                    },
+                                                    "⧉"
+                                                }
+                                                button {
+                                                    class: "msg-action",
+                                                    r#type: "button",
+                                                    aria_label: tid!("chat-reply"),
+                                                    title: tid!("chat-reply"),
+                                                    onclick: {
+                                                        let mut reply_target = reply_target;
+                                                        move |_| {
+                                                            reply_target.set(Some(ReplyInfo {
+                                                                to: mid_reply.clone(),
+                                                                name: reply_name.clone(),
+                                                                snippet: short_text(&body_reply),
+                                                            }));
+                                                        }
+                                                    },
+                                                    "↪"
+                                                }
+                                                if can_edit {
+                                                    button {
+                                                        class: "msg-action",
+                                                        r#type: "button",
+                                                        aria_label: tid!("chat-edit"),
+                                                        title: tid!("chat-edit"),
+                                                        onclick: {
+                                                            let mut editing = editing;
+                                                            let mut edit_draft = edit_draft;
+                                                            move |_| {
+                                                                editing.set(Some(mid_edit.clone()));
+                                                                edit_draft.set(body_edit.clone());
+                                                            }
+                                                        },
+                                                        "✎"
+                                                    }
+                                                }
+                                                button {
+                                                    class: "msg-action danger",
                                                     r#type: "button",
                                                     aria_label: tid!("chat-delete-message"),
                                                     title: tid!("chat-delete-message"),
-                                                    onclick: move |_| state.write().delete_message(&mid),
+                                                    onclick: move |_| state.write().delete_message(&mid_delete),
                                                     "✕"
                                                 }
                                             }
@@ -917,6 +1026,21 @@ pub fn ChatWindow() -> Element {
                 }
             }
 
+            if let Some(reply) = reply_target() {
+                div { class: "reply-bar",
+                    div { class: "reply-bar-text",
+                        span { class: "reply-name", "{reply.name}" }
+                        span { class: "reply-snippet", "{reply.snippet}" }
+                    }
+                    button {
+                        class: "icon-btn",
+                        r#type: "button",
+                        aria_label: tid!("common-cancel"),
+                        onclick: move |_| reply_target.set(None),
+                        "✕"
+                    }
+                }
+            }
             Composer {
                 contact_id: contact_id.clone(),
                 is_group,
@@ -1463,22 +1587,33 @@ fn Composer(
         }
 
         div { class: "composer",
-            input {
+            textarea {
                 id: "chat-input",
                 class: "input",
-                r#type: "text",
+                rows: "1",
                 disabled: channel_readonly,
                 placeholder: if channel_readonly { tid!("channel-readonly") } else { tid!("chat-placeholder") },
                 autocomplete: "off",
                 maxlength: "{MAX_TEXT_CHARS}",
                 value: "{draft}",
-                oninput: move |e| draft.set(e.value()),
+                oninput: move |e| {
+                    draft.set(e.value());
+                    // Pole rośnie z treścią, ale nie wyżej niż kilka linii.
+                    let _ = document::eval(
+                        "const el=document.getElementById('chat-input'); if(el){el.style.height='auto'; el.style.height=Math.min(el.scrollHeight, 140)+'px';}",
+                    );
+                },
                 onkeydown: move |e| {
-                    if e.key() == Key::Enter {
+                    // Enter wysyła, Shift+Enter (i Enter na klawiaturze ekranowej
+                    // przy włączonym trybie wielolinijkowym) wstawia nową linię.
+                    if e.key() == Key::Enter && !e.modifiers().contains(Modifiers::SHIFT) {
                         e.prevent_default();
                         if can_send {
                             on_send.call(draft());
                             draft.set(String::new());
+                            let _ = document::eval(
+                                "const el=document.getElementById('chat-input'); if(el){el.style.height='auto';}",
+                            );
                         }
                     }
                 },

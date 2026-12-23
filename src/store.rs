@@ -22,14 +22,19 @@ use std::sync::Mutex;
 /// Nagłówek pliku bazy.
 const MAGIC: &[u8; 4] = b"SCDB";
 /// Wersja formatu — podnieś przy niezgodnej zmianie layoutu i dodaj migrację.
-const FORMAT_VERSION: u8 = 4;
+const FORMAT_VERSION: u8 = 5;
+/// Poprzednia wersja (Postcard bez pola `ext` na końcu `State`) - odczyt z migracją.
+const PREVIOUS_VERSION: u8 = 4;
 /// Stara wersja (MessagePack) - tylko odczyt przy migracji.
 const LEGACY_VERSION: u8 = 3;
 const FLAG_PLAIN: u8 = 0;
 const FLAG_ENCRYPTED: u8 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
-const AAD: &[u8] = b"SCDB4";
+/// AAD wiąże szyfrogram z wersją formatu; v4 miało własny.
+fn aad(version: u8) -> &'static [u8] {
+    if version == PREVIOUS_VERSION { b"SCDB4" } else { b"SCDB5" }
+}
 
 /// Iteracje KDF: celowo wolne dla hasła, szybkie w testach.
 #[cfg(test)]
@@ -93,7 +98,7 @@ fn encode_with(state: &State, session: Option<DbKey>) -> Option<Vec<u8>> {
                     &db_key.key,
                     &body,
                     &nonce,
-                    AAD,
+                    aad(FORMAT_VERSION),
                 )
                 .ok()?;
             out.push(FLAG_ENCRYPTED);
@@ -111,37 +116,60 @@ fn decode_with(bytes: &[u8], session: Option<DbKey>) -> Option<State> {
     }
     match bytes[4] {
         LEGACY_VERSION => rmp_serde::from_slice(&bytes[5..]).ok(),
-        FORMAT_VERSION => match bytes[5] {
-            FLAG_PLAIN => postcard::from_bytes(&bytes[6..]).ok(),
-            FLAG_ENCRYPTED => {
-                let db_key = session?;
-                let rest = &bytes[6..];
-                if rest.len() < SALT_LEN + NONCE_LEN {
-                    return None;
-                }
-                let salt = &rest[..SALT_LEN];
-                if salt != db_key.salt {
-                    return None;
-                }
-                let nonce = &rest[SALT_LEN..SALT_LEN + NONCE_LEN];
-                let ciphertext = &rest[SALT_LEN + NONCE_LEN..];
-                let provider = OpenMlsRustCrypto::default();
-                let body = provider
-                    .crypto()
-                    .aead_decrypt(
-                        AeadType::ChaCha20Poly1305,
-                        &db_key.key,
-                        ciphertext,
-                        nonce,
-                        AAD,
-                    )
-                    .ok()?;
-                postcard::from_bytes(&body).ok()
-            }
-            _ => None,
-        },
+        PREVIOUS_VERSION | FORMAT_VERSION => decode_body(bytes, bytes[4], session),
         _ => None,
     }
+}
+
+/// Odczyt ciała bazy (jawnego albo zaszyfrowanego) w danej wersji formatu.
+fn decode_body(bytes: &[u8], version: u8, session: Option<DbKey>) -> Option<State> {
+    match bytes[5] {
+        FLAG_PLAIN => decode_state(&bytes[6..], version),
+        FLAG_ENCRYPTED => {
+            let db_key = session?;
+            let rest = &bytes[6..];
+            if rest.len() < SALT_LEN + NONCE_LEN {
+                return None;
+            }
+            let salt = &rest[..SALT_LEN];
+            if salt != db_key.salt {
+                return None;
+            }
+            let nonce = &rest[SALT_LEN..SALT_LEN + NONCE_LEN];
+            let ciphertext = &rest[SALT_LEN + NONCE_LEN..];
+            let provider = OpenMlsRustCrypto::default();
+            let body = provider
+                .crypto()
+                .aead_decrypt(
+                    AeadType::ChaCha20Poly1305,
+                    &db_key.key,
+                    ciphertext,
+                    nonce,
+                    aad(version),
+                )
+                .ok()?;
+            decode_state(&body, version)
+        }
+        _ => None,
+    }
+}
+
+/// Dekoduje `State` z ciała bazy.
+///
+/// Format Postcard jest bez samoopisu, więc baza v4 (bez pola `ext` na końcu
+/// `State`) kończy się wcześniej, niż oczekuje dzisiejsza struktura. Dopełniamy
+/// wejście zerami: serde czyta je jako puste wartości (Vec/String = "", Option
+/// = None). Nowe zapisy są w v5 i czytane ściśle.
+fn decode_state(body: &[u8], version: u8) -> Option<State> {
+    if version == FORMAT_VERSION {
+        return postcard::from_bytes(body).ok();
+    }
+    if let Ok(state) = postcard::from_bytes(body) {
+        return Some(state);
+    }
+    let mut padded = body.to_vec();
+    padded.resize(body.len() + 64 * 1024, 0);
+    postcard::from_bytes(&padded).ok()
 }
 
 fn encode(state: &State) -> Option<Vec<u8>> {
@@ -155,7 +183,11 @@ fn decode(bytes: &[u8]) -> Option<State> {
 /// Czy zapisana baza jest zaszyfrowana hasłem?
 pub fn is_encrypted() -> bool {
     raw_bytes()
-        .map(|bytes| bytes.len() > 5 && bytes[4] == FORMAT_VERSION && bytes[5] == FLAG_ENCRYPTED)
+        .map(|bytes| {
+            bytes.len() > 5
+                && matches!(bytes[4], PREVIOUS_VERSION | FORMAT_VERSION)
+                && bytes[5] == FLAG_ENCRYPTED
+        })
         .unwrap_or(false)
 }
 
@@ -164,7 +196,9 @@ pub fn unlock(password: &str) -> bool {
     let Some(bytes) = raw_bytes() else {
         return false;
     };
-    if bytes.len() < 6 + SALT_LEN + NONCE_LEN || bytes[4] != FORMAT_VERSION || bytes[5] != FLAG_ENCRYPTED
+    if bytes.len() < 6 + SALT_LEN + NONCE_LEN
+        || !matches!(bytes[4], PREVIOUS_VERSION | FORMAT_VERSION)
+        || bytes[5] != FLAG_ENCRYPTED
     {
         return false;
     }
@@ -530,5 +564,24 @@ mod tests {
         let good = encode_with(&State::default(), None).unwrap();
         assert!(decode_with(&good[..3], None).is_none());
         assert!(decode_with(&good[..good.len() - 1], None).is_none());
+    }
+
+    #[test]
+    fn migrates_v4_database_without_extensions() {
+        let state = sample_state();
+        // Baza v4 nie miała pola `ext` na końcu State: obcinamy jego kodowanie
+        // (pusty Vec<u8> w Postcard to jeden bajt 0x00) i udajemy stary nagłówek.
+        let body = postcard::to_allocvec(&state).unwrap();
+        let ext_len = postcard::to_allocvec(&Vec::<u8>::new()).unwrap().len();
+        assert_eq!(&body[body.len() - ext_len..], &vec![0u8; ext_len][..]);
+        let mut old = Vec::new();
+        old.extend_from_slice(MAGIC);
+        old.push(PREVIOUS_VERSION);
+        old.push(FLAG_PLAIN);
+        old.extend_from_slice(&body[..body.len() - ext_len]);
+
+        let migrated = decode_with(&old, None).expect("migracja v4");
+        assert!(migrated.ext.is_empty());
+        assert_eq!(migrated, state);
     }
 }
