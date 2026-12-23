@@ -139,9 +139,15 @@ pub fn is_initiator(my_key: &[u8], peer_key: &[u8]) -> bool {
     !peer_key.is_empty() && my_key < peer_key
 }
 
-/// Czytelny komunikat błędu MLS - używany w UI przy niepowodzeniach kryptograficznych.
+/// Readable MLS error message - shown in the UI when a crypto operation fails.
+/// Idempotent: re-wrapping an already formatted message keeps the innermost
+/// context instead of stacking "MLS error (...)" layers.
 pub fn mls_error_message(code: &str, context: &str) -> String {
-    format!("MLS error ({context}): {code}")
+    if code.starts_with("MLS error") {
+        code.to_string()
+    } else {
+        format!("MLS error ({context}): {code}")
+    }
 }
 
 /// Tworzy grupę MLS z kontaktem i zwraca Welcome do wysłania.

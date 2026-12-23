@@ -1778,11 +1778,6 @@ code {
     background: rgba(52, 211, 153, 0.08);
 }
 
-.nav-glyph {
-    font-size: 20px;
-    line-height: 1;
-}
-
 /* ---------- motywy: wybór ---------- */
 
 .theme-grid {
@@ -4875,9 +4870,16 @@ button:active,
     font-weight: 700;
 }
 
-/* Warstwa zamykająca rozwinięte FAB-y po dotknięciu obok (pod samymi FAB-ami). */
+/* Closes expanded FABs when tapping beside them (under the FABs themselves). */
 .fab-backdrop {
     position: fixed;
     inset: 0;
     z-index: 89;
+}
+
+/* Invisible layer behind the invites panel: tapping outside closes it. */
+.notify-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 59;
 }

@@ -1,10 +1,11 @@
-//! Wspólne ikony SVG. Jeden zestaw kresek (stroke) zamiast znaków Unicode:
-//! wyglądają spójnie w każdym motywie, skalują się ostro i nie zależą od
-//! czcionki emoji urządzenia.
+//! Shared SVG icons. One stroke set instead of Unicode glyphs: they look
+//! consistent in every theme, scale sharply and don't depend on the device's
+//! emoji font.
 
 use dioxus::prelude::*;
 
-/// Ikona po nazwie. Nieznana nazwa daje neutralne „info" - lepsze niż pustka.
+/// Icon by name. An unknown name falls back to a neutral "info" - better than
+/// rendering nothing.
 pub fn icon(name: &str, size: u32) -> Element {
     let paths = match name {
         "chats" => rsx! {
@@ -75,12 +76,13 @@ pub fn icon(name: &str, size: u32) -> Element {
             path { d: "M15 8.5a4 4 0 0 1 0 7" }
             path { d: "M18 6a7.5 7.5 0 0 1 0 12" }
         },
-        // Warianty z „+": nowa grupa, nowy kanał, nowy kontakt.
+        // Plus variants: new group, new channel, new contact.
         "group-plus" => rsx! {
-            circle { cx: "9", cy: "8", r: "3.5" }
-            path { d: "M2.5 20a6.5 6.5 0 0 1 13 0" }
-            path { d: "M18 5v6" }
-            path { d: "M15 8h6" }
+            circle { cx: "8", cy: "8.5", r: "3" }
+            path { d: "M2 19.5a6 6 0 0 1 12 0" }
+            path { d: "M14 5.7a3 3 0 0 1 0 5.6" }
+            path { d: "M17.5 13.5v5" }
+            path { d: "M15 16h5" }
         },
         "channel-plus" => rsx! {
             path { d: "M3 10v4l9 4V6L3 10z" }

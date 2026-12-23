@@ -572,6 +572,26 @@ pub fn Chats() -> Element {
     let mut fab_open = use_signal(|| false);
     let mut invites_open = use_signal(|| false);
 
+    // Escape or losing window focus closes the invites panel - no explicit X.
+    use_hook(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                if (!window.__invitesWatch) {
+                    window.__invitesWatch = true;
+                    document.addEventListener('keydown', (e) => {
+                        if (e.key === 'Escape') dioxus.send('close');
+                    });
+                    window.addEventListener('blur', () => dioxus.send('close'));
+                }
+                "#
+            );
+            while eval.recv::<String>().await.is_ok() {
+                invites_open.set(false);
+            }
+        });
+    });
+
     if let Some(chat_id) = nav.chat()
         && state().contact(&chat_id).is_some() {
             return rsx! { ChatWindow {} };
@@ -862,7 +882,7 @@ pub fn Chats() -> Element {
                 }
             }
 
-            // Dotknięcie poza rozwiniętymi akcjami zamyka FAB-y.
+            // Tapping outside the expanded actions closes the FABs.
             if fab_open() || search_open() {
                 div {
                     class: "fab-backdrop",
@@ -883,20 +903,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("groups-new"),
                             onclick: move |_| creating.set(Some(false)),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                circle { cx: "9", cy: "8", r: "3.2" }
-                                path { d: "M2.8 20a6.2 6.2 0 0 1 12.4 0" }
-                                path { d: "M16 5.2a3.2 3.2 0 0 1 0 5.6" }
-                                path { d: "M18 14.4a6.2 6.2 0 0 1 3.2 5.6" }
-                            }
+                            {icon("group-plus", 20)}
                             span { class: "fab-tip", {tid!("groups-new")} }
                         }
                         button {
@@ -904,19 +911,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("channels-new"),
                             onclick: move |_| creating.set(Some(true)),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                path { d: "M4 10v4l11 5V5L4 10Z" }
-                                path { d: "M15 8.5a4 4 0 0 1 0 7" }
-                                path { d: "M18 6a7.5 7.5 0 0 1 0 12" }
-                            }
+                            {icon("channel-plus", 20)}
                             span { class: "fab-tip", {tid!("channels-new")} }
                         }
                         button {
@@ -924,19 +919,7 @@ pub fn Chats() -> Element {
                             r#type: "button",
                             aria_label: tid!("chats-add"),
                             onclick: move |_| adding.set(true),
-                            svg {
-                                view_box: "0 0 24 24",
-                                width: "20",
-                                height: "20",
-                                fill: "none",
-                                stroke: "currentColor",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
-                                circle { cx: "10", cy: "8", r: "3.5" }
-                                path { d: "M3.5 20a6.5 6.5 0 0 1 13 0" }
-                                path { d: "M19 8v6M16 11h6" }
-                            }
+                            {icon("contact-plus", 20)}
                             span { class: "fab-tip", {tid!("chats-add")} }
                         }
                     }
@@ -945,16 +928,7 @@ pub fn Chats() -> Element {
                         r#type: "button",
                         aria_label: tid!("chats-add"),
                         onclick: move |_| fab_open.toggle(),
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "24",
-                            height: "24",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            path { d: "M12 5v14M5 12h14" }
-                        }
+                        {icon("plus", 24)}
                     }
                 }
                 div { class: "fab-row",
@@ -996,17 +970,7 @@ pub fn Chats() -> Element {
                                 });
                             }
                         },
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "22",
-                            height: "22",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            circle { cx: "11", cy: "11", r: "7" }
-                            path { d: "m20 20-3.5-3.5" }
-                        }
+                        {icon("search", 22)}
                     }
                 }
             }

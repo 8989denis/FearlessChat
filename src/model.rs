@@ -147,7 +147,7 @@ impl Service {
         }
     }
 
-    /// Nazwa ikony SVG usługi (rysowana przez `components::icon`).
+    /// SVG icon name for the service (drawn by `components::icon`).
     pub fn icon_name(&self) -> &'static str {
         match self {
             Service::Dating => "heart",
@@ -167,7 +167,7 @@ impl Service {
         )
     }
 
-    /// Własne zakładki usługi w dolnym pasku: (nazwa ikony SVG, klucz i18n).
+    /// The service's own bottom-bar tabs: (SVG icon name, i18n key).
     pub fn tabs(&self) -> &'static [(&'static str, &'static str)] {
         match self {
             Service::Dating => &[
@@ -204,15 +204,15 @@ pub struct Identity {
     pub mls_storage: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
-/// Typ kontaktu: oddziela zwykłych rozmówców od grup i kanałów.
+/// Contact type: separates ordinary contacts from groups and channels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ContactType {
-    /// Zwykły kontakt 1:1.
+    /// Ordinary one-to-one contact.
     #[default]
     Regular,
-    /// Grupa MLS: wspólny klucz, wiadomości do wszystkich członków.
+    /// MLS group: shared key, messages go to every member.
     Group,
-    /// Kanał nadawczy: pisze tylko właściciel, inni subskrybują.
+    /// Broadcast channel: only the owner writes, everyone else subscribes.
     Channel,
 }
 
@@ -250,12 +250,12 @@ pub struct Contact {
     /// Identyfikator tła czatu (pusty = domyślne).
     #[serde(default)]
     pub wallpaper: String,
-    /// Rozmowa grupowa (fan-out do członków; każdy odcinek szyfrowany osobno).
-    /// Legacy: czytane ze starych baz, nowy kod używa [`Contact::kind`].
+    /// Group conversation (fan-out to members; each leg encrypted separately).
+    /// Legacy: read from old databases, new code uses [`Contact::kind`].
     #[serde(default)]
     pub is_group: bool,
-    /// Kanał nadawczy (jak w Telegramie): treści widzą subskrybenci.
-    /// Legacy: czytane ze starych baz, nowy kod używa [`Contact::kind`].
+    /// Broadcast channel (like Telegram): subscribers see the content.
+    /// Legacy: read from old databases, new code uses [`Contact::kind`].
     #[serde(default)]
     pub is_channel: bool,
     /// Wspólny klucz grupy/kanału - ten sam po obu stronach.
@@ -270,16 +270,16 @@ pub struct Contact {
     /// Właściciel kanału (id kontaktu nadawcy); pusty = to ja.
     #[serde(default)]
     pub owner: String,
-    /// Jawny typ kontaktu. Na końcu struktury celowo: stare bazy go nie mają
-    /// i czytają się jako `Regular`, a [`Contact::kind`] uzupełnia to
-    /// o legacy flagi `is_group`/`is_channel`.
+    /// Explicit contact type. Deliberately last in the struct: old databases
+    /// don't have it and deserialize as `Regular`, and [`Contact::kind`]
+    /// fills that in from the legacy `is_group`/`is_channel` flags.
     #[serde(default)]
     pub contact_type: ContactType,
 }
 
 impl Contact {
-    /// Rzeczywisty typ kontaktu: nowe pole, z fallbackiem na stare flagi
-    /// (bazy sprzed wprowadzenia [`ContactType`] mają tylko boole).
+    /// Effective contact type: the new field, falling back to the old flags
+    /// (databases from before [`ContactType`] only have the booleans).
     pub fn kind(&self) -> ContactType {
         match self.contact_type {
             ContactType::Regular => {
@@ -303,13 +303,13 @@ impl Contact {
         self.kind() == ContactType::Channel
     }
 
-    /// Grupa albo kanał (rozmowa zbiorowa).
+    /// A group or a channel (a collective conversation).
     pub fn is_collective(&self) -> bool {
         matches!(self.kind(), ContactType::Group | ContactType::Channel)
     }
 
-    /// Ustawia typ kontaktu (aktualizuje też legacy flagi, żeby starsze
-    /// wersje aplikacji czytały bazę poprawnie).
+    /// Sets the contact type (also updates the legacy flags so older app
+    /// versions keep reading the database correctly).
     pub fn set_kind(&mut self, kind: ContactType) {
         self.contact_type = kind;
         self.is_group = kind == ContactType::Group;
@@ -1496,11 +1496,15 @@ mod tests {
         assert!(state.contact(&group).unwrap().is_collective());
         assert!(!state.contact(&person).unwrap().is_collective());
 
-        // Stara baza: tylko flagi bool, bez pola contact_type.
+        // Old database: only the booleans, no contact_type field.
         let mut legacy = state.contact(&channel).unwrap().clone();
         legacy.contact_type = ContactType::Regular;
         legacy.is_channel = true;
         assert_eq!(legacy.kind(), ContactType::Channel);
+        // set_kind keeps the legacy flags in sync for older app versions.
+        legacy.set_kind(ContactType::Group);
+        assert!(legacy.is_group && !legacy.is_channel);
+        assert_eq!(legacy.kind(), ContactType::Group);
     }
 
     #[test]
