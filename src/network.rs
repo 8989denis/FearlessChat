@@ -116,6 +116,18 @@ mod native {
             return;
         }
 
+        // Po nagłym zamknięciu (panika, kill -9, uśpienie telefonu) Nym
+        // zostawia niespójną bazę surbów i przy starcie loguje błąd. Surby
+        // nie są potrzebne do zwykłej wysyłki wiadomości, więc startujemy
+        // z czystą bazą zamiast straszyć użytkownika.
+        for name in [
+            "persistent_reply_store.sqlite",
+            "persistent_reply_store.sqlite-wal",
+            "persistent_reply_store.sqlite-shm",
+        ] {
+            let _ = std::fs::remove_file(storage_dir.join(name));
+        }
+
         let storage_paths = match StoragePaths::new_from_dir(&storage_dir) {
             Ok(paths) => paths,
             Err(e) => {
