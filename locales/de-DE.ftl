@@ -450,3 +450,8 @@ material-noir = Schwarzes Glas
 
 thought-placeholder = Was gibt's Neues?
 thought-send = Teilen
+
+qr-save = QR-Code speichern
+qr-saved = Gespeichert unter { $path }
+contact-qr-load = QR-Code laden
+contact-qr-invalid = Dieses Bild enthält keinen QR-Code.

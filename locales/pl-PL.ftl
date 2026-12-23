@@ -522,3 +522,8 @@ material-noir = Czarne szkło
 
 thought-placeholder = Co słychać?
 thought-send = Udostępnij
+
+qr-save = Zapisz kod QR
+qr-saved = Zapisano w { $path }
+contact-qr-load = Wczytaj kod QR
+contact-qr-invalid = Ten obraz nie zawiera kodu QR.

@@ -3,6 +3,15 @@ use crate::model::State;
 use dioxus::prelude::*;
 use dioxus_i18n::tid;
 
+/// Odczytuje treść kodu QR ze zdjęcia (PNG/JPG/…).
+fn decode_qr(bytes: &[u8]) -> Option<String> {
+    let image = image::load_from_memory(bytes).ok()?.to_luma8();
+    let mut prepared = rqrr::PreparedImage::prepare(image);
+    let grids = prepared.detect_grids();
+    let (_, content) = grids.first()?.decode().ok()?;
+    Some(content)
+}
+
 /// Wspólny modal dodawania kontaktu (używany w Czatach i w Kontaktach).
 #[component]
 pub fn AddContactModal(
@@ -15,6 +24,7 @@ pub fn AddContactModal(
     let mut address = use_signal(|| initial_address);
     let mut note = use_signal(String::new);
     let mut error = use_signal(|| Option::<&'static str>::None);
+    let mut qr_error = use_signal(|| false);
 
     let submit = move |evt: FormEvent| {
         evt.prevent_default();
@@ -66,6 +76,36 @@ pub fn AddContactModal(
                             address.set(e.value());
                             error.set(None);
                         },
+                    }
+                    // Zaproszenie z obrazka z kodem QR (galeria, zrzut ekranu).
+                    label { class: "btn btn-ghost btn-sm attach-btn",
+                        {tid!("contact-qr-load")}
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            accept: "image/*",
+                            onchange: move |evt: FormEvent| {
+                                let files = evt.files();
+                                spawn(async move {
+                                    for file in files {
+                                        let Ok(bytes) = file.read_bytes().await else {
+                                            continue;
+                                        };
+                                        match decode_qr(&bytes) {
+                                            Some(text) => {
+                                                address.set(crate::model::clean_invite(&text));
+                                                error.set(None);
+                                                qr_error.set(false);
+                                            }
+                                            None => qr_error.set(true),
+                                        }
+                                    }
+                                });
+                            },
+                        }
+                    }
+                    if qr_error() {
+                        div { class: "error", {tid!("contact-qr-invalid")} }
                     }
                     p { class: "hint", {tid!("contact-address-hint")} }
                 }

@@ -450,3 +450,8 @@ material-noir = Vidro preto
 
 thought-placeholder = O que está acontecendo?
 thought-send = Compartilhar
+
+qr-save = Salvar código QR
+qr-saved = Salvo em { $path }
+contact-qr-load = Carregar código QR
+contact-qr-invalid = Esta imagem não contém um código QR.

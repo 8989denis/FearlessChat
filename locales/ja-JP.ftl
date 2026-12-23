@@ -447,3 +447,8 @@ material-noir = ノワールガラス
 
 thought-placeholder = いまどうしてる？
 thought-send = 共有
+
+qr-save = QRコードを保存
+qr-saved = { $path } に保存しました
+contact-qr-load = QRコードを読み込む
+contact-qr-invalid = この画像にQRコードはありません。

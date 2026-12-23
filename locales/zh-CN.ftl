@@ -447,3 +447,8 @@ material-noir = 黑色玻璃
 
 thought-placeholder = 最近在忙什么？
 thought-send = 分享
+
+qr-save = 保存二维码
+qr-saved = 已保存到 { $path }
+contact-qr-load = 读取二维码
+contact-qr-invalid = 此图片中没有二维码。

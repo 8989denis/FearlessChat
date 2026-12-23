@@ -452,3 +452,8 @@ material-noir = Чорне скло
 
 thought-placeholder = Що нового?
 thought-send = Поділитися
+
+qr-save = Зберегти QR-код
+qr-saved = Збережено в { $path }
+contact-qr-load = Завантажити QR-код
+contact-qr-invalid = Це зображення не містить QR-коду.

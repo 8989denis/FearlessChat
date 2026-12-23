@@ -520,3 +520,8 @@ material-noir = Noir glass
 
 thought-placeholder = What's happening?
 thought-send = Share
+
+qr-save = Save QR code
+qr-saved = Saved to { $path }
+contact-qr-load = Load QR code
+contact-qr-invalid = No QR code in this image.
