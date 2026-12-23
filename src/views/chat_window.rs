@@ -11,11 +11,9 @@ use dioxus::prelude::*;
 use dioxus_i18n::tid;
 use std::collections::HashSet;
 
-/// Maksymalny rozmiar wysyłanego pliku. Duże pliki są dzielone na kawałki
-/// mieszczące się w pakietach mixnetu, więc limit jest tylko rozsądną granicą
-/// przepustowości (jak 25 MB w Messengerze), a nie ograniczeniem protokołu.
-/// Notatnik do siebie nie idzie przez sieć i limitu nie ma.
-const MAX_SEND_BYTES: usize = 25 * 1024 * 1024;
+// Rozmiar załącznika nie ma limitu: duże pliki jadą mixnetem jako kawałki
+// (PAYLOAD_CHUNK), a jedynym ograniczeniem jest pamięć urządzenia.
+
 
 /// Media w dymku pokazujemy do 2 MB zdalnie; w notatniku do siebie znacznie więcej.
 const MAX_INLINE_BYTES: usize = 2_000_000;
@@ -1815,11 +1813,8 @@ async fn deliver_picked_file(
             .map(|c| is_self_contact(&snapshot, c))
             .unwrap_or(false)
     };
-    if is_self_chat || bytes.len() <= MAX_SEND_BYTES {
-        send_file_message(state, &cid, bytes, name, mime);
-    } else {
-        *NET_LAST_ERROR.write() = Some(tid!("chat-file-too-big").to_string());
-    }
+    let _ = is_self_chat;
+    send_file_message(state, &cid, bytes, name, mime);
 }
 
 /// Ustawia tapetę czatu z pliku wybranego natywnym mostem (jak pole w modalu).
@@ -2189,26 +2184,9 @@ fn Composer(
                                         let mime = sniff_mime(&bytes)
                                             .map(str::to_string)
                                             .unwrap_or(declared);
-                                        let is_image = mime.starts_with("image/");
-                                        let is_gif = mime == "image/gif";
-                                        // Notatnik do siebie: nic nie idzie do mixnetu -> bez limitu.
-                                        if is_self || bytes.len() <= MAX_SEND_BYTES {
-                                            send_file_message(state, &cid, bytes.to_vec(), name, mime);
-                                        } else if is_image && !is_gif {
-                                            // Zdjęcie za duże: zmniejsz, zamiast odrzucać.
-                                            match resize_image(bytes.to_vec(), &mime, MAX_SEND_BYTES - 2_000).await {
-                                                Some((small, small_mime)) => send_file_message(
-                                                    state,
-                                                    &cid,
-                                                    small,
-                                                    name,
-                                                    small_mime,
-                                                ),
-                                                None => file_error.set(true),
-                                            }
-                                        } else {
-                                            file_error.set(true);
-                                        }
+                                        // Bez limitu rozmiaru - duże pliki jadą kawałkami.
+                                        let _ = (&is_self, &mut file_error);
+                                        send_file_message(state, &cid, bytes.to_vec(), name, mime);
                                     }
                                 }
                             });
