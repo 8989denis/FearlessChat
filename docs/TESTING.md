@@ -1,0 +1,53 @@
+# Testing
+
+Two layers: what CI can check automatically, and what a human (or an agent with
+a device) has to check on real hardware.
+
+## Automated (CI)
+
+- `cargo test --features desktop` on **Ubuntu** and **Windows** - state model,
+  store format and migrations, MLS crypto, media references, update semver.
+- `dx build --platform web` - the wasm target still compiles.
+- Release workflow: Linux bundles (AppImage, deb, rpm), Windows bundles
+  (exe, msi), Android arm64 APK, web archive.
+
+## UI audit (web build)
+
+Open the web build in a browser and check every element for: an accessible
+name, a title/aria-label on icon buttons, a hover rule for every styled class,
+a pointer cursor on enabled buttons, labelled inputs, loaded media, no
+duplicate ids and WCAG AA contrast. The audit used during development reported
+zero issues after the last round of fixes.
+
+## Manual device checklist
+
+Cannot be automated reliably; run it on every release.
+
+### Android (arm64 phone)
+- [ ] Install over the previous version (`adb install -r`) keeps the data.
+- [ ] Identity and chats survive a force-stop and restart.
+- [ ] Mixnet connects (status pill) and the Nym address stays the same.
+- [ ] Send/receive a text message with a second device.
+- [ ] Attach a file: the system picker opens (photos, documents).
+- [ ] Change the chat wallpaper from a file.
+- [ ] Record a voice message (permission dialog the first time) and play it.
+- [ ] QR: save the invite as PNG; scan a QR with the camera.
+- [ ] Enter inserts a new line by default; the setting switches to send.
+- [ ] Hardware back: closes the chat / returns to Chats, does not kill the app.
+- [ ] Keyboard: the composer stays above the keyboard.
+- [ ] FLAG_SECURE: the screenshot is blocked when enabled, visible after
+      turning it off in Me -> Accessibility (applies on resume).
+- [ ] Accessibility: TalkBack reads the buttons; read-aloud works.
+
+### Desktop (Linux)
+- [ ] AppImage starts, the icon shows in the menu and taskbar.
+- [ ] Self-update card appears only in the AppImage.
+- [ ] Nym starts without the surb database error.
+
+### Web
+- [ ] Onboarding, self chat and media render; no console errors
+      (except the dev-server websocket).
+
+### Windows
+- [ ] `cargo test --features desktop` in CI; exe/msi artifacts produced.
+- [ ] Manual run on a real Windows machine (not yet available).
