@@ -2,6 +2,7 @@ package dev.dioxus.main
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -62,6 +63,14 @@ class MainActivity : WryActivity() {
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** Result of the system identity confirmation (fingerprint / device PIN). */
+    private val credentialLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val ok = result.resultCode == Activity.RESULT_OK
+            appWebView.evaluateJavascript(
+                "window.__biometricResult && window.__biometricResult($ok)", null)
+        }
 
     /** Zapis pliku wybranego w systemowym oknie „zapisz jako”. */
     private var pendingSave: Pair<String, ByteArray>? = null
@@ -171,6 +180,30 @@ class MainActivity : WryActivity() {
         fun testNotify(title: String?, body: String?, tag: String?) {
             android.util.Log.d("FearlessChat", "testNotify tag=$tag")
             postNotification(title.orEmpty(), body.orEmpty(), tag.orEmpty(), force = true)
+        }
+
+        /**
+         * System identity confirmation: fingerprint, face or device PIN.
+         * The result returns to Rust through `window.__biometricResult`.
+         */
+        @JavascriptInterface
+        fun promptDeviceCredential() {
+            runOnUiThread {
+                val manager = getSystemService(KeyguardManager::class.java)
+                if (manager == null || !manager.isDeviceSecure) {
+                    appWebView.evaluateJavascript(
+                        "window.__biometricResult && window.__biometricResult(false)", null)
+                    return@runOnUiThread
+                }
+                val intent = manager.createConfirmDeviceCredentialIntent(
+                    "FearlessChat", "Unlock the app")
+                if (intent == null) {
+                    appWebView.evaluateJavascript(
+                        "window.__biometricResult && window.__biometricResult(false)", null)
+                } else {
+                    credentialLauncher.launch(intent)
+                }
+            }
         }
 
         /** Zapis pliku (np. kodu QR) przez systemowe okno „zapisz jako”. */

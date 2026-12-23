@@ -396,7 +396,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty && is_self { "story-ring add" } else if empty || *seen { "story-ring seen" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else if empty { "story-ring none" } else if *seen { "story-ring seen" } else { "story-ring" },
                             r#type: "button",
                             onclick: {
                                 let chat_id = contact_id.clone();
@@ -629,10 +629,17 @@ pub fn Chats() -> Element {
             .map(|current| message.ts >= current.ts)
             .unwrap_or(true);
         if newer {
+            // A voice message previews as a label, not the recorded file name.
+            let body = match &message.attachment {
+                Some(attachment) if attachment.mime.starts_with("audio/") => {
+                    format!("🎙 {}", tid!("chat-voice"))
+                }
+                _ => message.body.clone(),
+            };
             let text = if message.outgoing {
-                format!("{} {}", tid!("chats-you-prefix"), message.body)
+                format!("{} {}", tid!("chats-you-prefix"), body)
             } else {
-                message.body.clone()
+                body
             };
             latest.insert(
                 message.contact_id.clone(),
