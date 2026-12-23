@@ -28,8 +28,14 @@ case "$PLATFORM" in
         ;;
     android)
         # Ścieżki narzędzi: ze środowiska, a gdy ich brak – typowe lokalizacje.
-        if [ -z "${JAVA_HOME:-}" ] && [ -d "$HOME/.local/share/jdk" ]; then
-            JAVA_HOME="$(find "$HOME/.local/share/jdk" -maxdepth 1 -mindepth 1 -type d | head -1)"
+        # JAVA_HOME bywa przestarzały (wskazuje usunięty JDK) – wtedy szukamy
+        # prawdziwego java, zamiast poddawać się.
+        if [ ! -x "${JAVA_HOME:-/nonexistent}/bin/java" ]; then
+            for candidate in "$HOME/.local/share/jdk"/*/; do
+                if [ -x "$candidate/bin/java" ]; then
+                    JAVA_HOME="$candidate"
+                fi
+            done
             export JAVA_HOME
         fi
         export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
@@ -37,7 +43,18 @@ case "$PLATFORM" in
             ANDROID_NDK_HOME="$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort | tail -1)"
             export ANDROID_NDK_HOME
         fi
-        dx build --platform android $MODE_FLAG --target aarch64-linux-android
+        # Domyślnie telefon arm64. Więcej ABI naraz:
+        #   ANDROID_TARGETS="aarch64-linux-android armv7-linux-androideabi x86_64-linux-android" \
+        #       ./scripts/build.sh android
+        for target in ${ANDROID_TARGETS:-aarch64-linux-android}; do
+            echo "Android target: $target"
+            dx build --platform android $MODE_FLAG --target "$target"
+        done
+        if [ "$MODE" != "debug" ]; then
+            # dx 0.7.10 wpisuje domyślne ikony Dioxusa i versionCode=1 –
+            # podmieniamy je na nasze i przebudowujemy APK.
+            ./scripts/android-icons.sh
+        fi
         ;;
     *)
         echo "Nieznana platforma: $PLATFORM (web | desktop | android)" >&2
