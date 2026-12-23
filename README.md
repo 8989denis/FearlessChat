@@ -63,8 +63,9 @@ the web.
 Download the latest release from
 [Releases](https://github.com/Secure-Your-Soul/FearlessChat/releases):
 
-- `fearlesschat-android-arm64.apk` - Android
-- `fearlesschat-linux.tar.gz` - Linux desktop
+- `fearlesschat-android-arm64-v8a.apk` / `fearlesschat-android-x86_64.apk` - Android
+- `FearlessChat_<ver>_x86_64.AppImage` - Linux desktop (portable)
+- `fearlesschat_<ver>_amd64.deb` - Linux desktop, Debian/Ubuntu (`.rpm` for Fedora on stable releases)
 - `fearlesschat-web.tar.gz` - web build (no mixnet)
 
 ## Build from source

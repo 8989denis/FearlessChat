@@ -87,19 +87,22 @@ jobs:
         run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
       - name: Build bundles
         run: |
-          dx bundle --platform linux --release \
-            --package-types appimage \
-            --package-types deb
-      - name: RPM (Fedora)
-        run: |
           VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           # dx bierze wersję z Cargo.toml, a RPM nie dopuszcza myślnika
           # (0.4.0-beta.4) - dla przedwydań zostaje AppImage i deb.
+          # Jedno wywołanie: każde kolejne `dx bundle` czyści katalog bundli,
+          # więc RPM kasował AppImage i deb z pierwszego przebiegu.
           if [[ "$VER" == *-* ]]; then
             echo "przedwydanie $VER - pomijam RPM"
-            exit 0
+            dx bundle --platform linux --release \
+              --package-types appimage \
+              --package-types deb
+          else
+            dx bundle --platform linux --release \
+              --package-types appimage \
+              --package-types deb \
+              --package-types rpm
           fi
-          dx bundle --platform linux --release --package-types rpm
       - name: Collect bundles
         run: |
           mkdir -p dist
@@ -207,7 +210,7 @@ jobs:
 
   flatpak:
     name: Flatpak
-    needs: version
+    needs: [version, linux]
     if: needs.version.outputs.build == '1'
     runs-on: ubuntu-latest
     # Pierwsza wersja - gdy runtime albo narzędzia sie zmienią, wydanie idzie dalej.
@@ -307,8 +310,8 @@ jobs:
   publish:
     name: GitHub Release
     # Web jest wymagany; reszta platform ma continue-on-error.
-    if: needs.version.outputs.build == '1' && needs.web.result == 'success'
-    needs: [version, web, linux, windows, android, flatpak, linux-arm]
+    if: always() && needs.version.outputs.build == '1' && needs.web.result == 'success'
+    needs: [version, web, linux, windows, android, flatpak, linux-arm, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
