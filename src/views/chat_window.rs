@@ -246,6 +246,10 @@ pub fn ChatWindow() -> Element {
     let mut profile_confirm = use_signal(|| false);
     // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
     let mut actions_for = use_signal(|| Option::<String>::None);
+    // Przesunięcie palcem po wiadomości w prawo otwiera te same akcje.
+    let mut swipe_start = use_signal(|| (0.0f64, 0.0f64));
+    let mut swipe_delta = use_signal(|| 0.0f64);
+    let mut swipe_id = use_signal(String::new);
     let mut lightbox_max = use_signal(|| false);
     let mut zoom = use_signal(|| 1.0f64);
     let expanded = use_signal(HashSet::<String>::new);
@@ -855,11 +859,24 @@ pub fn ChatWindow() -> Element {
                             }
                             div { class: if message.outgoing { "bubble-row me" } else { "bubble-row them" },
                                 div {
-                                    class: "bubble",
+                                    class: if swipe_id() == message.id && swipe_delta() > 0.0 {
+                                        "bubble swiping"
+                                    } else {
+                                        "bubble"
+                                    },
+                                    style: if swipe_id() == message.id && swipe_delta() > 0.0 {
+                                        format!("transform: translateX({}px);", swipe_delta())
+                                    } else {
+                                        String::new()
+                                    },
                                     onpointerdown: {
                                         let mid = message.id.clone();
-                                        move |_| {
+                                        move |e: PointerEvent| {
                                             let mid = mid.clone();
+                                            let point = e.client_coordinates();
+                                            swipe_start.set((point.x, point.y));
+                                            swipe_id.set(mid.clone());
+                                            swipe_delta.set(0.0);
                                             spawn(async move {
                                                 // Krótkie czekanie; puszczenie palca anuluje.
                                                 let mut eval = document::eval(
@@ -871,11 +888,38 @@ pub fn ChatWindow() -> Element {
                                             });
                                         }
                                     },
-                                    onpointerup: move |_| {
-                                        let _ = document::eval("window.__holdCancel = true;");
+                                    onpointermove: {
+                                        let mid = message.id.clone();
+                                        move |e: PointerEvent| {
+                                            if swipe_id() != mid {
+                                                return;
+                                            }
+                                            let point = e.client_coordinates();
+                                            let (start_x, start_y) = swipe_start();
+                                            let dx = point.x - start_x;
+                                            let dy = point.y - start_y;
+                                            // Poziomy gest w prawo wygrywa z pionowym przewijaniem.
+                                            if dx > 0.0 && dx.abs() > dy.abs() {
+                                                swipe_delta.set(dx.min(72.0));
+                                                let _ = document::eval("window.__holdCancel = true;");
+                                            }
+                                        }
+                                    },
+                                    onpointerup: {
+                                        let mid = message.id.clone();
+                                        move |_| {
+                                            let _ = document::eval("window.__holdCancel = true;");
+                                            if swipe_delta() > 48.0 {
+                                                actions_for.set(Some(mid.clone()));
+                                            }
+                                            swipe_delta.set(0.0);
+                                            swipe_id.set(String::new());
+                                        }
                                     },
                                     onpointerleave: move |_| {
                                         let _ = document::eval("window.__holdCancel = true;");
+                                        swipe_delta.set(0.0);
+                                        swipe_id.set(String::new());
                                     },
                                     if let Some(reply) = extensions.replies.get(&message.id) {
                                         div { class: "reply-quote",
