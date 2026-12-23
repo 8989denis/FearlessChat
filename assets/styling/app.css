@@ -484,6 +484,7 @@ code {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    line-height: 1;
     border-radius: 50%;
     color: #fff;
     font-weight: 750;
@@ -3683,18 +3684,21 @@ textarea::selection {
 /* „+” w rogu własnego kółka: jedno kółko do dodania i odczytania relacji. */
 .story-add-badge {
     position: absolute;
-    right: -1px;
-    bottom: -1px;
-    width: 20px;
-    height: 20px;
+    right: 4px;
+    bottom: 4px;
+    width: 21px;
+    height: 21px;
     border-radius: 50%;
     background: var(--accent);
     color: #fff;
     font-size: 14px;
     font-weight: 700;
-    line-height: 19px;
-    text-align: center;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 2px solid var(--bg);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .story-thought {
