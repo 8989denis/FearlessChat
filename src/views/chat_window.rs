@@ -2262,6 +2262,24 @@ fn Composer(
                     span { class: "voice-live-hint", {tid!("chat-record-stop")} }
                 }
             } else {
+            button {
+                class: "icon-btn attach-btn",
+                r#type: "button",
+                aria_label: tid!("chat-attach"),
+                title: tid!("chat-attach"),
+                disabled: channel_readonly,
+                onclick: move |_| attach_sheet.set(!attach_sheet()),
+                svg {
+                    view_box: "0 0 24 24",
+                    width: "22",
+                    height: "22",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    path { d: "M12 5v14M5 12h14" }
+                }
+            }
             div { class: "composer-input",
             textarea {
                 id: "chat-input",
@@ -2323,24 +2341,6 @@ fn Composer(
                 }
             }
             }
-            }
-            button {
-                class: "icon-btn attach-btn",
-                r#type: "button",
-                aria_label: tid!("chat-attach"),
-                title: tid!("chat-attach"),
-                disabled: channel_readonly,
-                onclick: move |_| attach_sheet.set(!attach_sheet()),
-                svg {
-                    view_box: "0 0 24 24",
-                    width: "22",
-                    height: "22",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke_width: "2",
-                    stroke_linecap: "round",
-                    path { d: "M12 5v14M5 12h14" }
-                }
             }
             if recording() || !can_send {
             button {
