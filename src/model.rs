@@ -1197,6 +1197,8 @@ pub fn short_address(address: &str) -> String {
 /// (ostatni odebrany ładunek z jego urządzenia).
 pub fn is_online(contact: &Contact, presence: &std::collections::HashMap<Id, i64>) -> bool {
     !contact.is_self
+        && !contact.is_group
+        && !contact.is_channel
         && presence
             .get(&contact.id)
             .is_some_and(|ts| now() - *ts < 300)

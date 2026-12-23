@@ -4612,6 +4612,8 @@ button:active,
     font-size: 20px;
     font-weight: 750;
     letter-spacing: -0.01em;
+}
+
 /* ---------- kropki online i mniejszy dymek myśli ---------- */
 
 .avatar-wrap {
@@ -4808,4 +4810,63 @@ button:active,
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* ---------- odtwarzacz głosówek: ikona, czas, suwak, prędkość ---------- */
+
+.voice-msg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.voice-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.voice-play .voice-icon.stop {
+    display: none;
+}
+
+.voice-play.playing .voice-icon.play {
+    display: none;
+}
+
+.voice-play.playing .voice-icon.stop {
+    display: block;
+}
+
+.voice-play.playing {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
+}
+
+.voice-seek {
+    width: 100%;
+    height: 16px;
+    accent-color: #fff;
+    background: transparent;
+}
+
+.voice-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.voice-speed {
+    padding: 4px 8px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
 }
