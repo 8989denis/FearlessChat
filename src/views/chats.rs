@@ -390,7 +390,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty && is_self { "story-ring add" } else if empty || *seen { "story-ring seen" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else if empty { "story-ring none" } else if *seen { "story-ring seen" } else { "story-ring" },
                             r#type: "button",
                             onclick: {
                                 let chat_id = contact_id.clone();

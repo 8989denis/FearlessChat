@@ -4883,3 +4883,29 @@ button:active,
     inset: 0;
     z-index: 59;
 }
+
+/* A ring without a story has no outline: color = unseen, gray = seen, none = nothing to see. */
+.story-ring.none {
+    background: transparent;
+    border: 1px dashed var(--line-strong);
+}
+
+/* Avatar inside the story ring: always round and clipped. */
+.story-inner-avatar {
+    overflow: hidden;
+}
+
+/* The PIN screen does not scroll under the finger. */
+.app-lock {
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.pin-pad {
+    touch-action: manipulation;
+}
+
+.pin-key.spacer {
+    background: transparent;
+    border-color: transparent;
+}

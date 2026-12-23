@@ -561,3 +561,4 @@ chats-mark-read = Marcar como leído
 attach-media = Foto o vídeo
 attach-file = Archivo
 attach-location = Ubicación
+app-unlock-biometric = Desbloquear con huella

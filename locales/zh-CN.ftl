@@ -558,3 +558,4 @@ chats-mark-read = 标为已读
 attach-media = 照片或视频
 attach-file = 文件
 attach-location = 位置
+app-unlock-biometric = 用指纹解锁

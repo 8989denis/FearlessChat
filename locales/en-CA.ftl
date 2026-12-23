@@ -489,3 +489,4 @@ chats-mark-read = Mark as read
 attach-media = Photo or video
 attach-file = File
 attach-location = Location
+app-unlock-biometric = Unlock with fingerprint
