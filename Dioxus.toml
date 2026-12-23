@@ -1,4 +1,7 @@
 [application]
+# Własna aktywność Androida: FLAG_SECURE (blokada zrzutów ekranu) z możliwością
+# wyłączenia w ustawieniach aplikacji.
+android_main_activity = "android/MainActivity.kt"
 
 [web.app]
 
@@ -23,7 +26,7 @@ script = []
 [bundle]
 identifier = "com.securesouls"
 publisher = "Denis Kontek"
-version = "0.4.0-beta.1"
+version = "0.4.0-beta.2"
 copyright = "Copyright 2026 Denis Kontek"
 category = "Communication"
 short_description = "FearlessChat - prywatny komunikator"
@@ -68,7 +71,17 @@ microphone = { description = "Rozmowy głosowe" }
 
 [android.permissions]
 "android.permission.MODIFY_AUDIO_SETTINGS" = { description = "Dźwięk rozmów" }
+# Dostęp do wybranych plików (starsze Androidy pokazują o to pytanie; od 13
+# system używa osobnych uprawnień do zdjęć/filmów/dźwięku).
+"android.permission.READ_EXTERNAL_STORAGE" = { description = "Wybór plików do wysłania" }
+"android.permission.READ_MEDIA_IMAGES" = { description = "Wybór zdjęć" }
+"android.permission.READ_MEDIA_VIDEO" = { description = "Wybór filmów" }
+"android.permission.READ_MEDIA_AUDIO" = { description = "Wybór nagrań" }
+"android.permission.POST_NOTIFICATIONS" = { description = "Powiadomienia o wiadomościach" }
 
 [android.application]
 # Duże media (obrazy, filmy) potrzebują zapasu pamięci.
 large_heap = true
+# Ciemny motyw zamiast domyślnego jasnego: splash i tło okna są ciemne
+# (biały błysk przy starcie był widoczny na telefonie).
+theme = "@style/Theme.AppCompat.NoActionBar"

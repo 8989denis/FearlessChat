@@ -438,3 +438,12 @@ server-channel-text-hint = Escriben todos los miembros.
 
 chat-delete-message = Eliminar mensaje
 common-saved = Guardado
+
+me-material = Material de superficie
+me-material-hint = El aspecto de tarjetas, burbujas y barra de navegación.
+material-default = Predeterminado
+material-matte = Mate
+material-glass = Cristal líquido
+language-default = Predeterminado ({ $language })
+material-frosted = Cristal esmerilado
+material-noir = Cristal negro

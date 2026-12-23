@@ -34,6 +34,9 @@ pub fn Shell() -> Element {
         for id in identity_ids {
             restored.ensure_self_contact(&id);
         }
+        // FLAG_SECURE: aktywność Androida czyta znacznik z katalogu danych.
+        crate::store::apply_secure_screen(restored.extensions().secure_screen.unwrap_or(true));
+
         // Język: zapisany wybór, a jeśli go nie ma — język systemowy.
         // Dopiero po hydratacji, żeby SSR i pierwszy render klienta były zgodne.
         let selected = restored
@@ -121,10 +124,14 @@ pub fn Shell() -> Element {
                         dioxus.send('back');
                     });
                 }
+                // Powiadomienia (Android): dotknięcie powiadomienia otwiera czat.
+                window.__openChat = (id) => dioxus.send('open:' + id);
                 "#,
             );
-            while eval.recv::<String>().await.is_ok() {
-                if nav.chat.peek().is_some() {
+            while let Ok(event) = eval.recv::<String>().await {
+                if let Some(id) = event.strip_prefix("open:") {
+                    nav.open_chat(id.to_string());
+                } else if nav.chat.peek().is_some() {
                     nav.chat.set(None);
                 } else if *nav.tab.peek() != Tab::Chats {
                     nav.tab.set(Tab::Chats);
@@ -153,6 +160,9 @@ pub fn Shell() -> Element {
     let theme = state().theme;
     let accent = state().accent.clone();
     let reduce_motion = state().reduce_motion;
+    let extensions = state().extensions();
+    let high_contrast = extensions.high_contrast.unwrap_or(false);
+    let large_targets = extensions.large_targets.unwrap_or(false);
     let compact = state().compact;
     let font_scale = match state().font_scale {
         0 => 100,
@@ -166,9 +176,18 @@ pub fn Shell() -> Element {
         root_style.push_str(&format!("zoom: {};", font_scale as f64 / 100.0));
     }
     let extra_class = format!(
-        "{}{}",
+        "{}{}{}{}{}",
         if reduce_motion { " reduce-motion" } else { "" },
-        if compact { " compact" } else { "" }
+        if high_contrast { " high-contrast" } else { "" },
+        if large_targets { " large-targets" } else { "" },
+        if compact { " compact" } else { "" },
+        match extensions.material.as_deref() {
+            Some("matte") => " material-matte",
+            Some("glass") => " material-glass",
+            Some("frosted") => " material-frosted",
+            Some("noir") => " material-noir",
+            _ => "",
+        }
     );
 
     rsx! {

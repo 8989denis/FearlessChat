@@ -201,6 +201,11 @@ discover-liked-empty = You have not liked anything yet.
 me-settings-sub = Identities, theme, language and privacy.
 me-identities-hint = Click an identity to edit it. Hold it to switch.
 me-theme = Theme
+me-material = Surface material
+me-material-hint = The look of cards, bubbles and the navigation bar.
+material-default = Default
+material-matte = Matte
+material-glass = Liquid glass
 me-language = Language
 me-language-hint = Missing translations fall back to English.
 identity-edit-title = Edit identity
@@ -231,6 +236,15 @@ wall-rose = Rose
 wall-amber = Amber
 
 me-stats = Conversations on this device
+me-updates = Updates
+update-current = Installed version: {$version}
+update-check = Check for updates
+update-checking = Checking for updates…
+update-available = Version {$version} is available.
+update-ready = Downloaded and verified. Install and restart?
+update-restart = Install and restart
+update-latest = You are on the latest version.
+update-error = Could not check or download the update.
 me-stats-hint = Size covers message content and attachments stored in the local database.
 me-stats-line = { $count ->
     [one] { $count } message • { $size }
@@ -290,6 +304,21 @@ me-sensitive-add = Save locally
 
 # --- privacy switches ---
 me-controls = Controls
+me-accessibility = Accessibility
+a11y-enter-sends = Enter sends the message
+a11y-enter-sends-hint = When off, Enter inserts a new line (Shift+Enter always does).
+a11y-read-aloud = Read messages aloud
+a11y-read-message = Read aloud
+a11y-read-aloud-hint = New messages are spoken with the system speech synthesis.
+a11y-high-contrast = High contrast
+a11y-high-contrast-hint = Stronger colors and borders.
+a11y-large-targets = Larger buttons
+a11y-large-targets-hint = Bigger touch targets for people with motor limitations.
+a11y-secure-screen = Block screenshots
+a11y-secure-screen-hint = Hides content from screenshots and the recent-apps preview (FLAG_SECURE). Applies when you return to the app.
+a11y-notifications = Notifications
+a11y-notifications-hint = Shows a system notification when a message arrives while the app is in the background.
+notify-test = Send a test notification
 privacy-block-gifs = Block GIFs from strangers
 privacy-block-gifs-hint = GIFs from people outside your contacts show as a plain link (protection against media-based attacks).
 privacy-reduce-motion = Reduce motion
@@ -484,3 +513,7 @@ search-placeholder = Search contacts and messages…
 search-contacts = Contacts
 search-messages = Messages
 search-empty = No results.
+
+language-default = Default ({ $language })
+material-frosted = Frosted glass
+material-noir = Noir glass

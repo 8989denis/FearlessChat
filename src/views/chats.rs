@@ -143,12 +143,15 @@ fn story_frame(body: &str) -> Option<(&'static str, &str)> {
     }
 }
 
-/// Pasek historii: własne story z wyborem czasu życia (min/godz/dni).
+/// Pasek relacji: jedna obwódka na osobę (własna + znajomi z aktywnymi
+/// relacjami). Klik wchodzi w przegląd relacji tej osoby - segmenty postępu,
+/// poprzednia/następna - jak na Instagramie.
 #[component]
 fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut composer_open = use_signal(|| false);
-    let mut viewer = use_signal(|| Option::<String>::None);
+    // (id kontaktu, numer relacji w przeglądzie)
+    let mut viewer = use_signal(|| Option::<(String, usize)>::None);
     let mut draft = use_signal(String::new);
     let mut ttl = use_signal(|| 86_400u64);
     // Zdjęcie/film do stories („img:data:…” / „vid:data:…”), zamiast samego tekstu.
@@ -173,56 +176,82 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let self_id = self_contact.id.clone();
     let avatar_name = self_contact.name.clone();
     let avatar_seed = self_contact.seed;
-    let stories: Vec<StoryMessage> = state()
+
+    // Obwódki: pierwsza zawsze własna, potem znajomi z aktywnymi relacjami.
+    let snapshot = state();
+    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>)> = Vec::new();
+    let own: Vec<StoryMessage> = snapshot
         .active_stories(&self_id)
         .into_iter()
         .cloned()
         .collect();
+    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own));
+    if let Some(identity_id) = snapshot.active_identity_id().cloned() {
+        for contact in snapshot.contacts_for(&identity_id) {
+            if contact.id == self_id {
+                continue;
+            }
+            let items: Vec<StoryMessage> = snapshot
+                .active_stories(&contact.id)
+                .into_iter()
+                .cloned()
+                .collect();
+            if !items.is_empty() {
+                rings.push((contact.id.clone(), contact.name.clone(), contact.seed, items));
+            }
+        }
+    }
 
-    let viewer_story = viewer()
-        .and_then(|id| stories.iter().find(|s| s.id == id).cloned());
+    let viewing = viewer();
+    let viewer_ring = viewing
+        .as_ref()
+        .and_then(|(id, _)| rings.iter().find(|ring| &ring.0 == id).cloned());
+    let viewer_index = viewing.as_ref().map(|(_, index)| *index).unwrap_or(0);
+    let viewer_total = viewer_ring.as_ref().map(|ring| ring.3.len()).unwrap_or(0);
+    let viewer_story = viewer_ring
+        .as_ref()
+        .and_then(|ring| ring.3.get(viewer_index))
+        .cloned();
+    let viewer_is_self = viewing.as_ref().map(|(id, _)| id == &self_id).unwrap_or(false);
+    let viewer_name = viewer_ring
+        .as_ref()
+        .map(|ring| ring.1.clone())
+        .unwrap_or_default();
+    let viewer_ring_id = viewer_ring
+        .as_ref()
+        .map(|ring| ring.0.clone())
+        .unwrap_or_default();
+    // Osobne klony, bo każdy przycisk przeglądu przejmuje swój.
+    let ring_prev = viewer_ring_id.clone();
+    let ring_next = viewer_ring_id.clone();
+    let ring_delete = viewer_ring_id.clone();
 
     rsx! {
         div { class: "stories",
-            button {
-                class: "story",
-                r#type: "button",
-                onclick: move |_| composer_open.set(true),
-                div { class: if stories.is_empty() { "story-ring add" } else { "story-ring" },
-                    {
-                        let frame = stories.last().and_then(|s| story_frame(&s.body));
-                        match frame {
-                            Some((kind, url)) => rsx! {
-                                div { class: "story-inner story-inner-media",
-                                    if kind == "img" {
-                                        img { src: "{url}", alt: "" }
-                                    } else {
-                                        video { src: "{url}", muted: true, playsinline: true }
-                                    }
-                                }
-                            },
-                            None => rsx! {
-                                div { class: "story-inner story-inner-avatar",
-                                    Avatar { name: avatar_name.clone(), seed: avatar_seed }
-                                }
-                            },
-                        }
-                    }
-                }
-                span { class: "story-name", {tid!("story-yours")} }
-            }
-            for story in stories.iter() {
+            for (contact_id, name, seed, items) in rings.iter() {
                 {
-                    let sid = story.id.clone();
-                    let frame = story_frame(&story.body)
+                    let cid = contact_id.clone();
+                    let frame = items
+                        .last()
+                        .and_then(|s| story_frame(&s.body))
                         .map(|(kind, url)| (kind.to_string(), url.to_string()));
+                    let is_self = contact_id == &self_id;
+                    let empty = items.is_empty();
+                    let shown_name = if is_self { tid!("story-yours").to_string() } else { name.clone() };
                     rsx! {
                         button {
-                            key: "{story.id}",
+                            key: "{contact_id}",
                             class: "story",
                             r#type: "button",
-                            onclick: move |_| viewer.set(Some(sid.clone())),
-                            div { class: "story-ring",
+                            onclick: move |_| {
+                                if is_self && empty {
+                                    composer_open.set(true);
+                                } else {
+                                    viewer.set(Some((cid.clone(), 0)));
+                                }
+                            },
+                            div {
+                                class: if empty { "story-ring add" } else { "story-ring" },
                                 {
                                     match frame {
                                         Some((kind, url)) => rsx! {
@@ -236,13 +265,13 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                         },
                                         None => rsx! {
                                             div { class: "story-inner story-inner-avatar",
-                                                Avatar { name: avatar_name.clone(), seed: avatar_seed }
+                                                Avatar { name: name.clone(), seed: *seed }
                                             }
                                         },
                                     }
                                 }
                             }
-                            span { class: "story-name", {time_left(story.ts + story.ttl as i64 - now())} }
+                            span { class: "story-name", "{shown_name}" }
                         }
                     }
                 }
@@ -358,7 +387,9 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 if body.is_empty() {
                                     return;
                                 }
-                                state.write().add_story_message(&self_id, &body, ttl());
+                                let id = state.write().add_story_message(&self_id, &body, ttl());
+                                // Relacja jest od razu rozsyłana kontaktom przez mixnet.
+                                crate::messaging::send_story(state, &id);
                                 draft.set(String::new());
                                 story_media.set(None);
                                 composer_open.set(false);
@@ -372,9 +403,17 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 
         if let Some(story) = viewer_story {
             Modal {
-                title: tid!("story-yours"),
+                title: if viewer_is_self { tid!("story-yours") } else { viewer_name.clone() },
                 on_close: move |_| viewer.set(None),
                 div { class: "story-view",
+                    // Segmenty postępu: jedna kreska na relację, wypełnione do bieżącej.
+                    div { class: "story-progress",
+                        for index in 0..viewer_total {
+                            div {
+                                class: if index <= viewer_index { "story-seg done" } else { "story-seg" },
+                            }
+                        }
+                    }
                     if let Some((kind, url)) = story_frame(&story.body) {
                         div { class: "story-view-media",
                             if kind == "img" {
@@ -389,16 +428,60 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                     p { class: "hint",
                         {tid!("story-expires-in", time: time_left(story.ts + story.ttl as i64 - now()))}
                     }
+                    // Przewijanie między relacjami tej osoby (jak na Instagramie).
+                    div { class: "story-nav",
+                        button {
+                            class: "btn btn-ghost btn-sm",
+                            r#type: "button",
+                            disabled: viewer_index == 0,
+                            onclick: move |_| {
+                                if viewer_index > 0 {
+                                    viewer.set(Some((ring_prev.clone(), viewer_index - 1)));
+                                }
+                            },
+                            "‹"
+                        }
+                        span { class: "hint", "{viewer_index + 1} / {viewer_total}" }
+                        button {
+                            class: "btn btn-ghost btn-sm",
+                            r#type: "button",
+                            disabled: viewer_index + 1 >= viewer_total,
+                            onclick: move |_| {
+                                if viewer_index + 1 < viewer_total {
+                                    viewer.set(Some((ring_next.clone(), viewer_index + 1)));
+                                }
+                            },
+                            "›"
+                        }
+                    }
                 }
                 div { class: "form-actions",
-                    button {
-                        class: "btn btn-danger",
-                        r#type: "button",
-                        onclick: move |_| {
-                            state.write().remove_story(&story.id);
-                            viewer.set(None);
-                        },
-                        {tid!("common-delete")}
+                    if viewer_is_self {
+                        button {
+                            class: "btn btn-soft",
+                            r#type: "button",
+                            onclick: move |_| {
+                                viewer.set(None);
+                                composer_open.set(true);
+                            },
+                            {tid!("story-new-title")}
+                        }
+                        button {
+                            class: "btn btn-danger",
+                            r#type: "button",
+                            onclick: move |_| {
+                                state.write().remove_story(&story.id);
+                                let next = if viewer_index + 1 < viewer_total {
+                                    Some(viewer_index)
+                                } else if viewer_index > 0 {
+                                    Some(viewer_index - 1)
+                                } else {
+                                    None
+                                };
+                                viewer.set(next.map(|index| (ring_delete.clone(), index)));
+                            },
+                            {tid!("common-delete")}
+                        }
                     }
                     button {
                         class: "btn btn-ghost",
@@ -474,7 +557,7 @@ pub fn Chats() -> Element {
             .collect(),
         3 => contacts
             .iter()
-            .filter(|c| c.is_group || c.is_channel)
+            .filter(|c| c.is_group && !c.is_channel)
             .cloned()
             .collect(),
         4 => contacts.iter().filter(|c| c.is_channel).cloned().collect(),

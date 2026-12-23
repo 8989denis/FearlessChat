@@ -440,3 +440,12 @@ server-channel-text-hint = Пишуть усі учасники.
 
 chat-delete-message = Видалити повідомлення
 common-saved = Збережено
+
+me-material = Матеріал поверхонь
+me-material-hint = Вигляд карток, бульбашок і панелі навігації.
+material-default = Типовий
+material-matte = Матовий
+material-glass = Рідке скло
+language-default = Типовий ({ $language })
+material-frosted = Матове скло
+material-noir = Чорне скло

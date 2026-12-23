@@ -17,6 +17,7 @@ mod nav;
 mod network;
 mod state;
 mod store;
+mod update;
 mod views;
 
 static LOCALES: Dir = include_dir!("$CARGO_MANIFEST_DIR/locales");

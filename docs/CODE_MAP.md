@@ -40,6 +40,7 @@ user click (views/*)
 | `assets/styling/app.css` | All styles: themes, chat wallpapers, media, stories, settings. |
 | `worker/` | Separate crate: **Rust Web Worker** for image compression (WASM). `worker/build.sh` builds `out/*.js` + `out/*.wasm`, embedded by `chat_window.rs` with `include_str!`/`include_bytes!`. |
 | `vendor/rustls-platform-verifier/` | Local replacement (Cargo patch) of the TLS verifier: Mozilla roots (`webpki-roots`) instead of the JVM bridge the original needs on Android (dx does not generate the Kotlin component). |
+| `update.rs` | Self-update of the AppImage through GitHub Releases: `curl` for HTTPS, SHA-256 verification (OpenMLS), swap the running file and restart. Hidden where the package manager handles updates. |
 | `scripts/` | `build.sh` (web/desktop/android), `release.sh` (semver bump + tag), `android-icons.sh` (real launcher icon + versionCode). |
 
 ## Platforms

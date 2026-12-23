@@ -396,10 +396,40 @@ code {
     padding-bottom: var(--safe-bottom);
     display: flex;
     align-items: stretch;
-    background: var(--nav-bg);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border-top: 1px solid var(--line);
+    /* Pełne tło z delikatnym światłem od góry - nowocześnie, bez prześwitywania. */
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.045), transparent 42%),
+        color-mix(in srgb, var(--bg) 86%, var(--panel));
+    border-top: 1px solid var(--line-strong);
+    box-shadow:
+        0 -10px 28px rgba(0, 0, 0, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+}
+
+/* Przesuwająca się pigułka za aktywną zakładką (jak na stronie Souls). */
+.nav-pill {
+    position: absolute;
+    top: 8px;
+    bottom: calc(var(--safe-bottom) + 8px);
+    left: 0;
+    box-sizing: border-box;
+    width: calc(100% / var(--glow-count, 5));
+    padding: 0 12px;
+    transform: translateX(calc(var(--glow-index, 0) * 100%));
+    display: flex;
+    pointer-events: none;
+    will-change: transform;
+    transition: transform 450ms cubic-bezier(0.2, 1, 0.3, 1);
+}
+
+.nav-pill::before {
+    content: "";
+    flex: 1;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .nav-item {
@@ -412,6 +442,9 @@ code {
     gap: 3px;
     color: var(--dim);
     position: relative;
+    z-index: 1;
+    border-radius: 999px;
+    -webkit-tap-highlight-color: transparent;
     transition: color 140ms ease;
 }
 
@@ -423,16 +456,16 @@ code {
     color: #fff;
 }
 
-.nav-item.active::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 26px;
-    height: 3px;
-    border-radius: 0 0 4px 4px;
-    background: var(--grad);
+/* Aktywna ikona rośnie i dostaje miękką poświatę - animujemy tylko
+   transform i filtr na małym elemencie, więc jest płynnie. */
+.nav-item .nav-icon {
+    transition: transform 380ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+        filter 380ms ease;
+}
+
+.nav-item.active .nav-icon {
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
 }
 
 .nav-icon {
@@ -1894,15 +1927,9 @@ code {
 
 .md-code {
     margin: 4px 0;
-    padding: 10px 12px;
-    border-radius: 12px;
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid var(--line);
     font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
     font-size: 12.5px;
     line-height: 1.5;
-    overflow-x: auto;
-    white-space: pre;
 }
 
 .theme-light .md-code {
@@ -2183,6 +2210,35 @@ code {
     line-height: 1.5;
     white-space: pre;
 }
+
+/* Zawijanie długich linii: „brzydki” kod staje się czytelny bez przewijania. */
+.md-code.wrapped pre {
+    overflow-x: hidden;
+}
+
+.md-code.wrapped code {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.md-code-actions {
+    display: flex;
+    gap: 6px;
+}
+
+/* Kolorowanie składni (tokenizer w components/markdown.rs). */
+.md-code .tok-com { color: #7d8590; font-style: italic; }
+.md-code .tok-str { color: #7ee787; }
+.md-code .tok-kw  { color: #ff7b72; }
+.md-code .tok-num { color: #79c0ff; }
+.md-code .tok-fn  { color: #d2a8ff; }
+.md-code .tok-type { color: #ffa657; }
+.theme-light .md-code .tok-com { color: #6e7781; }
+.theme-light .md-code .tok-str { color: #0a7a2f; }
+.theme-light .md-code .tok-kw  { color: #cf222e; }
+.theme-light .md-code .tok-num { color: #0550ae; }
+.theme-light .md-code .tok-fn  { color: #8250df; }
+.theme-light .md-code .tok-type { color: #953800; }
 
 /* ---------- ustawienia: sekcje ---------- */
 
@@ -2676,6 +2732,30 @@ code {
 .story-view-body {
     white-space: pre-wrap;
     line-height: 1.5;
+}
+
+/* Segmenty postępu w przeglądzie relacji (jak na Instagramie). */
+.story-progress {
+    display: flex;
+    gap: 4px;
+}
+
+.story-seg {
+    flex: 1;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.story-seg.done {
+    background: var(--text);
+}
+
+.story-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
 
 .story-ring.add {
@@ -3316,6 +3396,56 @@ button {
     50% { box-shadow: 0 0 0 9px rgba(251, 113, 133, 0); }
 }
 
+/* ---------- dostępność ---------- */
+
+/* Wysoki kontrast: mocniejsze kolory i obramowania. */
+.high-contrast {
+    --muted: #c7ccdd;
+    --dim: #aab1c7;
+    --line: rgba(255, 255, 255, 0.28);
+    --line-strong: rgba(255, 255, 255, 0.45);
+    --soft: rgba(255, 255, 255, 0.1);
+}
+
+.high-contrast .bubble,
+.high-contrast .card,
+.high-contrast .row,
+.high-contrast .input {
+    border-color: var(--line-strong);
+}
+
+/* Większe cele dotykowe (ograniczenia ruchu). */
+.large-targets .icon-btn {
+    width: 46px;
+    height: 46px;
+}
+
+.large-targets .btn {
+    padding: 13px 20px;
+    font-size: 15px;
+}
+
+.large-targets .msg-action,
+.large-targets .msg-delete {
+    padding: 8px;
+    font-size: 16px;
+}
+
+/* Załącznik: niewidoczny input nakładką na etykietę (Android otwiera
+   wybór plików tylko przy prawdziwym dotknięciu elementu input). */
+.attach-btn {
+    position: relative;
+    overflow: hidden;
+}
+
+.attach-btn .attach-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 0;
+}
+
 /* Wyszukiwanie: wynik jako klikalny wiersz */
 .search-hit {
     text-align: left;
@@ -3338,4 +3468,196 @@ button {
     background: rgba(0, 0, 0, 0.35);
     border-radius: 10px;
     padding: 10px;
+}
+
+/* ---------- zaznaczanie tekstu i dotknięcia ---------- */
+
+/* Domyślnie nic nie da się zaznaczyć: etykiety, przyciski i całe UI nie
+   łapią długiego przytrzymania. Prostopadłościenna "ramka" znikąd znika,
+   bo znika też domyślny podświetlacz dotknięcia Androida. */
+html,
+body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+}
+
+/* Zaznaczać można tylko treść, którą warto skopiować. */
+input,
+textarea,
+[contenteditable],
+.md,
+.md pre,
+.md code,
+.story-view-body {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+}
+
+/* Eleganckie zaznaczenie: bez ciężkiego tła - sam kolor tekstu. */
+::selection {
+    background: transparent;
+    color: var(--accent);
+}
+
+/* W polach formularza delikatna poświata, żeby edycja była widoczna. */
+input::selection,
+textarea::selection {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+    color: var(--text);
+}
+
+/* Dotknięcie daje okrągły błysk zamiast kwadratowego podświetlenia. */
+.btn,
+.icon-btn,
+.filter-chip,
+.theme-swatch,
+.nav-item,
+.msg-action {
+    -webkit-tap-highlight-color: transparent;
+    position: relative;
+    overflow: hidden;
+}
+
+.btn::after,
+.icon-btn::after,
+.filter-chip::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(circle at center, rgba(255, 255, 255, 0.22), transparent 60%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease;
+}
+
+.btn:active::after,
+.icon-btn:active::after,
+.filter-chip:active::after {
+    opacity: 1;
+}
+
+/* ---------- materiały powierzchni ---------- */
+
+/* Matowy: płaskie, nieprzezroczyste powierzchnie bez rozmycia. */
+.material-matte .card,
+.material-matte .bubble,
+.material-matte .modal,
+.material-matte .composer,
+.material-matte .nav {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+.material-matte .card {
+    background: var(--panel) !important;
+}
+
+.material-matte .bubble {
+    background: var(--panel-2) !important;
+}
+
+/* Liquid glass: półprzezroczyste szkło, rozmycie i połysk na krawędzi. */
+.material-glass .card,
+.material-glass .modal,
+.material-glass .composer {
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.12), transparent 38%,
+            rgba(255, 255, 255, 0.05) 62%, transparent 85%),
+        color-mix(in srgb, var(--panel) 46%, transparent) !important;
+    backdrop-filter: blur(26px) saturate(170%) brightness(1.06);
+    -webkit-backdrop-filter: blur(26px) saturate(170%) brightness(1.06);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        inset 0 0 22px rgba(255, 255, 255, 0.04),
+        0 14px 38px rgba(0, 0, 0, 0.35);
+}
+
+/* Dymki: szkło bez rozmycia tła - setki warstw blurów lagowałyby na telefonie. */
+.material-glass .bubble {
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.10), transparent 45%,
+            rgba(255, 255, 255, 0.04) 70%, transparent 90%),
+        color-mix(in srgb, var(--panel) 64%, transparent) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 8px 22px rgba(0, 0, 0, 0.22);
+}
+
+.material-glass .nav {
+    background: color-mix(in srgb, var(--bg) 52%, transparent);
+    backdrop-filter: blur(26px) saturate(170%);
+    -webkit-backdrop-filter: blur(26px) saturate(170%);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 -12px 34px rgba(0, 0, 0, 0.3);
+}
+
+.material-glass .nav-pill::before {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* Frosted: mleczne, mocno rozmyte szkło. */
+.material-frosted .card,
+.material-frosted .modal,
+.material-frosted .composer {
+    background: color-mix(in srgb, var(--panel) 52%, rgba(255, 255, 255, 0.07)) !important;
+    backdrop-filter: blur(30px) saturate(130%);
+    -webkit-backdrop-filter: blur(30px) saturate(130%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.material-frosted .bubble {
+    background: color-mix(in srgb, var(--panel) 74%, rgba(255, 255, 255, 0.08)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.material-frosted .nav {
+    background: color-mix(in srgb, var(--bg) 55%, rgba(255, 255, 255, 0.05));
+    backdrop-filter: blur(30px) saturate(130%);
+    -webkit-backdrop-filter: blur(30px) saturate(130%);
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* Noir: czarne lustro - głęboko, cienkie jasne krawędzie. */
+.material-noir .card,
+.material-noir .modal,
+.material-noir .composer {
+    background: color-mix(in srgb, #000 60%, transparent) !important;
+    backdrop-filter: blur(18px) saturate(110%);
+    -webkit-backdrop-filter: blur(18px) saturate(110%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.material-noir .bubble {
+    background: color-mix(in srgb, #000 48%, var(--panel)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.material-noir .nav {
+    background: color-mix(in srgb, #000 72%, var(--bg));
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.material-noir .nav-pill::before {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.1);
 }

@@ -12,8 +12,11 @@ use dioxus::prelude::*;
 use dioxus_i18n::tid;
 use std::collections::HashSet;
 
-/// Mixnet ma małą przepustowość: załączniki na razie tylko małe pliki.
-const MAX_FILE_BYTES: usize = 32 * 1024;
+/// Maksymalny rozmiar wysyłanego pliku. Duże pliki są dzielone na kawałki
+/// mieszczące się w pakietach mixnetu, więc limit jest tylko rozsądną granicą
+/// przepustowości (jak 25 MB w Messengerze), a nie ograniczeniem protokołu.
+/// Notatnik do siebie nie idzie przez sieć i limitu nie ma.
+const MAX_SEND_BYTES: usize = 25 * 1024 * 1024;
 
 /// Media w dymku pokazujemy do 2 MB zdalnie; w notatniku do siebie znacznie więcej.
 const MAX_INLINE_BYTES: usize = 2_000_000;
@@ -157,6 +160,14 @@ async fn read_attachment(attachment: Attachment) -> Vec<u8> {
     {
         crate::media::resolve(&attachment)
     }
+}
+
+/// Czyta tekst na głos syntezą mowy systemu (bez zależności).
+fn speak(text: &str) {
+    let b64 = STANDARD.encode(text.as_bytes());
+    let _ = document::eval(&format!(
+        "(() => {{ const text = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (window.speechSynthesis) {{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }} }})();"
+    ));
 }
 
 /// Typ nagrania głosowego po nagłówku bajtów (WebM/Ogg/MP4).
@@ -315,15 +326,36 @@ pub fn ChatWindow() -> Element {
     });
 
     // Przewinięcie historii na górę doczytuje starsze wiadomości (jak w Matrix).
+    // Ten sam skrypt pilnuje też, żeby lista została przy najnowszych: treść
+    // rośnie po wczytaniu obrazków i podświetlenia kodu, więc dosuwamy do dołu,
+    // dopóki użytkownik sam nie odjedzie w górę.
     use_hook(move || {
         let mut visible = visible;
         spawn(async move {
             let mut eval = document::eval(
                 r#"
-                const el = document.getElementById('messages');
-                if (el) el.addEventListener('scroll', () => {
-                    if (el.scrollTop < 60) dioxus.send('top');
+                window.__soulsPin = window.__soulsPin || ((el) => {
+                    if (!el) return;
+                    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) {
+                        el.scrollTop = el.scrollHeight;
+                    }
                 });
+                (function bind(attempts) {
+                    const el = document.getElementById('messages');
+                    if (!el) {
+                        if (attempts > 0) setTimeout(() => bind(attempts - 1), 100);
+                        return;
+                    }
+                    if (el.__soulsBound) return;
+                    el.__soulsBound = true;
+                    el.addEventListener('scroll', () => {
+                        if (el.scrollTop < 60) dioxus.send('top');
+                    });
+                    new MutationObserver(() => window.__soulsPin(el))
+                        .observe(el, { childList: true, subtree: true });
+                    // Obrazki i filmy rosną po załadowaniu.
+                    el.addEventListener('load', () => window.__soulsPin(el), true);
+                })(20);
                 "#,
             );
             while eval.recv::<String>().await.is_ok() {
@@ -416,6 +448,46 @@ pub fn ChatWindow() -> Element {
     };
 
     let cid = contact_id.clone();
+    // Android: własny most plikowy z MainActivity. WebView na tym urządzeniu
+    // nie woła onShowFileChooser, więc klik na <input type=file> przejmujemy
+    // i otwieramy systemowy picker przez window.FearlessAndroid.pickFile().
+    // Wybrany plik wraca jako ścieżka w katalogu aplikacji (window.__fileSink).
+    let bridge_cid = contact_id.clone();
+    use_hook(move || {
+        let state = state;
+        let cid = bridge_cid;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                window.__fileSink = (path, name, mime) => dioxus.send((window.__filePurpose || 'chat') + '\u0001' + path + '\u0001' + name + '\u0001' + mime);
+                if (!window.__filePickerBound && window.FearlessAndroid) {
+                    window.__filePickerBound = true;
+                    document.addEventListener('click', (event) => {
+                        const el = event.target;
+                        if (el && el.tagName === 'INPUT' && el.type === 'file') {
+                            event.preventDefault();
+                            window.__filePurpose = el.id === 'wall-file-input' ? 'wall' : 'chat';
+                            window.FearlessAndroid.pickFile(el.accept || '');
+                        }
+                    }, true);
+                }
+                "#,
+            );
+            while let Ok(picked) = eval.recv::<String>().await {
+                let mut parts = picked.split('\u{1}');
+                let (Some(purpose), Some(path), Some(name), Some(mime)) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                else {
+                    continue;
+                };
+                match purpose {
+                    "wall" => apply_picked_wallpaper(state, cid.clone(), path.to_string(), mime.to_string()).await,
+                    _ => deliver_picked_file(state, cid.clone(), path.to_string(), name.to_string(), mime.to_string()).await,
+                }
+            }
+        });
+    });
+
     // Odpowiedź (cytowanie) i edycja wiadomości.
     let mut reply_target = use_signal(|| Option::<ReplyInfo>::None);
     let mut editing = use_signal(|| Option::<String>::None);
@@ -457,12 +529,45 @@ pub fn ChatWindow() -> Element {
         }
     });
 
-    // Po każdej zmianie stanu przewiń listę na dół (nowa wiadomość, otwarcie czatu).
+    // Czytanie na głos nowych wiadomości przychodzących (osoby niewidome).
+    let mut last_spoken = use_signal(String::new);
+    use_effect(move || {
+        if !state.peek().extensions().read_aloud.unwrap_or(false) {
+            return;
+        }
+        let cid = nav.chat().unwrap_or_default();
+        let latest = state
+            .read()
+            .messages
+            .iter()
+            .filter(|m| m.contact_id == cid && !m.outgoing)
+            .last()
+            .map(|m| (m.id.clone(), m.body.clone()));
+        let Some((id, body)) = latest else {
+            return;
+        };
+        if last_spoken() != id {
+            last_spoken.set(id);
+            speak(&body);
+        }
+    });
+
+    // Po każdej zmianie stanu przewiń listę na dół (nowa wiadomość, otwarcie
+    // czatu). Od razu, po klatce i po chwili - treść (obrazy, kod) rośnie
+    // dopiero po pierwszym renderze.
     use_effect(move || {
         let _ = state();
         let _ = nav.chat();
         let _ = document::eval(
-            "const el = document.getElementById('messages'); if (el) el.scrollTop = el.scrollHeight;",
+            r#"
+            const jump = () => {
+                const el = document.getElementById('messages');
+                if (el) el.scrollTop = el.scrollHeight;
+            };
+            jump();
+            requestAnimationFrame(jump);
+            setTimeout(jump, 150);
+            "#,
         );
     });
 
@@ -990,6 +1095,17 @@ pub fn ChatWindow() -> Element {
                                                 button {
                                                     class: "msg-action",
                                                     r#type: "button",
+                                                    aria_label: tid!("a11y-read-message"),
+                                                    title: tid!("a11y-read-message"),
+                                                    onclick: {
+                                                        let spoken = message.body.clone();
+                                                        move |_| speak(&spoken)
+                                                    },
+                                                    "🔊"
+                                                }
+                                                button {
+                                                    class: "msg-action",
+                                                    r#type: "button",
                                                     aria_label: tid!("chat-reply"),
                                                     title: tid!("chat-reply"),
                                                     onclick: {
@@ -1395,6 +1511,88 @@ fn send_file_message(
     }
 }
 
+/// Czyta plik wybrany natywnym mostem. Na web mostu nie ma - zwraca None.
+async fn read_picked_file(path: String) -> Option<Vec<u8>> {
+    #[cfg(feature = "native")]
+    {
+        tokio::task::spawn_blocking(move || std::fs::read(path))
+            .await
+            .ok()?
+            .ok()
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Wysyła plik wybrany natywnym mostem: czyta kopię z katalogu aplikacji,
+/// sprząta ją i stosuje te same limity/kompresję co zwykłe pole plikowe.
+async fn deliver_picked_file(
+    state: Signal<State>,
+    cid: String,
+    path: String,
+    name: String,
+    declared_mime: String,
+) {
+    let Some(bytes) = read_picked_file(path.clone()).await else {
+        return;
+    };
+    // Kopia w katalogu aplikacji nie jest już potrzebna.
+    let _ = std::fs::remove_file(&path);
+    if bytes.is_empty() {
+        return;
+    }
+    let mime = sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or(declared_mime);
+    let is_self_chat = {
+        let snapshot = state.peek();
+        snapshot
+            .contact(&cid)
+            .map(|c| is_self_contact(&snapshot, c))
+            .unwrap_or(false)
+    };
+    if is_self_chat || bytes.len() <= MAX_SEND_BYTES {
+        send_file_message(state, &cid, bytes, name, mime);
+    } else {
+        *NET_LAST_ERROR.write() = Some(tid!("chat-file-too-big").to_string());
+    }
+}
+
+/// Ustawia tapetę czatu z pliku wybranego natywnym mostem (jak pole w modalu).
+async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String, declared_mime: String) {
+    let Some(bytes) = read_picked_file(path.clone()).await else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    if bytes.is_empty() {
+        return;
+    }
+    let mut mime = sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or(declared_mime);
+    let mut bytes = bytes;
+    if mime.starts_with("image/")
+        && mime != "image/gif"
+        && bytes.len() > 700_000
+        && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000).await
+    {
+        bytes = small;
+        mime = small_mime;
+    }
+    let value = if mime.starts_with("video/") {
+        format!("vid:{}", data_url(&mime, &bytes))
+    } else {
+        format!("img:{}", data_url(&mime, &bytes))
+    };
+    let mut state = state;
+    if let Some(contact) = state.write().contacts.iter_mut().find(|c| c.id == cid) {
+        contact.wallpaper = value;
+    }
+}
+
 /// Czy kontakt ma gotową grupę MLS (bez czytania stanu w pętli renderu).
 fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
     let snapshot = state.peek();
@@ -1647,9 +1845,18 @@ fn Composer(
                     );
                 },
                 onkeydown: move |e| {
-                    // Enter wysyła, Shift+Enter (i Enter na klawiaturze ekranowej
-                    // przy włączonym trybie wielolinijkowym) wstawia nową linię.
-                    if e.key() == Key::Enter && !e.modifiers().contains(Modifiers::SHIFT) {
+                    // Enter zachowuje się jak w ustawieniach: domyślnie wysyła
+                    // na komputerze, a na telefonie robi nową linię.
+                    // Shift+Enter zawsze wstawia nową linię.
+                    let enter_sends = state
+                        .peek()
+                        .extensions()
+                        .enter_sends
+                        .unwrap_or_else(crate::model::enter_sends_default);
+                    if e.key() == Key::Enter
+                        && !e.modifiers().contains(Modifiers::SHIFT)
+                        && enter_sends
+                    {
                         e.prevent_default();
                         if can_send {
                             on_send.call(draft());
@@ -1681,10 +1888,14 @@ fn Composer(
                     circle { cx: "15", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
                 }
             }
-            if !is_group {
+            {
+                // input jest niewidoczną nakładką na etykietę: dotknięcie trafia
+                // prosto w niego (na Androidzie `click()` z JS nie ma gestu
+                // użytkownika i nie otwierał wyboru plików).
+                let disabled = channel_readonly;
+                rsx! {
                 label {
-                    class: "icon-btn",
-                    r#for: "file-input",
+                    class: "icon-btn attach-btn",
                     aria_label: tid!("chat-attach"),
                     title: tid!("chat-attach"),
                     svg {
@@ -1698,12 +1909,12 @@ fn Composer(
                         stroke_linejoin: "round",
                         path { d: "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 6" }
                     }
-                }
-                input {
-                    id: "file-input",
-                    r#type: "file",
-                    style: "display: none;",
-                    onchange: {
+                    input {
+                        id: "file-input",
+                        class: "attach-input",
+                        r#type: "file",
+                        disabled: disabled,
+                        onchange: {
                         let cid = contact_id.clone();
                         move |evt: FormEvent| {
                             let files = evt.files();
@@ -1721,11 +1932,11 @@ fn Composer(
                                         let is_image = mime.starts_with("image/");
                                         let is_gif = mime == "image/gif";
                                         // Notatnik do siebie: nic nie idzie do mixnetu -> bez limitu.
-                                        if is_self || bytes.len() <= MAX_FILE_BYTES {
+                                        if is_self || bytes.len() <= MAX_SEND_BYTES {
                                             send_file_message(state, &cid, bytes.to_vec(), name, mime);
                                         } else if is_image && !is_gif {
                                             // Zdjęcie za duże: zmniejsz, zamiast odrzucać.
-                                            match resize_image(bytes.to_vec(), &mime, MAX_FILE_BYTES - 2_000).await {
+                                            match resize_image(bytes.to_vec(), &mime, MAX_SEND_BYTES - 2_000).await {
                                                 Some((small, small_mime)) => send_file_message(
                                                     state,
                                                     &cid,
@@ -1743,6 +1954,8 @@ fn Composer(
                             });
                         }
                     },
+                }
+                }
                 }
             }
             button {
