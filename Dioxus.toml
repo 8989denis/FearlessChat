@@ -75,3 +75,6 @@ microphone = { description = "Rozmowy głosowe" }
 [android.application]
 # Duże media (obrazy, filmy) potrzebują zapasu pamięci.
 large_heap = true
+# Ciemny motyw zamiast domyślnego jasnego: splash i tło okna są ciemne
+# (biały błysk przy starcie był widoczny na telefonie).
+theme = "@style/Theme.AppCompat.NoActionBar"

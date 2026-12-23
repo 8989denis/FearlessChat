@@ -1,8 +1,14 @@
 package dev.dioxus.main
 
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.WindowManager
+import android.webkit.WebView
 import java.io.File
+
+// Wymagane przez pozostałe pliki szablonu (Logger.kt itd.).
+typealias BuildConfig = com.securesouls.BuildConfig
 
 /**
  * Główna aktywność FearlessChat.
@@ -15,7 +21,15 @@ import java.io.File
 class MainActivity : WryActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Czarne tło okna: żaden biały błysk przy starcie.
+        window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        window.decorView.setBackgroundColor(Color.BLACK)
         applySecureScreen()
+    }
+
+    override fun onWebViewCreate(webView: WebView) {
+        super.onWebViewCreate(webView)
+        webView.setBackgroundColor(Color.BLACK)
     }
 
     override fun onResume() {
