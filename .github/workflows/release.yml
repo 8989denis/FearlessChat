@@ -110,6 +110,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$HOME/.config/soulschat/keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/.config/soulschat/keystore/soulschat-release.jks"
       - name: Android SDK + NDK
         uses: android-actions/setup-android@v4
       - name: NDK r27 + ImageMagick
