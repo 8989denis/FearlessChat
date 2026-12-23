@@ -4484,3 +4484,12 @@ button:active,
     color: var(--muted);
     background: transparent;
 }
+
+/* Ekran PIN-u zasłania całą aplikację (nie dokleja się pod treścią). */
+.app-lock {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    min-height: 0;
+    overflow-y: auto;
+}

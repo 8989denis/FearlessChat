@@ -267,6 +267,9 @@ pub fn Shell() -> Element {
         });
     });
 
+    // Próg blokady ustawiamy tylko przy zmianie konfiguracji - zwykły ruch
+    // w aplikacji (nowa wiadomość, przewinięcie) nie może zerować licznika.
+    let mut last_lock_config = use_signal(|| (false, 0u64));
     use_effect(move || {
         let extensions = state().extensions();
         let timeout = if extensions.app_pin.is_some() {
@@ -274,9 +277,13 @@ pub fn Shell() -> Element {
         } else {
             0
         };
-        let _ = document::eval(&format!(
-            "window.__lockTimeout = {timeout}; window.__lastActivity = Date.now();"
-        ));
+        let config = (extensions.app_pin.is_some(), timeout);
+        if last_lock_config() != config {
+            last_lock_config.set(config);
+            let _ = document::eval(&format!(
+                "window.__lockTimeout = {timeout}; window.__lastActivity = Date.now();"
+            ));
+        }
     });
 
     let compact = state().compact;
