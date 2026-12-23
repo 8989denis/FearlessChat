@@ -599,3 +599,9 @@ attach-location = Location
 app-unlock-biometric = Unlock with fingerprint
 
 media-unavailable = Attachment unavailable
+poll-new = New poll
+poll-question = Question
+poll-option = Option { $n }
+poll-add-option = Add option
+poll-create = Create poll
+poll-votes = Votes: { $n }

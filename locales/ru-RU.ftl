@@ -565,3 +565,9 @@ attach-location = Геопозиция
 app-unlock-biometric = Разблокировать отпечатком
 
 media-unavailable = Attachment unavailable
+poll-new = Новый опрос
+poll-question = Вопрос
+poll-option = Вариант { $n }
+poll-add-option = Добавить вариант
+poll-create = Создать опрос
+poll-votes = Голосов: { $n }
