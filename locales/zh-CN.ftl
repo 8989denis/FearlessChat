@@ -526,3 +526,6 @@ feedback-body = 描述
 feedback-diagnostics = 附加诊断信息
 feedback-diagnostics-hint = 版本、平台和语言会添加到报告中。
 feedback-open-github = 在 GitHub 打开
+
+contact-block = 屏蔽
+contact-unblock = 取消屏蔽

@@ -168,13 +168,48 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut composer_open = use_signal(|| false);
     // (id kontaktu, numer relacji w przeglądzie)
-    let mut draft = use_signal(String::new);
     // Krótka „myśl” (tekst) publikowana z dymka nad relacjami.
     let mut thought = use_signal(String::new);
     let mut thought_open = use_signal(|| false);
     let mut ttl = use_signal(|| 86_400u64);
     // Zdjęcie/film do stories („img:data:…” / „vid:data:…”), zamiast samego tekstu.
     let mut story_media = use_signal(|| Option::<String>::None);
+
+    // Plik z natywnego wyboru (most w Shell) trafia do relacji jako media.
+    use_effect(move || {
+        let Some((purpose, path, name, claimed)) = crate::state::PICKED_FILE() else {
+            return;
+        };
+        if purpose != "story-file-input" {
+            return;
+        }
+        *crate::state::PICKED_FILE.write() = None;
+        spawn(async move {
+            let mut story_media = story_media;
+            let Some(bytes) = crate::views::read_picked_file(path).await else {
+                return;
+            };
+            let mut mime = sniff_mime(&bytes)
+                .map(str::to_string)
+                .unwrap_or_else(|| guess_mime(&name, claimed));
+            let mut bytes = bytes;
+            if mime.starts_with("image/")
+                && mime != "image/gif"
+                && bytes.len() > 700_000
+                && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000).await
+            {
+                bytes = small;
+                mime = small_mime;
+            }
+            let url = data_url(&mime, &bytes);
+            let body = if mime.starts_with("video/") {
+                format!("vid:{url}")
+            } else {
+                format!("img:{url}")
+            };
+            story_media.set(Some(body));
+        });
+    });
 
     // Usuwanie wygasłych historii tylko wtedy, gdy faktycznie coś wygasło
     // (każdy zapis stanu to zapis całej bazy).
@@ -367,18 +402,6 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 on_close: move |_| composer_open.set(false),
                 div { class: "form",
                     div { class: "field",
-                        label { r#for: "story-body", {tid!("story-body")} }
-                        textarea {
-                            id: "story-body",
-                            class: "input textarea",
-                            rows: "3",
-                            maxlength: "500",
-                            placeholder: tid!("story-body-ph"),
-                            value: "{draft}",
-                            oninput: move |e| draft.set(e.value()),
-                        }
-                    }
-                    div { class: "field",
                         span { class: "eyebrow", {tid!("wall-media")} }
                         input {
                             id: "story-file-input",
@@ -464,17 +487,15 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         button {
                             class: "btn btn-primary",
                             r#type: "button",
-                            disabled: draft().trim().is_empty() && story_media().is_none(),
+                            disabled: story_media().is_none(),
                             onclick: move |_| {
-                                let body = story_media()
-                                    .unwrap_or_else(|| draft().trim().to_string());
+                                let body = story_media().unwrap_or_default();
                                 if body.is_empty() {
                                     return;
                                 }
                                 let id = state.write().add_story_message(&self_id, &body, ttl());
                                 // Relacja jest od razu rozsyłana kontaktom przez mixnet.
                                 crate::messaging::send_story(state, &id);
-                                draft.set(String::new());
                                 story_media.set(None);
                                 composer_open.set(false);
                             },
@@ -599,6 +620,7 @@ pub fn Chats() -> Element {
                     h1 { class: "page-title", {crate::APP_NAME} }
                 }
                 div { class: "page-actions",
+                    crate::components::NetPill {}
                     button {
                         class: "icon-btn notify-btn",
                         r#type: "button",

@@ -530,3 +530,6 @@ feedback-body = Описание
 feedback-diagnostics = Приложить диагностику
 feedback-diagnostics-hint = Версия, платформа и язык будут добавлены к отчёту.
 feedback-open-github = Открыть на GitHub
+
+contact-block = Заблокировать
+contact-unblock = Разблокировать

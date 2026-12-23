@@ -477,42 +477,22 @@ pub fn ChatWindow() -> Element {
     };
 
     let cid = contact_id.clone();
-    // Android: własny most plikowy z MainActivity. WebView na tym urządzeniu
-    // nie woła onShowFileChooser, więc klik na <input type=file> przejmujemy
-    // i otwieramy systemowy picker przez window.FearlessAndroid.pickFile().
-    // Wybrany plik wraca jako ścieżka w katalogu aplikacji (window.__fileSink).
     let bridge_cid = contact_id.clone();
-    use_hook(move || {
-        let state = state;
-        let cid = bridge_cid;
+    // Plik wybrany natywnym mostem (most jest globalny w Shell): czat albo tapeta.
+    use_effect(move || {
+        let Some((purpose, path, name, mime)) = crate::state::PICKED_FILE() else {
+            return;
+        };
+        if purpose != "file-input" && purpose != "wall-file-input" {
+            return;
+        }
+        *crate::state::PICKED_FILE.write() = None;
+        let cid = bridge_cid.clone();
         spawn(async move {
-            let mut eval = document::eval(
-                r#"
-                window.__fileSink = (path, name, mime) => dioxus.send((window.__filePurpose || 'chat') + '\u0001' + path + '\u0001' + name + '\u0001' + mime);
-                if (!window.__filePickerBound && window.FearlessAndroid) {
-                    window.__filePickerBound = true;
-                    document.addEventListener('click', (event) => {
-                        const el = event.target;
-                        if (el && el.tagName === 'INPUT' && el.type === 'file') {
-                            event.preventDefault();
-                            window.__filePurpose = el.id === 'wall-file-input' ? 'wall' : 'chat';
-                            window.FearlessAndroid.pickFile(el.accept || '');
-                        }
-                    }, true);
-                }
-                "#,
-            );
-            while let Ok(picked) = eval.recv::<String>().await {
-                let mut parts = picked.split('\u{1}');
-                let (Some(purpose), Some(path), Some(name), Some(mime)) =
-                    (parts.next(), parts.next(), parts.next(), parts.next())
-                else {
-                    continue;
-                };
-                match purpose {
-                    "wall" => apply_picked_wallpaper(state, cid.clone(), path.to_string(), mime.to_string()).await,
-                    _ => deliver_picked_file(state, cid.clone(), path.to_string(), name.to_string(), mime.to_string()).await,
-                }
+            if purpose == "wall-file-input" {
+                apply_picked_wallpaper(state, cid, path, mime).await;
+            } else {
+                deliver_picked_file(state, cid, path, name, mime).await;
             }
         });
     });
@@ -744,131 +724,6 @@ pub fn ChatWindow() -> Element {
                 button {
                     class: "icon-btn",
                     r#type: "button",
-                    aria_label: tid!("search-title"),
-                    title: tid!("search-title"),
-                    onclick: move |_| {
-                        let opening = chat_search().is_none();
-                        chat_search.set(if opening { Some(String::new()) } else { None });
-                        if opening {
-                            spawn(async move {
-                                let _ = document::eval(
-                                    "setTimeout(() => { const el = document.getElementById('chat-search-input'); if (el) el.focus(); }, 60);",
-                                )
-                                .await;
-                            });
-                        }
-                    },
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        circle { cx: "11", cy: "11", r: "7" }
-                        path { d: "m20 20-3.5-3.5" }
-                    }
-                }
-                button {
-                    class: if disappearing > 0 { "icon-btn ttl-active" } else { "icon-btn" },
-                    r#type: "button",
-                    aria_label: tid!("disappearing"),
-                    title: tid!("disappearing"),
-                    onclick: move |_| ttl_open.set(true),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        circle { cx: "12", cy: "12", r: "9" }
-                        path { d: "M12 7v5l3 2" }
-                    }
-                }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
-                    aria_label: tid!("chat-files"),
-                    title: tid!("chat-files"),
-                    onclick: move |_| files_open.set(true),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" }
-                    }
-                }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
-                    aria_label: tid!("chat-files"),
-                    title: tid!("chat-files"),
-                    onclick: move |_| files_open.set(true),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" }
-                    }
-                }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
-                    aria_label: tid!("transfer-export"),
-                    title: tid!("transfer-export"),
-                    onclick: move |_| export_open.set(true),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        path { d: "M12 4v11m0 0 4-4m-4 4-4-4" }
-                        path { d: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" }
-                    }
-                }
-                if is_group && !channel_readonly {
-                    button {
-                        class: "icon-btn",
-                        r#type: "button",
-                        aria_label: tid!("groups-add-member"),
-                        title: tid!("groups-add-member"),
-                        onclick: move |_| members_open.set(true),
-                        svg {
-                            view_box: "0 0 24 24",
-                            width: "20",
-                            height: "20",
-                            fill: "none",
-                            stroke: "currentColor",
-                            stroke_width: "2",
-                            stroke_linecap: "round",
-                            stroke_linejoin: "round",
-                            path { d: "M15 20c0-3-2.7-5-6-5s-6 2-6 5" }
-                            circle { cx: "9", cy: "7", r: "3.5" }
-                            path { d: "M18 8v6M15 11h6" }
-                        }
-                    }
-                }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
                     aria_label: tid!("call-audio"),
                     title: tid!("call-audio"),
                     onclick: move |_| {
@@ -907,26 +762,6 @@ pub fn ChatWindow() -> Element {
                         stroke_linejoin: "round",
                         rect { x: "3", y: "6", width: "12", height: "12", rx: "2.5" }
                         path { d: "m15 10 6-3v10l-6-3" }
-                    }
-                }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
-                    aria_label: tid!("chat-wallpaper"),
-                    title: tid!("chat-wallpaper"),
-                    onclick: move |_| wallpaper_open.set(true),
-                    svg {
-                        view_box: "0 0 24 24",
-                        width: "20",
-                        height: "20",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "2",
-                        stroke_linecap: "round",
-                        path { d: "M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1 .8-1.5 2-1.5h1.5A4.5 4.5 0 0 0 21 10.5C21 6.4 17 3 12 3Z" }
-                        circle { cx: "7.5", cy: "10.5", r: "1.2", fill: "currentColor", stroke: "none" }
-                        circle { cx: "10.5", cy: "7", r: "1.2", fill: "currentColor", stroke: "none" }
-                        circle { cx: "15", cy: "7.5", r: "1.2", fill: "currentColor", stroke: "none" }
                     }
                 }
             }
@@ -1543,24 +1378,101 @@ pub fn ChatWindow() -> Element {
                                 }
                             }
                         }
-                        div { class: "form-actions",
+                        // Ustawienia rozmowy jak w Messengerze - wszystko tutaj,
+                        // bo w nagłówku zostały tylko połączenia.
+                        div { class: "profile-actions",
                             button {
-                                class: "btn btn-soft btn-sm",
+                                class: "row",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    chat_search.set(Some(String::new()));
+                                    profile_open.set(false);
+                                    spawn(async move {
+                                        let _ = document::eval(
+                                            "setTimeout(() => { const el = document.getElementById('chat-search-input'); if (el) el.focus(); }, 80);",
+                                        )
+                                        .await;
+                                    });
+                                },
+                                span { class: "file-glyph", "🔍" }
+                                span { class: "row-name", {tid!("search-title")} }
+                            }
+                            button {
+                                class: "row",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    files_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                span { class: "file-glyph", "📁" }
+                                span { class: "row-name", {tid!("chat-files")} }
+                            }
+                            button {
+                                class: "row",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    ttl_open.set(true);
+                                    profile_open.set(false);
+                                },
+                                span { class: "file-glyph", "⏱" }
+                                span { class: "row-name", {tid!("disappearing")} }
+                            }
+                            button {
+                                class: "row",
                                 r#type: "button",
                                 onclick: move |_| {
                                     wallpaper_open.set(true);
                                     profile_open.set(false);
                                 },
-                                {tid!("chat-wallpaper")}
+                                span { class: "file-glyph", "🎨" }
+                                span { class: "row-name", {tid!("chat-wallpaper")} }
                             }
                             button {
-                                class: "btn btn-soft btn-sm",
+                                class: "row",
                                 r#type: "button",
                                 onclick: move |_| {
                                     export_open.set(true);
                                     profile_open.set(false);
                                 },
-                                {tid!("transfer-export")}
+                                span { class: "file-glyph", "⬇" }
+                                span { class: "row-name", {tid!("transfer-export")} }
+                            }
+                            if is_group && !channel_readonly {
+                                button {
+                                    class: "row",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        members_open.set(true);
+                                        profile_open.set(false);
+                                    },
+                                    span { class: "file-glyph", "👥" }
+                                    span { class: "row-name", {tid!("groups-add-member")} }
+                                }
+                            }
+                            if !is_self {
+                                button {
+                                    class: "row",
+                                    r#type: "button",
+                                    onclick: {
+                                        let id = contact.id.clone();
+                                        move |_| {
+                                            let mut extensions = state.peek().extensions();
+                                            if extensions.blocked.contains(&id) {
+                                                extensions.blocked.retain(|blocked| blocked != &id);
+                                            } else {
+                                                extensions.blocked.push(id.clone());
+                                            }
+                                            state.write().set_extensions(&extensions);
+                                        }
+                                    },
+                                    {
+                                        let blocked = state.peek().extensions().blocked.contains(&contact.id);
+                                        rsx! {
+                                            span { class: "file-glyph", if blocked { "🔓" } else { "🚫" } }
+                                            span { class: "row-name", {if blocked { tid!("contact-unblock").to_string() } else { tid!("contact-block").to_string() }} }
+                                        }
+                                    }
+                                }
                             }
                         }
                         if !is_self {
@@ -1829,7 +1741,7 @@ fn send_file_message(
 }
 
 /// Czyta plik wybrany natywnym mostem. Na web mostu nie ma - zwraca None.
-async fn read_picked_file(path: String) -> Option<Vec<u8>> {
+pub(crate) async fn read_picked_file(path: String) -> Option<Vec<u8>> {
     #[cfg(feature = "native")]
     {
         tokio::task::spawn_blocking(move || std::fs::read(path))
@@ -2235,6 +2147,7 @@ fn Composer(
                     span { class: "voice-live-hint", {tid!("chat-record-stop")} }
                 }
             } else {
+            div { class: "composer-input",
             textarea {
                 id: "chat-input",
                 class: "input",
@@ -2274,17 +2187,16 @@ fn Composer(
                     }
                 },
             }
-            }
             button {
-                class: "icon-btn",
+                class: "icon-btn emoji-in-input",
                 r#type: "button",
                 aria_label: tid!("chat-emoji"),
                 title: tid!("chat-emoji"),
                 onclick: move |_| emoji_open.set(!emoji_open()),
                 svg {
                     view_box: "0 0 24 24",
-                    width: "22",
-                    height: "22",
+                    width: "20",
+                    height: "20",
                     fill: "none",
                     stroke: "currentColor",
                     stroke_width: "2",
@@ -2294,6 +2206,8 @@ fn Composer(
                     circle { cx: "9", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
                     circle { cx: "15", cy: "10", r: "1", fill: "currentColor", stroke: "none" }
                 }
+            }
+            }
             }
             {
                 // input jest niewidoczną nakładką na etykietę: dotknięcie trafia
