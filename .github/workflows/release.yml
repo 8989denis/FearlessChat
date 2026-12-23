@@ -322,8 +322,9 @@ jobs:
           append_body: true
           body: |
             **Windows builds are temporarily unavailable** - a Nym SDK dependency does not compile on Windows (upstream sqlx query cache issue).
-          # v0.4.0-beta.1 etc. are GitHub pre-releases.
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # v0.4.0-beta.x są przedwydaniami - decyduje wersja, nie nazwa gałęzi
+          # (przy workflow_dispatch ref_name to "stable", bez myślnika).
+          prerelease: ${{ contains(needs.version.outputs.tag, '-') }}
           # dx nazywa część plików z wielkiej litery (FearlessChat_*.AppImage).
           files: |
             fearlesschat*
