@@ -35,7 +35,7 @@ axum = { version = "0.8", optional = true }
 tower-http = { version = "0.6", features = ["fs"], optional = true }
 async-stream = { version = "0.3", optional = true }
 serde_json = { version = "1", optional = true }
-getrandom = "0.3"
+getrandom = { version = "0.3", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", features = ["Window", "Storage"] }
@@ -48,15 +48,15 @@ getrandom = { version = "0.2", features = ["js"] }
 notify-rust = "4.19.1"
 
 [target.'cfg(all(target_os = "linux", not(target_arch = "wasm32")))'.dependencies]
-webkit2gtk = "2.0"
+webkit2gtk = { version = "2.0", optional = true }
 
 [features]
 default = ["web"]
 web = ["dioxus/web"]
-desktop = ["dioxus/desktop", "native"]
+desktop = ["dioxus/desktop", "native", "dep:webkit2gtk"]
 mobile = ["dioxus/mobile", "native"]
 # Serwer relay dla wersji web: ten sam binarny kod, uruchamiany z --relay.
-server = ["dioxus/server", "native", "dep:axum", "dep:tower-http", "dep:async-stream", "dep:serde_json"]
+server = ["dioxus/server", "native", "dep:axum", "dep:tower-http", "dep:async-stream", "dep:serde_json", "dep:getrandom"]
 native = ["dep:nym-sdk", "dep:tokio", "dep:futures"]
 # Włącza dziennik deweloperski w buildzie release (tylko do testów na telefonie –
 # NIGDY w publicznym wydaniu).

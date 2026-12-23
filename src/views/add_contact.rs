@@ -39,7 +39,10 @@ pub fn AddContactModal(
             let mut address = address;
             let mut qr_error = qr_error;
             let mut error = error;
-            let Some(bytes) = crate::views::read_picked_file(path).await else {
+            let bytes = crate::views::read_picked_file(path.clone()).await;
+            // Kopia w katalogu aplikacji nie jest już potrzebna.
+            let _ = std::fs::remove_file(&path);
+            let Some(bytes) = bytes else {
                 return;
             };
             match decode_qr(&bytes) {

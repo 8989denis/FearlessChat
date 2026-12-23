@@ -226,7 +226,6 @@ fn DatingDeck() -> Element {
     };
     let block = move |profile_id: &'static str| {
         let mut state = state;
-        let mut index = index;
         let mut drag = drag;
         let mut st = state.write();
         if !st.blocked_demo.iter().any(|id| id == profile_id) {
@@ -234,7 +233,8 @@ fn DatingDeck() -> Element {
         }
         drop(st);
         drag.set((0.0, 0.0));
-        index.set(index() + 1);
+        // Lista jest filtrowana po `blocked_demo`, więc bieżący profil znika
+        // sam - przesunięcie indeksu pominęłoby następny.
     };
 
     let (dx, dy) = drag();
@@ -310,6 +310,14 @@ fn DatingDeck() -> Element {
                         }
                     },
                     onpointercancel: move |_| {
+                        let mut drag = drag;
+                        let mut dragging = dragging;
+                        dragging.set(false);
+                        drag.set((0.0, 0.0));
+                    },
+                    // Zwolnienie poza kartą nie dostarcza pointerup (brak
+                    // przechwycenia wskaźnika) - resetujemy stan na wyjściu.
+                    onpointerleave: move |_| {
                         let mut drag = drag;
                         let mut dragging = dragging;
                         dragging.set(false);
