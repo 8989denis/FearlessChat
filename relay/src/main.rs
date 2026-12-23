@@ -15,7 +15,9 @@
 //! cargo run --release -- --web-dir ../target/dx/FearlessChat/release/web/public
 //! ```
 
-use axum::extract::State as AxumState;
+use axum::extract::{DefaultBodyLimit, State as AxumState};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -104,6 +106,44 @@ struct AppState {
     events: broadcast::Sender<String>,
     commands: mpsc::UnboundedSender<Outgoing>,
     address: Arc<std::sync::Mutex<String>>,
+    /// Sekret tej sesji relay-a: bez niego API nie przyjmie żądania.
+    token: String,
+    web_dir: Option<PathBuf>,
+}
+
+/// Losowy token sesji (hex). Bez niego inne programy na komputerze nie mogą
+/// podszyć się pod stronę i użyć mixnetu.
+fn new_token() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        // Awaryjnie czas + pid; relay i tak słucha tylko na 127.0.0.1.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        bytes[..8].copy_from_slice(&(nanos as u64).to_le_bytes());
+        bytes[8..12].copy_from_slice(&std::process::id().to_le_bytes());
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Żądanie musi mieć ciasteczko z tokenem, a Origin (jeśli jest) - lokalny.
+fn authorized(headers: &HeaderMap, token: &str) -> bool {
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) {
+        let local = origin.starts_with("http://127.0.0.1:") || origin.starts_with("http://localhost:");
+        if !local {
+            return false;
+        }
+    }
+    headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .map(|cookies| {
+            cookies
+                .split(';')
+                .any(|part| part.trim() == format!("relay_token={token}"))
+        })
+        .unwrap_or(false)
 }
 
 /// Żądanie z przeglądarki: ładunek w base64.
@@ -140,19 +180,26 @@ async fn main() {
         events: events.clone(),
         commands,
         address: address.clone(),
+        token: new_token(),
+        web_dir: web_dir.clone(),
     };
 
     // Mixnet działa w osobnym zadaniu – UI serwera nigdy na niego nie czeka.
     tokio::spawn(run_mixnet(storage_dir, cmd_rx, events, address));
 
-    let mut app = Router::new()
+    let mut app: Router<AppState> = Router::new()
         .route("/api/send", post(send))
         .route("/api/events", get(sse))
         .route("/api/address", get(get_address))
-        .with_state(state);
+        // Koperta grupy/pliku może być duża, ale bez przesady.
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
     if let Some(dir) = web_dir {
-        app = app.fallback_service(ServeDir::new(dir));
+        app = app
+            .route("/", get(index))
+            .route("/index.html", get(index))
+            .fallback_service(ServeDir::new(dir));
     }
+    let app = app.with_state(state);
 
     let listener = match tokio::net::TcpListener::bind("127.0.0.1:8080").await {
         Ok(listener) => listener,
@@ -238,20 +285,54 @@ async fn run_mixnet(
     }
 }
 
-async fn get_address(AxumState(state): AxumState<AppState>) -> String {
+/// Strona główna: przy okazji ustawia ciasteczko z tokenem sesji (HttpOnly),
+/// którym autoryzują się późniejsze żądania API.
+async fn index(AxumState(state): AxumState<AppState>) -> Response {
+    let Some(dir) = &state.web_dir else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(html) = std::fs::read_to_string(dir.join("index.html")) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let cookie = format!(
+        "relay_token={}; Path=/; HttpOnly; SameSite=Strict",
+        state.token
+    );
+    (
+        [
+            (header::SET_COOKIE, cookie),
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+async fn get_address(AxumState(state): AxumState<AppState>, headers: HeaderMap) -> Response {
+    if !authorized(&headers, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     state
         .address
         .lock()
         .map(|guard| guard.clone())
         .unwrap_or_default()
+        .into_response()
 }
 
-async fn send(AxumState(state): AxumState<AppState>, Json(request): Json<SendRequest>) -> &'static str {
+async fn send(
+    AxumState(state): AxumState<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<SendRequest>,
+) -> Response {
+    if !authorized(&headers, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let Some(kind) = Kind::from_u8(request.kind) else {
-        return "bad kind";
+        return (StatusCode::BAD_REQUEST, "bad kind").into_response();
     };
     let Ok(payload) = STANDARD.decode(request.payload) else {
-        return "bad payload";
+        return (StatusCode::BAD_REQUEST, "bad payload").into_response();
     };
     let _ = state.commands.send(Outgoing {
         to: request.to,
@@ -259,12 +340,16 @@ async fn send(AxumState(state): AxumState<AppState>, Json(request): Json<SendReq
         payload,
         from_name: request.from_name,
     });
-    "ok"
+    "ok".into_response()
 }
 
 async fn sse(
     AxumState(state): AxumState<AppState>,
-) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let mut receiver = state.events.subscribe();
     // Adres od razu na starcie strumienia (może być jeszcze pusty).
     let address = state
@@ -278,12 +363,12 @@ async fn sse(
     let rest = async_stream::stream! {
         loop {
             match receiver.recv().await {
-                Ok(data) => yield Ok(Event::default().data(data)),
+                Ok(data) => yield Ok::<_, Infallible>(Event::default().data(data)),
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,
             }
         }
     };
     let stream = futures::stream::once(async move { Ok(first) }).chain(rest);
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
