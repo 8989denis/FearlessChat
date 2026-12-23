@@ -252,6 +252,16 @@ pub fn Shell() -> Element {
                     window.__lastActivity = Date.now();
                     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((type) =>
                         document.addEventListener(type, () => window.__lastActivity = Date.now(), { passive: true }));
+                    // Powrót z tła: gdy blokada PIN jest włączona, zablokuj od razu,
+                    // żeby podgląd w przełączniku zadań nie pokazał rozmów.
+                    document.addEventListener('visibilitychange', () => {
+                        if (document.hidden) {
+                            window.__hiddenAt = Date.now();
+                        } else if (window.__hiddenAt) {
+                            window.__hiddenAt = 0;
+                            if ((window.__lockTimeout || 0) > 0) dioxus.send('lock');
+                        }
+                    });
                     window.__lockWatch = setInterval(() => {
                         const timeout = window.__lockTimeout || 0;
                         if (timeout > 0 && Date.now() - window.__lastActivity > timeout * 1000) {

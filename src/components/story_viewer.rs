@@ -32,6 +32,15 @@ pub fn StoryViewer() -> Element {
     let ring_next = contact_id.clone();
     let ring_delete = contact_id.clone();
 
+    // Obejrzana relacja przygasa na pasku (własnych nie oznaczamy).
+    let viewed_id = story.id.clone();
+    use_effect(use_reactive!(|(viewed_id, is_self)| {
+        if !is_self {
+            let mut state = state;
+            state.write().mark_story_seen(&viewed_id);
+        }
+    }));
+
     rsx! {
         Modal {
             title: if is_self { tid!("story-yours") } else { name.clone() },

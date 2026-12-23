@@ -63,7 +63,7 @@ fn load_session(state: &State, identity_id: &str) -> Result<Session, String> {
         &identity.mls_key,
         CIPHERSUITE.signature_algorithm(),
     )
-    .ok_or(ERR_MLS)?;
+    .ok_or_else(|| mls_error_message("no-signer", "load-session"))?;
     let credential = CredentialWithKey {
         credential: BasicCredential::new(identity.id.as_bytes().to_vec()).into(),
         signature_key: identity.mls_key.clone().into(),
@@ -113,7 +113,7 @@ pub fn key_package(state: &mut State, identity_id: &str) -> Result<Vec<u8>, Stri
             &session.signer,
             session.credential.clone(),
         )
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "key-package-build"))?;
     let bytes = bundle
         .key_package()
         .tls_serialize_detached()
@@ -137,6 +137,17 @@ pub fn peer_key_from_package(package: &[u8]) -> Option<Vec<u8>> {
 /// obie strony nie utworzyły grupy równocześnie.
 pub fn is_initiator(my_key: &[u8], peer_key: &[u8]) -> bool {
     !peer_key.is_empty() && my_key < peer_key
+}
+
+/// Readable MLS error message - shown in the UI when a crypto operation fails.
+/// Idempotent: re-wrapping an already formatted message keeps the innermost
+/// context instead of stacking "MLS error (...)" layers.
+pub fn mls_error_message(code: &str, context: &str) -> String {
+    if code.starts_with("MLS error") {
+        code.to_string()
+    } else {
+        format!("MLS error ({context}): {code}")
+    }
 }
 
 /// Tworzy grupę MLS z kontaktem i zwraca Welcome do wysłania.
@@ -174,7 +185,7 @@ pub fn create_group(
 
     let (_commit, welcome, _group_info) = group
         .add_members(&session.provider, &session.signer, &[package])
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "create-group-add-members"))?;
     group
         .merge_pending_commit(&session.provider)
         .map_err(|_| ERR_MLS.to_string())?;
@@ -233,14 +244,14 @@ pub fn create_group_multi(
 
     let (_commit, welcome, _group_info) = group
         .add_members(&session.provider, &session.signer, &packages)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "create-group-multi-add-members"))?;
     group
         .merge_pending_commit(&session.provider)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "create-group-multi-merge"))?;
 
     let welcome_bytes = welcome
         .tls_serialize_detached()
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "create-group-multi-serialize"))?;
     let group_id = group.group_id().as_slice().to_vec();
     save_session(state, identity_id, &session);
     Ok((group_id, welcome_bytes))
@@ -276,16 +287,16 @@ pub fn add_group_members(
     }
     let (commit, welcome, _group_info) = group
         .add_members(&session.provider, &session.signer, &packages)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "add-group-members-add"))?;
     group
         .merge_pending_commit(&session.provider)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "add-group-members-merge"))?;
     let commit_bytes = commit
         .tls_serialize_detached()
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "add-group-members-serialize-commit"))?;
     let welcome_bytes = welcome
         .tls_serialize_detached()
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "add-group-members-serialize-welcome"))?;
     save_session(state, identity_id, &session);
     Ok((commit_bytes, welcome_bytes))
 }
@@ -312,10 +323,10 @@ pub fn join_group(
         welcome,
         None,
     )
-    .map_err(|_| ERR_MLS.to_string())?;
+    .map_err(|e| mls_error_message(&e.to_string(), "join-group-staged"))?;
     let group = staged
         .into_group(&session.provider)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "join-group-into-group"))?;
     let group_id = group.group_id().as_slice().to_vec();
 
     if let Some(contact) = state.contacts.iter_mut().find(|c| c.id == contact_id) {
@@ -347,7 +358,7 @@ pub fn encrypt(
         .iter()
         .find(|c| c.id == contact_id)
         .map(|c| c.mls_group_id.clone())
-        .ok_or(ERR_NO_CONTACT)?;
+        .ok_or_else(|| mls_error_message("no-group-id", "encrypt"))?;
     encrypt_in_group(state, identity_id, &group_id, payload)
 }
 
@@ -362,10 +373,10 @@ pub fn encrypt_in_group(
     let mut group = load_group(&session, group_id)?;
     let message = group
         .create_message(&session.provider, &session.signer, payload)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "encrypt-in-group-create-message"))?;
     let bytes = message
         .tls_serialize_detached()
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "encrypt-in-group-serialize"))?;
     save_session(state, identity_id, &session);
     Ok(bytes)
 }
@@ -383,7 +394,7 @@ pub fn decrypt(
         .iter()
         .find(|c| c.id == contact_id)
         .map(|c| c.mls_group_id.clone())
-        .ok_or(ERR_NO_CONTACT)?;
+        .ok_or_else(|| mls_error_message("no-group-id", "decrypt"))?;
     decrypt_in_group(state, identity_id, &group_id, payload)
 }
 
@@ -405,26 +416,26 @@ pub fn decrypt_in_group(
     let mut group = load_group(&session, group_id)?;
 
     let message = MlsMessageIn::tls_deserialize(&mut &payload[..])
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "decrypt-in-group-deserialize"))?;
     let protocol = message
         .try_into_protocol_message()
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "decrypt-in-group-try-into"))?;
     let processed = group
         .process_message(&session.provider, protocol)
-        .map_err(|_| ERR_MLS.to_string())?;
+        .map_err(|e| mls_error_message(&e.to_string(), "decrypt-in-group-process"))?;
 
     let out = match processed.into_content() {
         ProcessedMessageContent::ApplicationMessage(app) => Some(app.into_bytes()),
         ProcessedMessageContent::StagedCommitMessage(commit) => {
             group
                 .merge_staged_commit(&session.provider, *commit)
-                .map_err(|_| ERR_MLS.to_string())?;
+                .map_err(|e| mls_error_message(&e.to_string(), "decrypt-in-group-merge-staged"))?;
             None
         }
         ProcessedMessageContent::ProposalMessage(proposal) => {
             group
                 .store_pending_proposal(session.provider.storage(), *proposal)
-                .map_err(|_| ERR_MLS.to_string())?;
+                .map_err(|e| mls_error_message(&e.to_string(), "decrypt-in-group-store-proposal"))?;
             None
         }
         _ => None,
