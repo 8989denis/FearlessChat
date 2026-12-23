@@ -1,1 +1,8 @@
 locale-name = English (CA)
+
+me-material = Surface material
+me-material-hint = The look of cards, bubbles and the navigation bar.
+material-default = Default
+material-matte = Matte
+material-glass = Liquid glass
+language-default = Default ({ $language })

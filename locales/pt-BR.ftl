@@ -438,3 +438,10 @@ server-channel-text-hint = Todos os membros escrevem.
 
 chat-delete-message = Excluir mensagem
 common-saved = Salvo
+
+me-material = Material da superfície
+me-material-hint = A aparência de cartões, balões e barra de navegação.
+material-default = Padrão
+material-matte = Fosco
+material-glass = Vidro líquido
+language-default = Padrão ({ $language })

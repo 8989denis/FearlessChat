@@ -515,3 +515,5 @@ search-placeholder = Szukaj kontaktów i wiadomości…
 search-contacts = Kontakty
 search-messages = Wiadomości
 search-empty = Brak wyników.
+
+language-default = Domyślny ({ $language })

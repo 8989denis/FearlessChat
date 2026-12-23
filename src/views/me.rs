@@ -11,6 +11,7 @@ use dioxus_i18n::tid;
 /// Języki dostępne w `locales/` (nazwa własna, bez tłumaczenia).
 const LANGUAGES: &[(&str, &str)] = &[
     ("pl-PL", "Polski"),
+    ("szl-PL", "Ślōnski"),
     ("en-US", "English"),
     ("de-DE", "Deutsch"),
     ("es-ES", "Español"),
@@ -23,6 +24,25 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("zh-CN", "中文（简体）"),
     ("zh-TW", "中文（繁體）"),
 ];
+
+/// Język systemu (desktop/Android) dopasowany do listy: pełny kod, potem sam
+/// kod języka (np. „pl” → „pl-PL”, „zh-TW” → „zh-TW”). Poza listą → en-US.
+fn system_language() -> (&'static str, &'static str) {
+    let locale = sys_locale::get_locale().unwrap_or_default();
+    if let Some(found) = LANGUAGES
+        .iter()
+        .find(|(code, _)| code.eq_ignore_ascii_case(&locale))
+        .copied()
+    {
+        return found;
+    }
+    let prefix = locale.get(..2).unwrap_or_default();
+    LANGUAGES
+        .iter()
+        .find(|(code, _)| code.get(..2).is_some_and(|c| c.eq_ignore_ascii_case(prefix)))
+        .copied()
+        .unwrap_or(("en-US", "English"))
+}
 
 /// Dostępne rozmiary czcionki (procent bazowy). Krok w px, nie suwak z procentami.
 const FONT_STEPS: &[u8] = &[87, 94, 100, 106, 112, 125];
@@ -455,6 +475,20 @@ pub fn Me() -> Element {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-language")} }
                     div { class: "lang-list",
+                        // Domyślny: język urządzenia (desktop/Android), w nawiasie nazwa.
+                        button {
+                            key: "default",
+                            class: if language.is_none() { "lang-chip active" } else { "lang-chip" },
+                            r#type: "button",
+                            onclick: move |_| {
+                                state.write().language = None;
+                                let (code, _) = system_language();
+                                if let Ok(id) = code.parse() {
+                                    i18n.set_language(id);
+                                }
+                            },
+                            {tid!("language-default", language: system_language().1)}
+                        }
                         for (code, native) in LANGUAGES.iter().copied() {
                             button {
                                 key: "{code}",

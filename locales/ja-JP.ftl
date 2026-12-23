@@ -435,3 +435,10 @@ server-channel-text-hint = 全メンバーが書き込めます。
 
 chat-delete-message = メッセージを削除
 common-saved = 保存しました
+
+me-material = 表面マテリアル
+me-material-hint = カード・吹き出し・ナビゲーションバーの見た目。
+material-default = デフォルト
+material-matte = マット
+material-glass = リキッドグラス
+language-default = デフォルト（{ $language }）

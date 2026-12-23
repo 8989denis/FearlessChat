@@ -513,3 +513,5 @@ search-placeholder = Search contacts and messages…
 search-contacts = Contacts
 search-messages = Messages
 search-empty = No results.
+
+language-default = Default ({ $language })
