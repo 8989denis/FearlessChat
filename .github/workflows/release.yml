@@ -70,7 +70,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - name: Android SDK + NDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
       - name: NDK r27
         run: sdkmanager --install "ndk;27.2.12479018" >/dev/null
       - uses: Swatinem/rust-cache@v2
