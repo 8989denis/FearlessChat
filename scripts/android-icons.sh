@@ -30,6 +30,16 @@ command -v magick >/dev/null || MAGICK=convert
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# JAVA_HOME ze środowiska bywa przestarzały (wskazuje usunięty JDK).
+if [ ! -x "${JAVA_HOME:-/nonexistent}/bin/java" ]; then
+    for candidate in "$HOME/.local/share/jdk"/*/; do
+        if [ -x "$candidate/bin/java" ]; then
+            JAVA_HOME="$candidate"
+        fi
+    done
+    export JAVA_HOME
+fi
+
 # Znak marki bez napisu (tarcza + sylwetka) – czytelny także przy 48 px.
 $MAGICK "$SRC" -crop 310x352+101+2 +repage "$WORK/mark.png"
 BG="$($MAGICK "$WORK/mark.png" -format '%[pixel:p{4,4}]' info:)"
@@ -86,6 +96,6 @@ print(f'versionCode={code} versionName={version}')
 PY
 
 # Drugi przebieg gradle: tylko przebudowa zasobów i spakowanie.
-"$APP_DIR/gradlew" -q assembleRelease
+(cd "$APP_DIR" && ./gradlew -q assembleRelease)
 
 echo "Ikona i wersja Androida zaktualizowane."
