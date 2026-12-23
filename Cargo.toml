@@ -66,6 +66,12 @@ codegen-units = 1
 # Mniejszy i szybszy start: bez odwijania paniki (błąd kończy proces).
 panic = "abort"
 
+# dx buduje wasm w profilu "wasm-release": LLVM 23 usuwa wtedy z wasm sekcję
+# target_features, bez której wasm-bindgen nie działa. Tu nie stripujemy.
+[profile.wasm-release]
+inherits = "release"
+strip = false
+
 # Android: oryginalny rustls-platform-verifier wymaga mostu JVM i komponentu
 # Kotlin w projekcie Gradle, którego dx nie generuje (panika przy TLS).
 # Lokalny zamiennik (vendor/) weryfikuje certyfikaty korzeniami Mozilli.

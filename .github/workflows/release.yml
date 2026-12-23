@@ -20,6 +20,8 @@ jobs:
     # but wasm-bindgen needs them. wasm-opt does the optimization.
     env:
       CARGO_PROFILE_RELEASE_STRIP: "false"
+      # Ostatnia linia obrony: flaga rustc nadpisuje strip z profilu.
+      RUSTFLAGS: "-C strip=none"
       # dx buduje wasm w profilu "wasm-release" - to jego strip trzeba wyłączyć,
       # inaczej LLVM usuwa sekcję target_features potrzebną wasm-bindgenowi.
       CARGO_PROFILE_WASM_RELEASE_STRIP: "false"
@@ -57,10 +59,11 @@ jobs:
         run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
       - name: Build bundles
         run: |
-          dx bundle --platform linux --release \
-            --package-types appimage \
-            --package-types deb \
-            --package-types rpm
+          TYPES=(--package-types appimage --package-types deb)
+          VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          # RPM nie przyjmuje myślnika w wersji (0.4.0-beta.2) - tylko dla stabilnych.
+          if [[ "$VER" != *-* ]]; then TYPES+=(--package-types rpm); fi
+          dx bundle --platform linux --release "${TYPES[@]}"
       - name: Collect bundles
         run: |
           mkdir -p dist
