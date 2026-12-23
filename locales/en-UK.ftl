@@ -481,3 +481,7 @@ app-locked-title = App locked
 app-locked-sub = Enter your PIN to continue.
 app-pin-wrong = Wrong PIN.
 app-unlock = Unlock
+
+presence-online = Online
+presence-just-now = Last seen just now
+presence-last-seen = Last seen { $time } ago

@@ -1537,6 +1537,10 @@ fn handle_chat_payload(
     bytes: &[u8],
     ts: Option<i64>,
 ) {
+    // Każdy odebrany ładunek to dowód aktywności - stąd bierzemy „online”.
+    state
+        .write()
+        .touch_contact(contact_id, ts.unwrap_or_else(crate::model::now));
     match ChatPayload::decode(bytes) {
         Some(ChatPayload::Text(text)) => {
             if let Some(group) = decode_group_text(&text) {

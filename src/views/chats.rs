@@ -35,6 +35,7 @@ fn ChatRow(
     contact: Contact,
     last: Option<LastPreview>,
     mls: bool,
+    online: bool,
     on_open: EventHandler<String>,
 ) -> Element {
     let id = contact.id.clone();
@@ -63,7 +64,7 @@ fn ChatRow(
                     }
                 }
             },
-            StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "md".to_string() }
+            StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "md".to_string(), online }
             div { class: "row-main",
                 div { class: "row-top",
                     span { class: "row-name", "{contact.name}" }
@@ -112,6 +113,7 @@ fn ChatSection(
                     key: "{contact.id}",
                     last: latest.get(&contact.id).cloned(),
                     mls: mls_ids.contains(&contact.id),
+                    online: state.peek().is_online_contact(&contact.id),
                     contact: contact.clone(),
                     on_open: move |id: String| {
                         state.write().mark_read(&id);
@@ -166,6 +168,7 @@ fn pos_from_ttl(ttl: u64) -> u64 {
 #[component]
 fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
     let mut composer_open = use_signal(|| false);
     // (id kontaktu, numer relacji w przeglądzie)
     // Krótka „myśl” (tekst) publikowana z dymka nad relacjami.
@@ -233,9 +236,10 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let self_id_thought = self_id.clone();
     let self_id_button = self_id.clone();
 
-    // Obwódki: pierwsza zawsze własna, potem znajomi z aktywnymi relacjami.
+    // Obwódki: pierwsza zawsze własna, potem wszyscy znajomi (z relacjami
+    // najpierw, reszta dalej) - rząd przewija się w bok jak w Messengerze.
     let snapshot = state();
-    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>)> = Vec::new();
+    let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool)> = Vec::new();
     let own: Vec<StoryMessage> = snapshot
         .active_stories(&self_id)
         .into_iter()
@@ -246,7 +250,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         .rev()
         .find(|s| story_frame(&s.body).is_none())
         .map(|s| s.body.clone());
-    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own));
+    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         for contact in snapshot.contacts_for(&identity_id) {
             if contact.id == self_id {
@@ -257,10 +261,16 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 .into_iter()
                 .cloned()
                 .collect();
-            if !items.is_empty() {
-                rings.push((contact.id.clone(), contact.name.clone(), contact.seed, items));
-            }
+            rings.push((
+                contact.id.clone(),
+                contact.name.clone(),
+                contact.seed,
+                items,
+                crate::model::is_online(contact, &snapshot.extensions().presence),
+            ));
         }
+        // Stabilnie: relacje najpierw, potem reszta znajomych bez zmian kolejności.
+        rings.sort_by_key(|(_, _, _, items, _)| items.is_empty());
     }
 
 
@@ -327,7 +337,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 }
             }
         div { class: "stories",
-            for (contact_id, name, seed, items) in rings.iter() {
+            for (contact_id, name, seed, items, online) in rings.iter() {
                 {
                     let cid = contact_id.clone();
                     let frame = items
@@ -347,13 +357,18 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                             key: "{contact_id}",
                             class: "story",
                             button {
-                            class: if empty { "story-ring add" } else { "story-ring" },
+                            class: if empty && is_self { "story-ring add" } else { "story-ring" },
                             r#type: "button",
-                            onclick: move |_| {
-                                if is_self && empty {
-                                    composer_open.set(true);
-                                } else {
-                                    *STORY_VIEWER.write() = Some((cid.clone(), 0));
+                            onclick: {
+                                let chat_id = contact_id.clone();
+                                move |_| {
+                                    if is_self && empty {
+                                        composer_open.set(true);
+                                    } else if empty {
+                                        nav.open_chat(chat_id.clone());
+                                    } else {
+                                        *STORY_VIEWER.write() = Some((cid.clone(), 0));
+                                    }
                                 }
                             },
                                 {
@@ -369,7 +384,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                         },
                                         None => rsx! {
                                             div { class: "story-inner story-inner-avatar",
-                                                Avatar { name: name.clone(), seed: *seed }
+                                                Avatar { name: name.clone(), seed: *seed, online: *online }
                                             }
                                         },
                                     }
