@@ -471,10 +471,7 @@ pub fn decline_invite(mut state: Signal<State>, invite_id: &str) {
 /// Relacja jedzie zaszyfrowana przez mixnet (bez serwera) i jest zapisywana
 /// lokalnie u odbiorcy; duże relacje (zdjęcia) dzielimy na kawałki. Kontakty
 /// bez gotowej grupy dostaną ją przy następnym otwarciu rozmowy.
-pub fn send_story(mut state: Signal<State>, story_id: &str) {
-    let Some(identity_id) = active_identity(&state()) else {
-        return;
-    };
+pub fn send_story(state: Signal<State>, story_id: &str) {
     let Some(story) = state
         .read()
         .story_messages
@@ -484,9 +481,9 @@ pub fn send_story(mut state: Signal<State>, story_id: &str) {
     else {
         return;
     };
-    let text = encode_story_text(&story);
-    let sender_name = my_name(&state());
-    let my_address = crate::state::NET_ADDRESS();
+    let Some(identity_id) = active_identity(&state()) else {
+        return;
+    };
     let targets: Vec<Contact> = {
         let snapshot = state();
         snapshot
@@ -497,10 +494,60 @@ pub fn send_story(mut state: Signal<State>, story_id: &str) {
             .collect()
     };
     for contact in targets {
+        deliver_story(state, &identity_id, &contact, &story);
+    }
+}
+
+/// Dosyła aktywne relacje jednemu kontaktowi - gdy się odezwał (ping), mōgł
+/// ich niy dostać, bo był offline w chwili publikacyje.
+fn sync_stories_to(state: &mut Signal<State>, contact_id: &str) {
+    let Some(identity_id) = active_identity(&state()) else {
+        return;
+    };
+    let stories: Vec<StoryMessage> = {
+        let snapshot = state();
+        let Some(self_contact) = snapshot
+            .contacts_for(&identity_id)
+            .into_iter()
+            .find(|c| c.is_self)
+        else {
+            return;
+        };
+        snapshot
+            .active_stories(&self_contact.id)
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+    if stories.is_empty() {
+        return;
+    }
+    let Some(contact) = state().contact(contact_id).cloned() else {
+        return;
+    };
+    if !crypto::is_ready(&contact) {
+        return;
+    }
+    for story in stories {
+        deliver_story(*state, &identity_id, &contact, &story);
+    }
+}
+
+/// Wysyła jedną relację do jednego kontaktu (grupa wspólnym kluczym albo 1:1).
+fn deliver_story(
+    mut state: Signal<State>,
+    identity_id: &str,
+    contact: &Contact,
+    story: &StoryMessage,
+) {
+    let text = encode_story_text(story);
+    let sender_name = my_name(&state());
+    let my_address = crate::state::NET_ADDRESS();
+    {
         if contact.is_group {
             // Grupa ze wspólnym kluczem MLS: jeden szyfrogram dla wszystkich.
             if contact.mls_group_id.is_empty() {
-                continue;
+                return;
             }
             for chunk in split_into_chunks(text.as_bytes()) {
                 let encrypted = {
@@ -1263,6 +1310,11 @@ pub fn handle_incoming(
         }
     };
 
+    // Każda odebrana koperta = kontakt jest online (zielona kropka).
+    crate::state::PRESENCE
+        .write()
+        .insert(contact_id.clone(), crate::model::now());
+
     match kind {
         Kind::Hello => {
             let Some(peer_key) = crypto::peer_key_from_package(&payload) else {
@@ -1320,8 +1372,9 @@ pub fn handle_incoming(
             }
         }
         Kind::Ping => {
-            // Rozmówca jest online: wyślij zaległe i odpowiedz „pong”.
+            // Rozmówca jest online: wyślij zaległe, dosyśl relacje i odpowiedz „pong”.
             flush_pending(&mut state, &contact_id);
+            sync_stories_to(&mut state, &contact_id);
             if payload != b"pong" {
                 send_ping(&state, &contact_id, true);
             }
