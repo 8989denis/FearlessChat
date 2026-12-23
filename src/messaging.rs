@@ -1041,6 +1041,7 @@ pub fn handle_incoming(
     ts: Option<i64>,
 ) {
     let address = crate::model::clean_invite(&from.unwrap_or_default());
+    crate::devlog::log(format!("recv: {kind:?} od {address} ({} B)", payload.len()));
     let Some(identity_id) = active_identity(&state()) else {
         return;
     };

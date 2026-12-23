@@ -3365,3 +3365,27 @@ button {
     cursor: pointer;
     font-size: 0;
 }
+
+/* Wyszukiwanie: wynik jako klikalny wiersz */
+.search-hit {
+    text-align: left;
+    cursor: pointer;
+    gap: 8px;
+}
+
+.search-hit .row-preview {
+    flex: 1;
+}
+
+/* Dziennik deweloperski (tylko build debug) */
+.devlog {
+    max-height: 55vh;
+    overflow: auto;
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: rgba(0, 0, 0, 0.35);
+    border-radius: 10px;
+    padding: 10px;
+}

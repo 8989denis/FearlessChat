@@ -9,6 +9,7 @@ mod assets_embed;
 mod clipboard;
 mod components;
 mod crypto;
+mod devlog;
 mod media;
 mod messaging;
 mod model;

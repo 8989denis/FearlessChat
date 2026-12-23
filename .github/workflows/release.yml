@@ -10,7 +10,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  DX_VERSION: dx-v0.7.10
+  DX_VERSION: v0.7.10
 
 jobs:
   web:
@@ -32,7 +32,7 @@ jobs:
         run: dx build --platform web --release
       - name: Package
         run: tar -czf fearlesschat-web.tar.gz -C target/dx/FearlessChat/release/web/public .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-web
           path: fearlesschat-web.tar.gz
@@ -63,7 +63,7 @@ jobs:
           mkdir -p dist
           find target/dx/FearlessChat -type f \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" \) -exec cp -v {} dist/ \;
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-linux
           path: dist/*
@@ -92,7 +92,7 @@ jobs:
           mkdir -p dist
           find target/dx/FearlessChat -type f \( -name "*.exe" -o -name "*.msi" \) -exec cp -v {} dist/ \;
           ls -la dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-windows
           path: dist/*
@@ -135,8 +135,7 @@ jobs:
         run: |
           cp target/dx/FearlessChat/release/android/app/app/build/outputs/apk/release/app-release.apk \
              fearlesschat-android-arm64.apk
-            SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fearlesschat-android
           path: fearlesschat-android-arm64.apk
@@ -154,12 +153,10 @@ jobs:
           VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           echo "tag=$TAG cargo=$VER"
           test "$TAG" = "$VER" || { echo "::error::Tag $TAG does not match Cargo.toml version $VER"; exit 1; }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - name: Checksums (SHA-256)
-        run: sha256sum fearlesschat-* > SHA256SUMS
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           # v0.4.0-beta.1 etc. are GitHub pre-releases.
@@ -172,4 +169,3 @@ jobs:
             fearlesschat-*.exe
             fearlesschat-*.msi
             fearlesschat-android-arm64.apk
-            SHA256SUMS

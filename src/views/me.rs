@@ -508,6 +508,8 @@ pub fn Me() -> Element {
                     }
                 }
 
+                {crate::devlog::settings_card()}
+
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-accessibility")} }
                     label { class: "toggle-row",
