@@ -495,3 +495,11 @@ update-ready = Завантажено й перевірено. Встанови�
 update-restart = Встановити й перезапустити
 code-wrap = Переносити рядки
 code-unwrap = Без переносу
+
+chat-files = Файли
+files-images = Фото
+files-videos = Відео
+files-audio = Аудіо
+files-documents = Документи
+files-empty = У цій розмові ще немає файлів.
+files-download = Завантажити

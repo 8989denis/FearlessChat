@@ -490,3 +490,11 @@ update-ready = 已下載並驗證。安裝並重新啟動？
 update-restart = 安裝並重新啟動
 code-wrap = 自動換行
 code-unwrap = 不換行
+
+chat-files = 檔案
+files-images = 照片
+files-videos = 影片
+files-audio = 音訊
+files-documents = 文件
+files-empty = 此對話尚無檔案。
+files-download = 下載

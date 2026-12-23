@@ -493,3 +493,11 @@ update-ready = Baixada e verificada. Instalar e reiniciar?
 update-restart = Instalar e reiniciar
 code-wrap = Quebrar linhas
 code-unwrap = Sem quebra
+
+chat-files = Arquivos
+files-images = Fotos
+files-videos = Vídeos
+files-audio = Áudio
+files-documents = Documentos
+files-empty = Nenhum arquivo nesta conversa ainda.
+files-download = Baixar
