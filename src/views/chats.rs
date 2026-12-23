@@ -644,7 +644,6 @@ pub fn Chats() -> Element {
                             path { d: "M10 20a2 2 0 0 0 4 0" }
                         }
                     }
-                    crate::components::NetPill {}
                 }
             }
 
