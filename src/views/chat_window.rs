@@ -809,6 +809,24 @@ pub fn ChatWindow() -> Element {
                 button {
                     class: "icon-btn",
                     r#type: "button",
+                    aria_label: tid!("chat-files"),
+                    title: tid!("chat-files"),
+                    onclick: move |_| files_open.set(true),
+                    svg {
+                        view_box: "0 0 24 24",
+                        width: "20",
+                        height: "20",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        path { d: "M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" }
+                    }
+                }
+                button {
+                    class: "icon-btn",
+                    r#type: "button",
                     aria_label: tid!("transfer-export"),
                     title: tid!("transfer-export"),
                     onclick: move |_| export_open.set(true),
