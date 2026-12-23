@@ -78,6 +78,14 @@ fn derive_key(password: &str, salt: &[u8]) -> Option<[u8; 32]> {
     Some(key)
 }
 
+/// Skrót PIN-u blokady aplikacji: ten sam iterowany KDF co dla bazy, ze stałą
+/// solą. PIN chroni tylko bieżącą sesję - dane i tak chroni hasło bazy.
+pub fn hash_pin(pin: &str) -> String {
+    derive_key(pin, b"FearlessChat.app-lock")
+        .map(|key| key.iter().map(|byte| format!("{byte:02x}")).collect())
+        .unwrap_or_default()
+}
+
 fn encode_with(state: &State, session: Option<DbKey>) -> Option<Vec<u8>> {
     let body = postcard::to_allocvec(state).ok()?;
     let mut out = Vec::with_capacity(body.len() + 40);

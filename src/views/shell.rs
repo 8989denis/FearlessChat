@@ -1,3 +1,4 @@
+use crate::model::State;
 use crate::nav::{Navigation, Tab, use_navigation};
 use crate::views::{
     AddContactModal, Chats, Communities, Contacts, Discover, Me, Navbar, Onboarding,
@@ -46,6 +47,9 @@ pub fn Shell() -> Element {
             .or_else(|| sys_locale::get_locale().and_then(|l| l.parse().ok()));
         if let Some(language) = selected {
             i18n.set_language(language);
+        }
+        if restored.extensions().app_pin.is_some() {
+            nav.app_locked.set(true);
         }
         state.set(restored);
         loaded.set(true);
@@ -237,6 +241,51 @@ pub fn Shell() -> Element {
     let extensions = state().extensions();
     let high_contrast = extensions.high_contrast.unwrap_or(false);
     let large_targets = extensions.large_targets.unwrap_or(false);
+    // Automatyczna blokada PIN-em po bezczynności. Timer działa w webview
+    // (wspólnie dla Androida, desktopu i webu), a próg ustawia efekt niżej.
+    use_hook(move || {
+        let mut nav = nav;
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                if (!window.__lockWatch) {
+                    window.__lastActivity = Date.now();
+                    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((type) =>
+                        document.addEventListener(type, () => window.__lastActivity = Date.now(), { passive: true }));
+                    window.__lockWatch = setInterval(() => {
+                        const timeout = window.__lockTimeout || 0;
+                        if (timeout > 0 && Date.now() - window.__lastActivity > timeout * 1000) {
+                            dioxus.send('lock');
+                        }
+                    }, 4000);
+                }
+                "#
+            );
+            while eval.recv::<String>().await.is_ok() {
+                nav.app_locked.set(true);
+            }
+        });
+    });
+
+    // Próg blokady ustawiamy tylko przy zmianie konfiguracji - zwykły ruch
+    // w aplikacji (nowa wiadomość, przewinięcie) nie może zerować licznika.
+    let mut last_lock_config = use_signal(|| (false, 0u64));
+    use_effect(move || {
+        let extensions = state().extensions();
+        let timeout = if extensions.app_pin.is_some() {
+            extensions.auto_lock_secs.unwrap_or(0)
+        } else {
+            0
+        };
+        let config = (extensions.app_pin.is_some(), timeout);
+        if last_lock_config() != config {
+            last_lock_config.set(config);
+            let _ = document::eval(&format!(
+                "window.__lockTimeout = {timeout}; window.__lastActivity = Date.now();"
+            ));
+        }
+    });
+
     let compact = state().compact;
     let font_scale = match state().font_scale {
         0 => 100,
@@ -296,6 +345,9 @@ pub fn Shell() -> Element {
                 }
                 // Relacje otwarte z dowolnego awatara (lista, czat, pasek).
                 crate::components::StoryViewer {}
+                if nav.app_locked() {
+                    AppLock {}
+                }
             }
         }
     }
@@ -392,6 +444,100 @@ fn LockScreen() -> Element {
                         disabled: password().is_empty(),
                         {tid!("lock-unlock")}
                     }
+                }
+            }
+        }
+    }
+}
+/// Blokada aplikacji PIN-em: kropki, klawiatura numeryczna i odblokowanie.
+#[component]
+fn AppLock() -> Element {
+    let state = use_context::<Signal<State>>();
+    let mut nav = use_navigation();
+    let mut pin = use_signal(String::new);
+    let mut error = use_signal(|| false);
+    let stored = state().extensions().app_pin.unwrap_or_default();
+
+    let mut press = move |digit: &str| {
+        if pin().len() < 8 {
+            pin.write().push_str(digit);
+            error.set(false);
+        }
+    };
+
+    let mut unlock = move || {
+        if pin().is_empty() {
+            return;
+        }
+        if crate::store::hash_pin(&pin()) == stored {
+            pin.set(String::new());
+            error.set(false);
+            nav.app_locked.set(false);
+            let _ = document::eval("window.__lastActivity = Date.now();");
+        } else {
+            pin.set(String::new());
+            error.set(true);
+        }
+    };
+
+    rsx! {
+        div { class: "lock-screen app-lock",
+            div { class: "lock-card pin-card",
+                div { class: "lock-glyph", "🔐" }
+                h1 { class: "page-title", {tid!("app-locked-title")} }
+                p { class: "page-sub", {tid!("app-locked-sub")} }
+                div { class: "pin-dots", aria_label: "PIN",
+                    for index in 0..pin().chars().count().max(4) {
+                        span {
+                            key: "{index}",
+                            class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" },
+                        }
+                    }
+                }
+                if error() {
+                    p { class: "error", {tid!("app-pin-wrong")} }
+                }
+                div { class: "pin-pad",
+                    for digit in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+                        button {
+                            key: "{digit}",
+                            class: "pin-key",
+                            r#type: "button",
+                            onclick: move |_| press(digit),
+                            "{digit}"
+                        }
+                    }
+                    button {
+                        class: "pin-key ghost",
+                        r#type: "button",
+                        onclick: move |_| {
+                            pin.set(String::new());
+                            error.set(false);
+                        },
+                        {tid!("common-cancel")}
+                    }
+                    button {
+                        class: "pin-key",
+                        r#type: "button",
+                        onclick: move |_| press("0"),
+                        "0"
+                    }
+                    button {
+                        class: "pin-key ghost",
+                        r#type: "button",
+                        aria_label: "Backspace",
+                        onclick: move |_| {
+                            pin.write().pop();
+                            error.set(false);
+                        },
+                        "⌫"
+                    }
+                }
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    onclick: move |_| unlock(),
+                    {tid!("app-unlock")}
                 }
             }
         }

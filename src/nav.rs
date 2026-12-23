@@ -22,6 +22,8 @@ pub struct Navigation {
     pub service_tab: Signal<usize>,
     /// Baza odblokowana hasłem (ekran blokady przy starcie).
     pub unlocked: Signal<bool>,
+    /// Blokada aplikacji PIN-em (niezależna od szyfrowania bazy).
+    pub app_locked: Signal<bool>,
 }
 
 impl Navigation {
@@ -32,6 +34,7 @@ impl Navigation {
             active_service: Signal::new(None),
             service_tab: Signal::new(0),
             unlocked: Signal::new(true),
+            app_locked: Signal::new(false),
         }
     }
 
@@ -85,6 +88,10 @@ impl Navigation {
 
     pub fn unlocked(&self) -> bool {
         (self.unlocked)()
+    }
+
+    pub fn app_locked(&self) -> bool {
+        (self.app_locked)()
     }
 }
 
