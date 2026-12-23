@@ -558,3 +558,4 @@ app-unlock = Разблокировать
 presence-online = В сети
 presence-just-now = Был(а) в сети только что
 presence-last-seen = Был(а) в сети { $time } назад
+chats-mark-read = Отметить как прочитанное

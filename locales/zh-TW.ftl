@@ -554,3 +554,4 @@ app-unlock = 解鎖
 presence-online = 線上
 presence-just-now = 剛剛上線
 presence-last-seen = { $time }前上線
+chats-mark-read = 標為已讀

@@ -592,3 +592,4 @@ app-unlock = Unlock
 presence-online = Online
 presence-just-now = Last seen just now
 presence-last-seen = Last seen { $time } ago
+chats-mark-read = Mark as read

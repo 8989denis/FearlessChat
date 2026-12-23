@@ -554,3 +554,4 @@ app-unlock = ロック解除
 presence-online = オンライン
 presence-just-now = たった今オンライン
 presence-last-seen = { $time }前にオンライン
+chats-mark-read = 既読にする
