@@ -1610,7 +1610,7 @@ fn notify_incoming(state: &Signal<State>, contact_id: &str, body: &str) {
         .map(|c| c.name.clone())
         .unwrap_or_default();
     let preview: String = body.chars().take(140).collect();
-    crate::notifications::show(&title, &preview, contact_id);
+    crate::platform::notify(&title, &preview, contact_id);
 }
 
 

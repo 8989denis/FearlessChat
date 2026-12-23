@@ -553,3 +553,16 @@ disappearing-24h = 24 godziny
 disappearing-7d = 7 dni
 
 chat-play = Ôdtwōrz
+
+feedback-title = Zgłoszynia
+feedback-hint = Feler i pōmysły trafiōm prosto na naszego GitHuba.
+feedback-open = Zgłoś coś
+feedback-type = Rodzaj
+feedback-type-bug = Feler
+feedback-type-feature = Fōnkcja
+feedback-type-other = Inksze
+feedback-subject = Temat
+feedback-body = Ôpis
+feedback-diagnostics = Przidej diagnostyka
+feedback-diagnostics-hint = Wersja, platforma i gŏdka bydōm dopisane do zgłoszynia.
+feedback-open-github = Ôtwōrz na GitHubie

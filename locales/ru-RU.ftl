@@ -517,3 +517,16 @@ disappearing-24h = 24 часа
 disappearing-7d = 7 дней
 
 chat-play = Воспроизвести
+
+feedback-title = Обратная связь
+feedback-hint = Ошибки и идеи идут прямо в наш GitHub.
+feedback-open = Сообщить о чём-то
+feedback-type = Тип
+feedback-type-bug = Ошибка
+feedback-type-feature = Функция
+feedback-type-other = Другое
+feedback-subject = Тема
+feedback-body = Описание
+feedback-diagnostics = Приложить диагностику
+feedback-diagnostics-hint = Версия, платформа и язык будут добавлены к отчёту.
+feedback-open-github = Открыть на GitHub
