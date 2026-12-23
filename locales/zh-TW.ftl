@@ -513,3 +513,16 @@ disappearing-24h = 24 小時
 disappearing-7d = 7 天
 
 chat-play = 播放
+
+feedback-title = 意見回饋
+feedback-hint = 錯誤與建議直接送到我們的 GitHub。
+feedback-open = 回報問題
+feedback-type = 類型
+feedback-type-bug = 錯誤
+feedback-type-feature = 功能
+feedback-type-other = 其他
+feedback-subject = 主旨
+feedback-body = 說明
+feedback-diagnostics = 附加診斷資訊
+feedback-diagnostics-hint = 版本、平台與語言會加入報告。
+feedback-open-github = 在 GitHub 開啟

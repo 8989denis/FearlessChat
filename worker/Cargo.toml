@@ -3,9 +3,8 @@ name = "souls-image-worker"
 version = "0.1.0"
 edition = "2021"
 
-# Osobny crate (własny workspace), budowany do wasm32-unknown-unknown.
+# Osobny crate w workspace, budowany do wasm32-unknown-unknown.
 # Nie jest częścią aplikacji - jego wynik (JS + wasm) jest wkompilowany w nią.
-[workspace]
 
 [lib]
 crate-type = ["cdylib"]
@@ -17,7 +16,4 @@ image = { version = "0.25", default-features = false, features = ["webp", "jpeg"
 # AVIF (AV1) - zwykle najmniejszy wynik dla zdjęć.
 ravif = { version = "0.13", default-features = false }
 
-[profile.release]
-opt-level = "z"
-lto = true
-strip = true
+# Profile są wspólne dla całego workspace (definiuje je główny Cargo.toml).

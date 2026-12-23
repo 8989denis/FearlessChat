@@ -12,13 +12,12 @@ mod crypto;
 mod devlog;
 mod media;
 mod messaging;
-mod notifications;
+mod platform;
 mod model;
 mod nav;
 mod network;
 mod state;
 mod store;
-mod update;
 mod views;
 
 static LOCALES: Dir = include_dir!("$CARGO_MANIFEST_DIR/locales");
@@ -85,6 +84,13 @@ fn install_panic_hook() {
 }
 
 fn main() {
+    // Ten sam binarny kod umie też hostować relay mixnetu dla wersji web:
+    // `FearlessChat --relay --web-dir <zbudowana strona>`.
+    #[cfg(all(feature = "server", not(target_arch = "wasm32"), not(target_os = "android")))]
+    if std::env::args().any(|arg| arg == "--relay") {
+        platform::web::server::run();
+        return;
+    }
     install_panic_hook();
     #[cfg(target_os = "linux")]
     register_souls_scheme();

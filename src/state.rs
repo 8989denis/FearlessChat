@@ -108,7 +108,12 @@ pub fn init_network(state: Signal<State>, nav: Navigation) {
             return; // już uruchomione
         }
 
-        let storage_dir = crate::store::data_dir()
+        // Tryb serwera (relay) nie ma bazy aplikacji - magazyn Nym w katalogu roboczym.
+        #[cfg(not(feature = "server"))]
+        let data_dir = crate::store::data_dir();
+        #[cfg(feature = "server")]
+        let data_dir: Option<PathBuf> = None;
+        let storage_dir = data_dir
             .map(|dir| dir.join("nym-client"))
             .unwrap_or_else(|| PathBuf::from("./data/nym-client"));
 

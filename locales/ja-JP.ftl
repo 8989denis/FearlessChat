@@ -513,3 +513,16 @@ disappearing-24h = 24時間
 disappearing-7d = 7日間
 
 chat-play = 再生
+
+feedback-title = フィードバック
+feedback-hint = バグやアイデアは私たちのGitHubへ直接届きます。
+feedback-open = 報告する
+feedback-type = 種類
+feedback-type-bug = バグ
+feedback-type-feature = 機能
+feedback-type-other = その他
+feedback-subject = 件名
+feedback-body = 説明
+feedback-diagnostics = 診断情報を添付
+feedback-diagnostics-hint = バージョン・プラットフォーム・言語がレポートに追加されます。
+feedback-open-github = GitHubで開く

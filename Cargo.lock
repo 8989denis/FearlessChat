@@ -6,6 +6,8 @@ version = 4
 name = "FearlessChat"
 version = "0.4.0-beta.4"
 dependencies = [
+ "async-stream",
+ "axum",
  "base64 0.23.1",
  "chrono",
  "dioxus",
@@ -13,6 +15,7 @@ dependencies = [
  "directories",
  "futures",
  "getrandom 0.2.17",
+ "getrandom 0.3.3",
  "image",
  "include_dir",
  "notify-rust",
@@ -25,8 +28,10 @@ dependencies = [
  "rmp-serde",
  "rqrr",
  "serde",
+ "serde_json",
  "sys-locale",
  "tokio",
+ "tower-http",
  "web-sys",
  "webkit2gtk",
 ]
@@ -10987,6 +10992,15 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "souls-image-worker"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "ravif",
+ "wasm-bindgen",
 ]
 
 [[package]]
