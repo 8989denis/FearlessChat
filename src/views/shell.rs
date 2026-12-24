@@ -75,7 +75,7 @@ pub fn Shell() -> Element {
         // a jawna ma zostać mała: duże media trzymamy na dysku obok niej.
         let encrypted = crate::store::has_session();
         if !encrypted {
-            crate::media::externalize(&mut state.write());
+            crate::media::externalize(&mut state.write_silent());
         }
         let mut snapshot = crate::model::State::clone(&state.read());
         if encrypted {
