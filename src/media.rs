@@ -210,6 +210,7 @@ mod tests {
 
     /// Zmienna środowiska jest wspólna dla wątków testowych - serializujemy
     /// testy, które ją ustawiają.
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
@@ -234,6 +235,9 @@ mod tests {
         assert_eq!(plain.size_bytes(), 5);
     }
 
+    // Pod feature "server" media na dysku są celowym no-opem, więc testy
+    // dyskowe mają sens tylko w buildzie desktop.
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
     #[test]
     fn externalize_then_inline_roundtrip() {
         use crate::model::Delivery;
@@ -299,6 +303,7 @@ mod tests {
         unsafe { std::env::remove_var("SOULS_MEDIA_DIR") };
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
     #[test]
     fn export_bundles_media_into_one_file() {
         use crate::model::Delivery;

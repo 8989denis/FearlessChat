@@ -383,3 +383,77 @@ async fn sse(
     let stream = futures::stream::once(async move { Ok(first) }).chain(rest);
     Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn kind_numbers_match_the_app_protocol() {
+        for kind in [Kind::Hello, Kind::Welcome, Kind::Mls, Kind::Ping, Kind::Invite] {
+            assert_eq!(Kind::from_u8(kind as u8), Some(kind));
+        }
+        assert_eq!(Kind::from_u8(0), None);
+        assert_eq!(Kind::from_u8(6), None);
+    }
+
+    #[test]
+    fn envelope_roundtrips_through_postcard() {
+        let envelope = Envelope::new(Kind::Mls, "adres", "Denis", vec![1, 2, 3, 255]);
+        let parsed = Envelope::parse(&envelope.to_bytes()).expect("koperta wraca z bajtów");
+        assert_eq!(parsed, envelope);
+        assert_eq!(parsed.v, ENVELOPE_VERSION);
+    }
+
+    #[test]
+    fn envelope_rejects_garbage() {
+        assert!(Envelope::parse(&[]).is_none());
+        assert!(Envelope::parse(&[0xff; 32]).is_none());
+    }
+
+    #[test]
+    fn tokens_are_unique_hex() {
+        let a = new_token();
+        let b = new_token();
+        assert_eq!(a.len(), 32, "16 bajtów jako hex");
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    fn headers(origin: Option<&'static str>, cookie: Option<&'static str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(origin) = origin {
+            headers.insert(header::ORIGIN, HeaderValue::from_static(origin));
+        }
+        if let Some(cookie) = cookie {
+            headers.insert(header::COOKIE, HeaderValue::from_static(cookie));
+        }
+        headers
+    }
+
+    #[test]
+    fn api_needs_the_session_cookie() {
+        let token = "abc123";
+        assert!(authorized(&headers(None, Some("relay_token=abc123")), token));
+        assert!(!authorized(&headers(None, None), token));
+        assert!(!authorized(&headers(None, Some("relay_token=wrong")), token));
+        assert!(authorized(
+            &headers(None, Some("a=1; relay_token=abc123; b=2")),
+            token
+        ));
+    }
+
+    #[test]
+    fn api_rejects_foreign_origins() {
+        let token = "abc123";
+        let cookie = Some("relay_token=abc123");
+        assert!(authorized(&headers(Some("http://127.0.0.1:8080"), cookie), token));
+        assert!(authorized(&headers(Some("http://localhost:3000"), cookie), token));
+        assert!(!authorized(&headers(Some("https://evil.example"), cookie), token));
+        assert!(!authorized(
+            &headers(Some("http://127.0.0.1.evil.example"), cookie),
+            token
+        ));
+    }
+}
