@@ -35,40 +35,75 @@
 
 </div>
 
-**Mensajería privada que te pertenece.** Local-first: identidades, contactos
-e historial viven en tu dispositivo. Los mensajes viajan por la **mixnet de Nym** y
-están cifrados de extremo a extremo con **MLS (OpenMLS)** - no hay servidor de aplicación
-que pueda leerlos, venderlos o perderlos.
+**Mensajería privada que te pertenece.** Local-first: identidades, contactos e historial viven en tu dispositivo. Los mensajes viajan por la **mixnet de Nym** y están cifrados de extremo a extremo con **MLS (OpenMLS)** - no hay servidor de aplicación que pueda leerlos, venderlos o perderlos.
 
 Construido en Rust + [Dioxus 0.7](https://dioxuslabs.com) para escritorio, Android y web.
 
 ## ¿Por qué FearlessChat?
-
 - **Sin cuentas, sin número de teléfono, sin correo.** Tu identidad es una clave en tu dispositivo; puedes tener varias y cambiar entre ellas.
 - **Transporte anónimo.** La mixnet de Nym oculta quién habla con quién - sin servidor central, sin pila de metadatos.
 - **Cifrado de extremo a extremo con forward secrecy** (MLS). Los grupos usan claves MLS compartidas reales.
-- **Almacenamiento local-first.** Una base de datos binaria compacta, opcionalmente cifrada con contraseña (ChaCha20-Poly1305 + HKDF-SHA256 iterado).
+- **Almacenamiento local-first.** Base de datos binaria compacta, opcionalmente cifrada con contraseña (ChaCha20-Poly1305 + HKDF-SHA256 iterado).
 - **Medios sin inflar la base de datos.** Imágenes, GIFs, video y audio se comprimen en un **worker WASM en Rust** (WebP sin pérdida, AVIF/AV1, JPEG).
 - **Tu idioma.** 12+ idiomas de interfaz, tamaño de fuente en px, temas.
+- **Árbol de dependencias pequeño, Rust auditable.**
 
 ## Funciones
-
 - **Chats 1:1, grupos MLS, canales (solo el propietario publica)**
-- **Medios en burbujas: imagen, GIF, video, audio; vista previa de archivos**
+- **Medios en burbujas: imagen, GIF, video, audio; vista previa de archivos/texto/JSON, pantalla completa con zoom**
 - **Responder/citar, editar, eliminar, estado de entrega**
 - **Historias (texto o foto/video, TTL)**
 - **Tarjetas de billetera, datos sensibles, múltiples identidades**
 - **Invitaciones QR (`souls://chat/<nym address>`), portapapeles, deep links**
+- **Android arm64 con permisos mínimos**
+
+## Capturas
+
+<div align="center">
+  <img src="docs/screenshots/desktop-lock-screen.png" width="24%" alt="FearlessChat lock screen" />
+  <img src="docs/screenshots/desktop-onboarding.png" width="24%" alt="FearlessChat onboarding" />
+  <img src="docs/screenshots/desktop-contacts.png" width="24%" alt="FearlessChat contacts" />
+  <img src="docs/screenshots/desktop-me.png" width="24%" alt="FearlessChat profile" />
+</div>
 
 ## Ejecutar
 
 Requisitos: [Rust](https://rustup.rs) (stable) + target `wasm32-unknown-unknown`.
 
 ```sh
+# desktop
 dx serve --platform desktop
+
+# web (browser)
 dx serve --platform web
+
+# Android (needs the Dioxus Android toolchain + NDK, see docs/android.md)
 dx serve --platform android
 ```
+
+## Paquetes y lanzamientos
+
+- **GitHub Releases**: AppImage (Linux), `.deb`, `.dmg` (macOS), `.exe`/NSIS (Windows), `.apk` (Android arm64) - [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Flathub**: `flatpak/pl.secureyoursoul.FearlessChat.yml`.
+
+## Cómo funciona (resumen)
+
+1. Cada dispositivo crea una identidad MLS y publica su key package.
+2. Añades un contacto por dirección Nym o QR.
+3. Un handshake MLS establece un secreto compartido; cada mensaje es un ciphertext MLS enviado por la mixnet Nym.
+4. Todo se guarda localmente; la base puede cifrarse en reposo.
+
+Sin registro. Sin directorio de usuarios. Sin servidor que comprometer.
+
+## Arquitectura
+
+| Layer | Technology |
+|---|---|
+| UI | Dioxus 0.7 (Rust, desktop/Android/web) |
+| E2E crypto | OpenMLS (RFC 9420) |
+| Transport | Nym SDK (`mixnet`) |
+| Storage | local postcard DB + blob files; optional whole-DB encryption |
+| Media compression | Rust `image` + `webp` + `ravif` (AVIF) in WASM worker |
 
 ## Seguridad y privacidad
 
@@ -80,7 +115,11 @@ Ver [docs/threat-model.md](docs/threat-model.md) y [SECURITY.md](SECURITY.md).
 
 ## Contribuir
 
-Contribuciones por issues y pull requests - ver [CONTRIBUTING.md](CONTRIBUTING.md).
+Contribuciones por issues y pull requests - ver [CONTRIBUTING.md](CONTRIBUTING.md). `stable` está protegida.
+
+## Apoyar el proyecto
+
+FearlessChat se construye en abierto. Si te ayuda, puedes patrocinar el trabajo: **[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)**.
 
 ## Licencia
 
