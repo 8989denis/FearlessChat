@@ -63,7 +63,7 @@ pub fn Shell() -> Element {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SAVE_GEN: AtomicU64 = AtomicU64::new(0);
 
-        let mut state = state;
+        let state = state;
         // Nie zapisujemy, gdy baza jest zablokowana - inaczej nadpisalibyśmy
         // zaszyfrowany plik wersją jawną.
         if !loaded() || !nav.unlocked() {
@@ -76,6 +76,7 @@ pub fn Shell() -> Element {
         // a jawna ma zostać mała: duże media trzymamy na dysku obok niej.
         let encrypted = crate::store::has_session();
         if !encrypted {
+            #[allow(deprecated)] // write_silent avoids re-triggering this effect; peek() has no mut access
             crate::media::externalize(&mut state.write_silent());
         }
         let mut snapshot = crate::model::State::clone(&state.read());
@@ -319,7 +320,7 @@ pub fn Shell() -> Element {
     // w aplikacji (nowa wiadomość, przewinięcie) nie może zerować licznika.
     let mut last_lock_config = use_signal(|| (false, 0u64));
     use_effect(move || {
-        let extensions = state().extensions();
+        let extensions = state.read().extensions();
         let timeout = if extensions.app_pin.is_some() {
             extensions.auto_lock_secs.unwrap_or(0)
         } else {
@@ -334,8 +335,8 @@ pub fn Shell() -> Element {
         }
     });
 
-    let compact = state().compact;
-    let font_scale = match state().font_scale {
+    let compact = state.read().compact;
+    let font_scale = match state.read().font_scale {
         0 => 100,
         value => value,
     };
