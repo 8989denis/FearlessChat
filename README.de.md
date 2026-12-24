@@ -46,41 +46,87 @@ Gebaut in Rust + [Dioxus 0.7](https://dioxuslabs.com) für Desktop, Android und 
 
 - **Keine Konten, keine Telefonnummer, keine E-Mail.** Deine Identität ist ein Schlüssel auf deinem Gerät; du kannst mehrere haben und wechseln.
 - **Anonymer Transport.** Das Nym-Mixnet verbirgt, wer mit wem spricht - kein zentraler Server, keine Metadaten-Sammlung.
-- **Ende-zu-Ende-Verschlüsselung mit Forward Secrecy** (MLS). Gruppen nutzen echte gemeinsame MLS-Schlüssel: ein Chiffretext für alle Mitglieder.
-- **Local-first-Speicherung.** Eine kompakte binäre Datenbank, optional mit Passwort verschlüsselt (ChaCha20-Poly1305 + iteriertes HKDF-SHA256).
-- **Medien ohne Datenbank-Aufblähung.** Bilder, GIFs, Video und Audio werden in einem **Rust-WASM-Worker** komprimiert (verlustfreies WebP, AVIF/AV1, JPEG) und von Disk gestreamt.
+- **Ende-zu-Ende-Verschlüsselung mit Forward Secrecy** (MLS). Gruppen nutzen echte gemeinsame MLS-Schlüssel: ein Chiffretext für alle Mitglieder, kein Fan-out von Kopien.
+- **Local-first-Speicherung.** Eine kompakte binäre Datenbank, optional mit Passwort verschlüsselt (ChaCha20-Poly1305 + iteriertes HKDF-SHA256). Export/Import deiner Chats als eine (optional passwortgeschützte) Datei.
+- **Medien ohne Datenbank-Aufblähung.** Bilder, GIFs, Video und Audio werden in einem **Rust-WASM-Worker** komprimiert (verlustfreies WebP, AVIF/AV1, JPEG) und von Disk gestreamt; die DB hält nur eine kleine SHA-256-Referenz.
 - **Deine Sprache.** 12+ UI-Sprachen, Schriftgröße in px, Themes.
+- **Kleiner Abhängigkeitsbaum, auditierbarer Rust.** Kein JS-Framework, kein Node in deiner Runtime.
 
 ## Funktionen
 
-- **1:1-Chats, MLS-Gruppen, Kanäle (nur Owner postet)**
-- **Inline-Medien: Bild, GIF, Video, Audio; Dateikarten mit Text/JSON-Vorschau**
+- **1:1-Chats, MLS-Gruppen (Shared-Key), Kanäle (nur Owner postet)**
+- **Inline-Medien in Bubbles: Bild, GIF, Video, Audio; Dateikarten mit Text/JSON-Vorschau, Vollbildvorschau mit Zoom und Frame-Export**
 - **Antwort/Zitat, Bearbeiten, Löschen, Zustellstatus**
 - **Stories (Text oder Foto/Video, TTL)**
 - **Wallet-Karten, sensible Daten, mehrere Identitäten**
 - **QR-Einladungen (`souls://chat/<nym address>`), Zwischenablage, Deep Links**
+- **Android arm64 mit minimalen Berechtigungen (Kamera/Mikrofon für Anrufe, Benachrichtigungen; Dateien via SAF)**
+
+## Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/desktop-lock-screen.png" width="24%" alt="FearlessChat Sperrbildschirm (Desktop)" />
+  <img src="docs/screenshots/desktop-onboarding.png" width="24%" alt="FearlessChat Onboarding (Desktop)" />
+  <img src="docs/screenshots/desktop-contacts.png" width="24%" alt="FearlessChat Kontaktliste (Desktop)" />
+  <img src="docs/screenshots/desktop-me.png" width="24%" alt="FearlessChat Profil und Einstellungen (Desktop)" />
+</div>
 
 ## Ausführen
 
-Voraussetzungen: [Rust](https://rustup.rs) (stable) + `wasm32-unknown-unknown` Target.
+Voraussetzungen: [Rust](https://rustup.rs) (stable) + `wasm32-unknown-unknown` Target (`rustup target add wasm32-unknown-unknown`).
 
 ```sh
+# Desktop
 dx serve --platform desktop
+
+# Web (Browser)
 dx serve --platform web
+
+# Android (benötigt Dioxus Android Toolchain + NDK, siehe docs/android.md)
 dx serve --platform android
 ```
+
+## Pakete & Releases
+
+- **GitHub Releases**: AppImage (Linux), `.deb`, `.dmg` (macOS), `.exe`/NSIS (Windows), `.apk` (Android arm64) - gebaut von [`.github/workflows/release.yml`](.github/workflows/release.yml) bei `v*` Tags.
+- **Flathub**: Manifest in `flatpak/pl.secureyoursoul.FearlessChat.yml`.
+
+## So funktioniert es (kurz)
+
+1. Jedes Gerät erstellt eine MLS-Identität und veröffentlicht sein Key-Package.
+2. Du fügst einen Kontakt per Nym-Adresse oder QR-Code hinzu.
+3. Ein MLS-Handshake erstellt ein gemeinsames Geheimnis; jede Nachricht ist ein MLS-Ciphertext über das Nym-Mixnet (`mixnet` / Sphinx).
+4. Alles wird lokal gespeichert; die Datenbank kann at-rest verschlüsselt werden.
+
+Keine Registrierung. Kein Benutzerverzeichnis. Kein Server zum Kompromittieren.
+
+## Architektur
+
+| Schicht | Technologie |
+|---|---|
+| UI | Dioxus 0.7 (Rust, eine Codebasis für Desktop/Android/Web) |
+| E2E-Krypto | OpenMLS (RFC 9420) - Forward Secrecy, Post-Compromise Security |
+| Transport | Nym SDK (`mixnet`) - anonyme Sphinx-Pakete |
+| Speicherung | lokale Binärdatei (postcard) + Content-adressierte Blob-Dateien; optionale DB-Verschlüsselung |
+| Medienkompression | Rust `image` + `webp` + `ravif` (AVIF) in einem WASM-Worker, außerhalb des UI-Threads |
 
 ## Sicherheit & Datenschutz
 
 - Ende-zu-Ende verschlüsselt: Inhalte sind nur auf den Geräten der Gesprächspartner lesbar.
-- Transport-Privatsphäre: Mixnet verbirgt Metadaten.
-- Keine Telemetrie, keine Analytics, keine Tracker.
+- Transport-Privatsphäre: das Mixnet verbirgt Metadaten (wer mit wem, wann, wie oft).
+- Keine Telemetrie, keine Analytics, keine Tracker von Drittanbietern.
+- Größen-/Strukturlimits für Nachrichten, Dateinamen-Sanitization, Medien außerhalb der DB.
 
-Siehe [docs/threat-model.md](docs/threat-model.md) und [SECURITY.md](SECURITY.md).
+Siehe Threat Model: [docs/threat-model.md](docs/threat-model.md). Security-Meldungen: [SECURITY.md](SECURITY.md).
 
 ## Mitmachen
 
 Beiträge über Issues und Pull Requests - siehe [CONTRIBUTING.md](CONTRIBUTING.md). `stable` ist geschützt.
+
+## Projekt unterstützen
+
+FearlessChat wird offen entwickelt. Wenn es dir hilft, kannst du die Arbeit unterstützen:
+**[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)** - geleitet von der FPS-Regel: *Freedom, Privacy & Safety*.
 
 ## Lizenz
 

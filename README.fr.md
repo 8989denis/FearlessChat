@@ -35,16 +35,12 @@
 
 </div>
 
-**Messagerie privée qui vous appartient.** Local-first : identités, contacts
-et historique restent sur votre appareil. Les messages transitent par le **mixnet Nym** et
-sont chiffrés de bout en bout avec **MLS (OpenMLS)** - aucun serveur applicatif
-ne peut les lire, les vendre ou les perdre.
+**Messagerie privée qui vous appartient.** Local-first : identités, contacts et historique restent sur votre appareil. Les messages transitent par le **mixnet Nym** et sont chiffrés de bout en bout avec **MLS (OpenMLS)** - aucun serveur applicatif ne peut les lire, les vendre ou les perdre.
 
 Construit en Rust + [Dioxus 0.7](https://dioxuslabs.com) pour bureau, Android et web.
 
 ## Pourquoi FearlessChat ?
-
-- **Pas de compte, pas de numéro de téléphone, pas d'e-mail.** Votre identité est une clé sur votre appareil.
+- **Pas de compte, pas de numéro, pas d'e-mail.** Votre identité est une clé sur votre appareil.
 - **Transport anonyme.** Le mixnet Nym masque qui parle à qui.
 - **Chiffrement de bout en bout avec forward secrecy** (MLS).
 - **Stockage local-first.** Base binaire compacte, optionnellement chiffrée par mot de passe.
@@ -52,26 +48,76 @@ Construit en Rust + [Dioxus 0.7](https://dioxuslabs.com) pour bureau, Android et
 - **Votre langue.** 12+ langues, taille de police en px, thèmes.
 
 ## Fonctionnalités
-
 - **Chats 1:1, groupes MLS, canaux**
-- **Médias intégrés, aperçu de fichiers**
+- **Médias intégrés, aperçu fichiers/texte/JSON, plein écran avec zoom**
 - **Répondre/citer, modifier, supprimer, statut de livraison**
 - **Stories (texte ou photo/vidéo, TTL)**
-- **Invitations QR, presse-papiers, deep links**
+- **Cartes wallet, données sensibles, identités multiples**
+- **Invitations QR (`souls://chat/<nym address>`), presse-papiers, deep links**
+
+## Captures d'écran
+
+<div align="center">
+  <img src="docs/screenshots/desktop-lock-screen.png" width="24%" alt="FearlessChat lock screen" />
+  <img src="docs/screenshots/desktop-onboarding.png" width="24%" alt="FearlessChat onboarding" />
+  <img src="docs/screenshots/desktop-contacts.png" width="24%" alt="FearlessChat contacts" />
+  <img src="docs/screenshots/desktop-me.png" width="24%" alt="FearlessChat profile" />
+</div>
 
 ## Lancer
 
 Prérequis : [Rust](https://rustup.rs) (stable) + cible `wasm32-unknown-unknown`.
 
 ```sh
+# desktop
 dx serve --platform desktop
+
+# web (browser)
 dx serve --platform web
+
+# Android (needs the Dioxus Android toolchain + NDK, see docs/android.md)
 dx serve --platform android
 ```
 
+## Paquets et versions
+
+- **GitHub Releases**: AppImage (Linux), `.deb`, `.dmg` (macOS), `.exe`/NSIS (Windows), `.apk` (Android arm64) - [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Flathub**: `flatpak/pl.secureyoursoul.FearlessChat.yml`.
+
+## Comment ça marche (court)
+
+1. Chaque appareil crée une identité MLS et publie son key package.
+2. Vous ajoutez un contact par adresse Nym ou QR.
+3. Un handshake MLS établit un secret partagé ; chaque message est un ciphertext MLS envoyé via le mixnet Nym.
+4. Tout est stocké localement ; la base peut être chiffrée au repos.
+
+Pas d'inscription. Pas d'annuaire. Pas de serveur à compromettre.
+
+## Architecture
+
+| Layer | Technology |
+|---|---|
+| UI | Dioxus 0.7 (Rust, desktop/Android/web) |
+| E2E crypto | OpenMLS (RFC 9420) |
+| Transport | Nym SDK (`mixnet`) |
+| Storage | local postcard DB + blob files; optional whole-DB encryption |
+| Media compression | Rust `image` + `webp` + `ravif` (AVIF) in WASM worker |
+
 ## Sécurité et confidentialité
 
+- Chiffrement de bout en bout.
+- Confidentialité du transport : le mixnet masque les métadonnées.
+- Pas de télémétrie, pas d'analytics, pas de trackers.
+
 Voir [docs/threat-model.md](docs/threat-model.md) et [SECURITY.md](SECURITY.md).
+
+## Contribuer
+
+Contributions via issues et pull requests - voir [CONTRIBUTING.md](CONTRIBUTING.md). `stable` est protégée.
+
+## Soutenir le projet
+
+FearlessChat est développé en open source. Si cela vous aide, vous pouvez sponsoriser : **[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)**.
 
 ## Licence
 
