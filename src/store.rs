@@ -524,10 +524,11 @@ fn save_locked(path: &std::path::Path, state: &State) -> Result<(), String> {
         return Err(format!("Nie udało się zapisać bazy: {error}"));
     }
     crate::devlog::log(format!("store: zapisano {} B", bytes.len()));
-    // 2) kopia poprzedniej wersji (szybki powrót po uszkodzeniu).
+    // 2) rotacja poprzedniej wersji bazy (atomowa podmiana).
+    // .bak przejmuje stan sprzed aktualnego zapisu, by można go było odzyskać.
     let backup = path.with_extension("db.bak");
     if path.exists() {
-        let _ = std::fs::copy(path, &backup);
+        let _ = std::fs::rename(path, &backup);
     }
     // 3) atomowa podmiana i fsync katalogu.
     std::fs::rename(&tmp, path).map_err(|error| {
