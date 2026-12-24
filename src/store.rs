@@ -533,6 +533,10 @@ fn save_locked(path: &std::path::Path, state: &State) -> Result<(), String> {
     // 3) atomowa podmiana i fsync katalogu.
     std::fs::rename(&tmp, path).map_err(|error| {
         let _ = std::fs::remove_file(&tmp);
+        // Spróbuj przywrócić poprzednią bazę, jeśli została przesunięta do .bak.
+        if !path.exists() && backup.exists() {
+            let _ = std::fs::rename(&backup, path);
+        }
         format!("Nie udało się podmienić bazy: {error}")
     })?;
     if let Some(dir) = path.parent()
