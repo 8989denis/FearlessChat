@@ -63,7 +63,9 @@ user click (views/*)
   **at the end** with `#[serde(default)]`; nested metadata goes into
   `State.ext` (MessagePack, see `Extensions`). Never reorder existing fields.
 - Dioxus signals are `Copy`; inside closures we copy them into `let mut x = x;`
-  so the closure stays `Fn` instead of `FnMut`.
+  so the closure stays `Fn` instead of `FnMut`. In render paths prefer
+  `state.read()` over `state()` when you don't need a cloned `State` (partial
+  optimization landed; see #166 for remaining places).
 - UI strings only through `tid!("key")`; keys are added to `locales/pl-PL.ftl`
   and `locales/en-US.ftl` (other languages fall back to English).
 - Network limits: one mixnet packet is about 32 KB, so payloads are split into
@@ -86,11 +88,12 @@ user click (views/*)
   leaving the chat) instead of a huge data URL in the DOM - this is the key to
   smooth large chats, GIFs and wallpaper changes. Large attachments are
   **streamed from disk** (`media.rs`): the database keeps a 78-byte reference and
-  the bytes are read only when previewed. Image compression (resize + WebP/AVIF/
-  JPEG) happens in the **Rust Web Worker WASM** (`worker/`, `worker/build.sh`
-  builds `out/*.js` + `out/*.wasm`, embedded in the app); `IMAGE_WORKER_JS`
-  (OffscreenCanvas) is only an emergency fallback. Preview: click an image or ⤢
-  → lightbox with zoom, frame export and our own fullscreen.
+  the bytes are read only when previewed. Image compression runs in the
+  **Rust Web Worker WASM** (`worker/`, `worker/build.sh` builds `out/*.js` +
+  `out/*.wasm`, embedded in the app) with priority **AVIF (small/medium, skip
+  GIF) → WebP lossless → JPEG fallback**. `IMAGE_WORKER_JS` (OffscreenCanvas)
+  is only an emergency fallback. Preview: click an image or ⤢ → lightbox with
+  zoom, frame export and our own fullscreen.
 - The composer (`Composer`) has its own state, so typing does not re-render the
   history. Chat wallpaper: color, preset, image/GIF or video from a file
   (`Contact::wallpaper`: `#hex`, `img:<data url>`, `vid:<data url>`).

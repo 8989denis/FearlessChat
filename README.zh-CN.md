@@ -40,35 +40,84 @@
 使用 Rust + [Dioxus 0.7](https://dioxuslabs.com) 构建，支持桌面、Android 和 Web。
 
 ## 为什么选择 FearlessChat？
-
-- **无账号、无手机号、无邮箱。** 你的身份就是设备上的密钥；你可以拥有多个身份并随时切换。
-- **匿名传输。** Nym mixnet 隐藏谁在和谁通信——没有中心服务器，没有元数据堆积。
+- **无账号、无手机号、无邮箱。** 你的身份就是设备上的密钥。
+- **匿名传输。** Nym mixnet 隐藏谁在和谁通信。
 - **具备前向保密的端到端加密**（MLS）。
 - **本地优先存储。** 紧凑的二进制数据库，可选密码加密。
 - **媒体不膨胀数据库。** 图片、GIF、视频和音频在 **Rust WASM worker** 中压缩。
 - **你的语言。** 12+ 种界面语言，px 字体大小，主题。
 
 ## 功能
-
 - **1:1 聊天、MLS 群组、频道**
-- **消息内媒体：图片、GIF、视频、音频；文件预览**
+- **消息内媒体：图片、GIF、视频、音频；文件/文本/JSON 预览，全屏查看**
 - **回复/引用、编辑、删除、送达状态**
 - **动态（文字或照片/视频，TTL）**
-- **二维码邀请、剪贴板、深度链接**
+- **钱包卡片、敏感数据、多身份**
+- **二维码邀请（`souls://chat/<nym address>`）、剪贴板、深度链接**
+
+## 截图
+
+<div align="center">
+  <img src="docs/screenshots/desktop-lock-screen.png" width="24%" alt="FearlessChat lock screen" />
+  <img src="docs/screenshots/desktop-onboarding.png" width="24%" alt="FearlessChat onboarding" />
+  <img src="docs/screenshots/desktop-contacts.png" width="24%" alt="FearlessChat contacts" />
+  <img src="docs/screenshots/desktop-me.png" width="24%" alt="FearlessChat profile" />
+</div>
 
 ## 运行
 
 要求：[Rust](https://rustup.rs)（stable）+ `wasm32-unknown-unknown` 目标。
 
 ```sh
+# desktop
 dx serve --platform desktop
+
+# web (browser)
 dx serve --platform web
+
+# Android (needs the Dioxus Android toolchain + NDK, see docs/android.md)
 dx serve --platform android
 ```
 
+## 包与发布
+
+- **GitHub Releases**: AppImage (Linux), `.deb`, `.dmg` (macOS), `.exe`/NSIS (Windows), `.apk` (Android arm64) - [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Flathub**: `flatpak/pl.secureyoursoul.FearlessChat.yml`.
+
+## 工作原理（简述）
+
+1. 每个设备创建 MLS 身份并发布 key package。
+2. 通过 Nym 地址或二维码添加联系人。
+3. MLS 握手建立共享密钥；每条消息都是通过 Nym mixnet 发送的 MLS 密文。
+4. 所有数据本地存储；数据库可加密。
+
+无需注册。无用户目录。无可被攻破的服务器。
+
+## 架构
+
+| Layer | Technology |
+|---|---|
+| UI | Dioxus 0.7 (Rust, desktop/Android/web) |
+| E2E crypto | OpenMLS (RFC 9420) |
+| Transport | Nym SDK (`mixnet`) |
+| Storage | local postcard DB + blob files; optional whole-DB encryption |
+| Media compression | Rust `image` + `webp` + `ravif` (AVIF) in WASM worker |
+
 ## 安全与隐私
 
+- 端到端加密。
+- 传输隐私：mixnet 隐藏元数据。
+- 无遥测、无分析、无跟踪器。
+
 参见 [docs/threat-model.md](docs/threat-model.md) 和 [SECURITY.md](SECURITY.md)。
+
+## 参与贡献
+
+通过 issues 和 pull requests 贡献——参见 [CONTRIBUTING.md](CONTRIBUTING.md)。`stable` 分支受保护。
+
+## 支持项目
+
+FearlessChat 以开源方式开发。如果它对你有帮助，可以赞助：**[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)**。
 
 ## 许可证
 

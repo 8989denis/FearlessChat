@@ -35,15 +35,11 @@
 
 </div>
 
-**Приватный мессенджер, который принадлежит вам.** Local-first: идентичности, контакты
-и история хранятся на вашем устройстве. Сообщения проходят через **mixnet Nym** и
-защищены сквозным шифрованием **MLS (OpenMLS)** — нет сервера приложения,
-который мог бы их прочитать, продать или потерять.
+**Приватный мессенджер, который принадлежит вам.** Local-first: идентичности, контакты и история хранятся на вашем устройстве. Сообщения проходят через **mixnet Nym** и защищены сквозным шифрованием **MLS (OpenMLS)** — нет сервера приложения, который мог бы их прочитать, продать или потерять.
 
 Создан на Rust + [Dioxus 0.7](https://dioxuslabs.com) для desktop, Android и web.
 
 ## Почему FearlessChat?
-
 - **Без аккаунтов, без номера телефона, без e-mail.** Ваша личность — это ключ на вашем устройстве.
 - **Анонимный транспорт.** Mixnet Nym скрывает, кто с кем общается.
 - **Сквозное шифрование с forward secrecy** (MLS).
@@ -52,26 +48,76 @@
 - **Ваш язык.** 12+ языков интерфейса, размер шрифта в px, темы.
 
 ## Возможности
-
 - **Чаты 1:1, группы MLS, каналы**
-- **Медиа в сообщениях, предпросмотр файлов**
+- **Медиа в сообщениях, предпросмотр файлов/текста/JSON, полноэкранный просмотр**
 - **Ответ/цитата, редактирование, удаление, статус доставки**
 - **Истории (текст или фото/видео, TTL)**
-- **QR-приглашения, буфер обмена, deep links**
+- **Карты кошелька, чувствительные данные, несколько идентичностей**
+- **QR-приглашения (`souls://chat/<nym address>`), буфер обмена, deep links**
+
+## Скриншоты
+
+<div align="center">
+  <img src="docs/screenshots/desktop-lock-screen.png" width="24%" alt="FearlessChat lock screen" />
+  <img src="docs/screenshots/desktop-onboarding.png" width="24%" alt="FearlessChat onboarding" />
+  <img src="docs/screenshots/desktop-contacts.png" width="24%" alt="FearlessChat contacts" />
+  <img src="docs/screenshots/desktop-me.png" width="24%" alt="FearlessChat profile" />
+</div>
 
 ## Запуск
 
 Требования: [Rust](https://rustup.rs) (stable) + target `wasm32-unknown-unknown`.
 
 ```sh
+# desktop
 dx serve --platform desktop
+
+# web (browser)
 dx serve --platform web
+
+# Android (needs the Dioxus Android toolchain + NDK, see docs/android.md)
 dx serve --platform android
 ```
 
+## Пакеты и релизы
+
+- **GitHub Releases**: AppImage (Linux), `.deb`, `.dmg` (macOS), `.exe`/NSIS (Windows), `.apk` (Android arm64) - [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Flathub**: `flatpak/pl.secureyoursoul.FearlessChat.yml`.
+
+## Как это работает (кратко)
+
+1. Каждое устройство создаёт MLS-идентичность и публикует key package.
+2. Вы добавляете контакт по адресу Nym или QR-коду.
+3. MLS-handshake устанавливает общий секрет; каждое сообщение — это MLS-шифртекст, отправленный через mixnet Nym.
+4. Всё хранится локально; база может быть зашифрована.
+
+Без регистрации. Без каталога пользователей. Без сервера для компрометации.
+
+## Архитектура
+
+| Layer | Technology |
+|---|---|
+| UI | Dioxus 0.7 (Rust, desktop/Android/web) |
+| E2E crypto | OpenMLS (RFC 9420) |
+| Transport | Nym SDK (`mixnet`) |
+| Storage | local postcard DB + blob files; optional whole-DB encryption |
+| Media compression | Rust `image` + `webp` + `ravif` (AVIF) in WASM worker |
+
 ## Безопасность и приватность
 
+- Сквозное шифрование.
+- Приватность транспорта: mixnet скрывает метаданные.
+- Без телеметрии, без аналитики, без трекеров.
+
 См. [docs/threat-model.md](docs/threat-model.md) и [SECURITY.md](SECURITY.md).
+
+## Вклад
+
+Вклад через issues и pull requests — см. [CONTRIBUTING.md](CONTRIBUTING.md). `stable` защищена.
+
+## Поддержать проект
+
+FearlessChat разрабатывается открыто. Если он вам полезен, можно поддержать: **[github.com/sponsors/Secure-Your-Soul](https://github.com/sponsors/Secure-Your-Soul)**.
 
 ## Лицензия
 
