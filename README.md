@@ -16,7 +16,11 @@
 [![Release](https://www.shieldcn.dev/github/release/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/releases/latest)
 [![CI](https://www.shieldcn.dev/github/ci/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/actions/workflows/ci.yml?query=branch%3Astable)
 [![License](https://www.shieldcn.dev/github/license/Secure-Your-Soul/FearlessChat?variant=ghost&size=sm&mode=dark&font=geist-mono)](https://github.com/Secure-Your-Soul/FearlessChat/blob/stable/LICENSE.md)
-[![Sponsor](https://img.shields.io/badge/SPONSOR-Secure--Your--Soul-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Secure-Your-Soul)
+
+<!-- Sponsor badge removed - status unverified -->
+
+[![English](https://img.shields.io/badge/language-English-005e20?style=for-the-badge&logo=english&logoColor=white)](https://github.com/Secure-Your-Soul/FearlessChat/blob/stable/README.md)
+[![Polski](https://img.shields.io/badge/language-Polski-F7DF1E?style=for-the-badge)](https://github.com/Secure-Your-Soul/FearlessChat/blob/stable/README.pl.md)
 
 </div>
 

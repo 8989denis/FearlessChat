@@ -7,7 +7,6 @@
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::webp::WebPEncoder;
-use image::imageops::FilterType;
 use image::ExtendedColorType;
 use wasm_bindgen::prelude::*;
 
