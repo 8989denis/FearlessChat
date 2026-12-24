@@ -1,5 +1,8 @@
 # Rustowy worker kompresji obrazów
 
+![language-english](https://img.shields.io/badge/language-English-005e20?style=for-the-badge&logo=english&logoColor=white)
+![language-polish](https://img.shields.io/badge/language-Polski-F7DF1E?style=for-the-badge)
+
 Osobny crate budowany do `wasm32-unknown-unknown` i uruchamiany w przeglądarce
 jako Web Worker. W aplikacji cała kompresja obrazów (dekodowanie, skalowanie,
 WebP bezstratny / AVIF / JPEG) dzieje się tutaj – w Rust, poza wątkiem UI.

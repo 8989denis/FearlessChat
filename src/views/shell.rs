@@ -257,11 +257,11 @@ pub fn Shell() -> Element {
         });
     });
 
-    let has_identity = !state().identities.is_empty();
-    let theme = state().theme;
-    let accent = state().accent.clone();
-    let reduce_motion = state().reduce_motion;
-    let extensions = state().extensions();
+    let has_identity = !state.read().identities.is_empty();
+    let theme = state.read().theme;
+    let accent = state.read().accent.clone();
+    let reduce_motion = state.read().reduce_motion;
+    let extensions = state.read().extensions();
     let high_contrast = extensions.high_contrast.unwrap_or(false);
     let large_targets = extensions.large_targets.unwrap_or(false);
     // Automatyczna blokada PIN-em po bezczynności. Timer działa w webview
