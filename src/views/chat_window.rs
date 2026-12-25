@@ -1547,11 +1547,12 @@ pub fn ChatWindow() -> Element {
                                             let mut bytes = bytes.to_vec();
                                             // Duży obraz tła zmniejszamy - inaczej każdy render
                                             // i każdy zapis bazy dźwiga megabajty.
+                                            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
                                             if mime.starts_with("image/")
                                                 && mime != "image/gif"
                                                 && bytes.len() > 700_000
                                                 && let Some((small, small_mime)) =
-                                                    resize_image(bytes.clone(), &mime, 700_000).await
+                                                    resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
                                                 {
                                                     bytes = small;
                                                     mime = small_mime;
@@ -2052,9 +2053,10 @@ async fn deliver_picked_file(
             .unwrap_or(false)
     };
     let _ = is_self_chat;
-    // Obrazy kompresujemy do najmniejszego formatu (AVIF/WebP/JPEG wybiera worker).
+    // Obrazy kompresujemy wg ustawienia (domyślnie WebP lossless).
+    let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
     let (bytes, mime) = if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
-        match resize_image(bytes.clone(), &mime, 1_500_000).await {
+        match resize_image(bytes.clone(), &mime, 1_500_000, &comp_mode).await {
             Some((small, small_mime)) => (small, small_mime),
             None => (bytes, mime),
         }
@@ -2077,10 +2079,11 @@ async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String,
         .map(str::to_string)
         .unwrap_or(declared_mime);
     let mut bytes = bytes;
+    let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
     if mime.starts_with("image/")
         && mime != "image/gif"
         && bytes.len() > 700_000
-        && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000).await
+        && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
     {
         bytes = small;
         mime = small_mime;
@@ -2276,8 +2279,12 @@ fn image_mime(bytes: &[u8]) -> &'static str {
 /// Zmniejsza obraz w rustowym Web Workerze (WASM) tak, by zmieścił się w
 /// limicie. Gdy worker zawiedzie, wracamy do workera JS z OffscreenCanvas,
 /// żeby użytkownik nigdy nie został bez podglądu.
-pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> Option<(Vec<u8>, String)> {
+/// `mode`: "off" | "webp_lossless" | "auto"
+pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize, mode: &str) -> Option<(Vec<u8>, String)> {
     if !mime.starts_with("image/") {
+        return None;
+    }
+    if mode == "off" {
         return None;
     }
     let encoded = STANDARD.encode(&bytes);
@@ -2285,7 +2292,8 @@ pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize) -> O
     let wasm_b64 = STANDARD.encode(WORKER_WASM);
     // AVIF dekoduje Chromium (web, Android, Windows) i nowe WebKit;
     // starszy WebKitGTK na Linuksie może go nie znać, więc tam zostaje JPEG/WebP.
-    let allow_avif = !cfg!(target_os = "linux");
+    // Domyślnie użytkownik chce WebP lossless (bez AVIF), "auto" włącza AVIF.
+    let allow_avif = mode == "auto" && !cfg!(target_os = "linux");
     let js = format!(
         r#"
         (() => {{
@@ -2401,11 +2409,12 @@ fn picked_files(
             let _ = (&is_self, &mut file_error);
             let mut bytes = bytes.to_vec();
             let mut mime = mime;
+            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
             if mime.starts_with("image/")
                 && mime != "image/gif"
                 && bytes.len() > 1_000_000
                 && let Some((small, small_mime)) =
-                    resize_image(bytes.clone(), &mime, 1_500_000).await
+                    resize_image(bytes.clone(), &mime, 1_500_000, &comp_mode).await
             {
                 bytes = small;
                 mime = small_mime;

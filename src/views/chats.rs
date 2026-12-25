@@ -229,10 +229,11 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 .map(str::to_string)
                 .unwrap_or_else(|| guess_mime(&name, claimed));
             let mut bytes = bytes;
+            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
             if mime.starts_with("image/")
                 && mime != "image/gif"
                 && bytes.len() > 700_000
-                && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000).await
+                && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
             {
                 bytes = small;
                 mime = small_mime;
@@ -487,11 +488,12 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                                     )
                                                 });
                                             let mut bytes = bytes.to_vec();
+                                            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
                                             if mime.starts_with("image/")
                                                 && mime != "image/gif"
                                                 && bytes.len() > 700_000
                                                 && let Some((small, small_mime)) =
-                                                    resize_image(bytes.clone(), &mime, 700_000).await
+                                                    resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
                                             {
                                                 bytes = small;
                                                 mime = small_mime;
