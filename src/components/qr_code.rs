@@ -39,8 +39,12 @@ pub fn QRCode(
 
     let mut hovered = use_signal(|| false);
     let mut saved = use_signal(|| Option::<String>::None);
+    let mut save_tick = use_signal(|| 0u32);
 
     let handle_click = move |_| {
+        let tick = save_tick().wrapping_add(1);
+        save_tick.set(tick);
+        saved.set(None);
         spawn(async move {
             let mut eval = document::eval(r#"
                 (() => {
@@ -59,7 +63,12 @@ pub fn QRCode(
             "#);
             if let Ok(path) = eval.recv::<String>().await {
                 if !path.is_empty() {
-                    saved.set(Some(path));
+                    saved.set(Some(path.clone()));
+                    let mut eval2 = document::eval("setTimeout(() => dioxus.send('ok'), 2200)");
+                    let _ = eval2.recv::<String>().await;
+                    if save_tick() == tick {
+                        saved.set(None);
+                    }
                 }
             }
         });
@@ -70,7 +79,7 @@ pub fn QRCode(
         STANDARD.encode(FAVICON_BYTES)
     );
     let icon_px = (size_px as f32 * 0.22) as u32;
-    let show_overlay = hovered() || saved().is_some();
+    let show_overlay = hovered() && saved().is_none();
 
     rsx! {
         div { class: "qr-wrap",
@@ -78,9 +87,7 @@ pub fn QRCode(
                 class: "qr-box",
                 style: "width: {size_px}px; height: {size_px}px; cursor:pointer;",
                 onmouseenter: move |_| hovered.set(true),
-                onmouseleave: move |_| {
-                    hovered.set(false);
-                },
+                onmouseleave: move |_| hovered.set(false),
                 onclick: handle_click,
 
                 svg {
@@ -125,11 +132,7 @@ pub fn QRCode(
 
                 if show_overlay {
                     div { class: "qr-overlay qr-overlay-visible",
-                        if let Some(path) = saved() {
-                            span { "Zapisano w: {path}" }
-                        } else {
-                            span { "{hint}" }
-                        }
+                        span { "{hint}" }
                     }
                 }
             }

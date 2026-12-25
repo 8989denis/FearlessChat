@@ -549,6 +549,33 @@ pub fn Me() -> Element {
                         }
                     }
                 }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-controls")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-reduce-motion")} }
+                            span { class: "row-sub", {tid!("privacy-reduce-motion-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: snapshot.reduce_motion,
+                            onchange: move |e: FormEvent| state.write().reduce_motion = e.checked(),
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-compact")} }
+                            span { class: "row-sub", {tid!("privacy-compact-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: snapshot.compact,
+                            onchange: move |e: FormEvent| state.write().compact = e.checked(),
+                        }
+                    }
+                }
             }
 
             // ---------- JĘZYK ----------
@@ -615,30 +642,6 @@ pub fn Me() -> Element {
                             class: "switch",
                             checked: snapshot.block_gifs,
                             onchange: move |e: FormEvent| state.write().block_gifs = e.checked(),
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("privacy-reduce-motion")} }
-                            span { class: "row-sub", {tid!("privacy-reduce-motion-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: snapshot.reduce_motion,
-                            onchange: move |e: FormEvent| state.write().reduce_motion = e.checked(),
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("privacy-compact")} }
-                            span { class: "row-sub", {tid!("privacy-compact-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: snapshot.compact,
-                            onchange: move |e: FormEvent| state.write().compact = e.checked(),
                         }
                     }
                 }
@@ -1342,7 +1345,7 @@ pub fn Me() -> Element {
                             }
                             p { class: "muted small", "Skieruj aparat na kod QR." }
                         } else {
-                            QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij QR, aby skopiować".to_string() }
+                            QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij, aby zapisać QR".to_string() }
                             p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
                         }
                     }
