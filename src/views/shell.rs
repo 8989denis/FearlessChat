@@ -623,8 +623,16 @@ fn AppLock() -> Element {
                             "{digit}"
                         }
                     }
-                    // Empty cell keeps the 0/backspace row aligned.
-                    span { class: "pin-key spacer" }
+                    button {
+                        class: "pin-key ghost",
+                        r#type: "button",
+                        aria_label: "Unlock",
+                        onclick: move |_| {
+                            let entered = pin();
+                            if !entered.is_empty() { verify_pin(entered); }
+                        },
+                        "✓"
+                    }
                     button {
                         class: "pin-key",
                         r#type: "button",
