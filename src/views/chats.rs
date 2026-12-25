@@ -312,6 +312,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
             let items: Vec<StoryMessage> = snapshot
                 .active_stories(&contact.id)
                 .into_iter()
+                .filter(|s| story_frame(&s.body).is_some())
                 .cloned()
                 .collect();
             let seen = !items.is_empty() && items.iter().all(|s| snapshot.story_seen(&s.id));
@@ -331,46 +332,31 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 
     rsx! {
         div { class: "stories-wrap",
-            // Myśl: piszesz w dymku, Enter zapisuje, puste = usuwa.
+            // Myśl: klik w dymek -> edycja w miejscu (Enter zapisuje, puste usuwa).
             if thought_open() {
-                div { class: "thought-pop editing",
-                    input {
-                        class: "input thought-input",
-                        r#type: "text",
-                        maxlength: "200",
-                        placeholder: tid!("thought-placeholder"),
-                        value: "{thought}",
-                        oninput: {
-                            let mut state = state;
-                            let self_id = self_id_thought.clone();
-                            move |e: FormEvent| {
-                                let v = e.value();
-                                thought.set(v.clone());
-                                // Gdy wyczyszczone do zera - usuń myśl.
-                                if v.trim().is_empty() {
-                                    clear_thought(state, &self_id);
-                                }
+                input {
+                    class: "thought-bubble thought-bubble-edit",
+                    r#type: "text",
+                    maxlength: "200",
+                    placeholder: tid!("thought-placeholder"),
+                    value: "{thought}",
+                    autofocus: true,
+                    oninput: {
+                        let mut state = state;
+                        let self_id = self_id_thought.clone();
+                        move |e: FormEvent| {
+                            let v = e.value();
+                            thought.set(v.clone());
+                            if v.trim().is_empty() {
+                                clear_thought(state, &self_id);
                             }
-                        },
-                        onkeydown: {
-                            let mut state = state;
-                            let self_id = self_id_thought.clone();
-                            move |e: KeyboardEvent| {
-                                if e.key() == Key::Enter {
-                                    let v = thought();
-                                    if v.trim().is_empty() {
-                                        clear_thought(state, &self_id);
-                                    } else {
-                                        publish_thought(state, &self_id, &v);
-                                    }
-                                    thought_open.set(false);
-                                }
-                            }
-                        },
-                        onblur: {
-                            let mut state = state;
-                            let self_id = self_id_button.clone();
-                            move |_| {
+                        }
+                    },
+                    onkeydown: {
+                        let mut state = state;
+                        let self_id = self_id_thought.clone();
+                        move |e: KeyboardEvent| {
+                            if e.key() == Key::Enter {
                                 let v = thought();
                                 if v.trim().is_empty() {
                                     clear_thought(state, &self_id);
@@ -379,14 +365,33 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 }
                                 thought_open.set(false);
                             }
-                        },
-                    }
+                        }
+                    },
+                    onblur: {
+                        let mut state = state;
+                        let self_id = self_id_button.clone();
+                        move |_| {
+                            let v = thought();
+                            if v.trim().is_empty() {
+                                clear_thought(state, &self_id);
+                            } else {
+                                publish_thought(state, &self_id, &v);
+                            }
+                            thought_open.set(false);
+                        }
+                    },
                 }
             } else {
                 button {
                     class: "thought-bubble",
                     r#type: "button",
-                    onclick: move |_| thought_open.set(true),
+                    onclick: {
+                        let t = latest_thought.clone().unwrap_or_default();
+                        move |_| {
+                            thought.set(t.clone());
+                            thought_open.set(true);
+                        }
+                    },
                     if let Some(text) = latest_thought.clone() {
                         "{text}"
                     } else {
@@ -459,11 +464,6 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 }
                             }
                             span { class: "story-name", "{shown_name}" }
-                            // A thought is a sticker on the avatar, not a
-                            // separate line in the stories row.
-                            if let Some(text) = latest_thought {
-                                span { class: "story-thought-sticker", "{text}" }
-                            }
                         }
                     }
                 }

@@ -4821,3 +4821,6 @@ button:active,
 .speed-pop.open{display:flex;flex-direction:column;align-items:center;gap:8px}
 .speed-pop input[type=range]{writing-mode:vertical-lr;direction:rtl;width:28px;height:140px}
 .speed-pop-val{color:#fff;font-size:11px;font-weight:700}
+
+/* Thought bubble inline edit */
+.thought-bubble-edit{border:none;outline:none;min-width:120px;max-width:min(260px,70vw);width:min(220px,60vw);cursor:text}
