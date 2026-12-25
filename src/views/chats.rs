@@ -229,7 +229,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                 .map(str::to_string)
                 .unwrap_or_else(|| guess_mime(&name, claimed));
             let mut bytes = bytes;
-            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
             if mime.starts_with("image/")
                 && mime != "image/gif"
                 && bytes.len() > 700_000
@@ -488,7 +488,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                                     )
                                                 });
                                             let mut bytes = bytes.to_vec();
-                                            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+                                            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
                                             if mime.starts_with("image/")
                                                 && mime != "image/gif"
                                                 && bytes.len() > 700_000

@@ -1547,7 +1547,7 @@ pub fn ChatWindow() -> Element {
                                             let mut bytes = bytes.to_vec();
                                             // Duży obraz tła zmniejszamy - inaczej każdy render
                                             // i każdy zapis bazy dźwiga megabajty.
-                                            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+                                            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
                                             if mime.starts_with("image/")
                                                 && mime != "image/gif"
                                                 && bytes.len() > 700_000
@@ -2054,7 +2054,7 @@ async fn deliver_picked_file(
     };
     let _ = is_self_chat;
     // Obrazy kompresujemy wg ustawienia (domyślnie WebP lossless).
-    let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+    let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
     let (bytes, mime) = if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
         match resize_image(bytes.clone(), &mime, 1_500_000, &comp_mode).await {
             Some((small, small_mime)) => (small, small_mime),
@@ -2079,7 +2079,7 @@ async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String,
         .map(str::to_string)
         .unwrap_or(declared_mime);
     let mut bytes = bytes;
-    let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+    let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
     if mime.starts_with("image/")
         && mime != "image/gif"
         && bytes.len() > 700_000
@@ -2287,6 +2287,10 @@ pub(crate) async fn resize_image(bytes: Vec<u8>, mime: &str, target: usize, mode
     if mode == "off" {
         return None;
     }
+    // "webp80" = jakościowy WebP/JPEG (fallback JS worker), bez AVIF/lossless.
+    if mode == "webp80" {
+        return resize_image_fallback(bytes, mime, target).await;
+    }
     let encoded = STANDARD.encode(&bytes);
     let glue_b64 = STANDARD.encode(WORKER_GLUE_JS);
     let wasm_b64 = STANDARD.encode(WORKER_WASM);
@@ -2409,7 +2413,7 @@ fn picked_files(
             let _ = (&is_self, &mut file_error);
             let mut bytes = bytes.to_vec();
             let mut mime = mime;
-            let comp_mode = state.peek().extensions().image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string());
+            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
             if mime.starts_with("image/")
                 && mime != "image/gif"
                 && bytes.len() > 1_000_000

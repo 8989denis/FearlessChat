@@ -544,7 +544,28 @@ pub struct Extensions {
     /// Powiadomienia o nowych wiadomościach; None = włączone.
     #[serde(default)]
     pub notifications: Option<bool>,
-    /// Kompresja obrazów: "off", "webp_lossless", "auto". None = webp_lossless.
+    /// Globalne wyłączenie kompresji (wszystkie pliki). None = false.
+    #[serde(default)]
+    pub compression_global_off: Option<bool>,
+    /// Kompresja obrazów włączona. None = true.
+    #[serde(default)]
+    pub image_compression_enabled: Option<bool>,
+    /// Profil kompresji obrazów: "lossless_webp" | "webp80" | "avif". None = lossless_webp.
+    #[serde(default)]
+    pub image_compression_profile: Option<String>,
+    /// Kompresja wideo włączona (ustawienie; kompresja wideo może być niedostępna). None = true.
+    #[serde(default)]
+    pub video_compression_enabled: Option<bool>,
+    /// Profil wideo: "quality" | "balanced" | "savings". None = balanced.
+    #[serde(default)]
+    pub video_compression_profile: Option<String>,
+    /// Kompresja innych plików (tekst/kod) włączona. None = true.
+    #[serde(default)]
+    pub other_compression_enabled: Option<bool>,
+    /// Profil innych plików: "zstd" | "off". None = zstd.
+    #[serde(default)]
+    pub other_compression_profile: Option<String>,
+    /// Legacy: stare pole kompresji obrazów ("off", "webp_lossless", "auto").
     #[serde(default)]
     pub image_compression: Option<String>,
     /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
@@ -601,6 +622,32 @@ pub struct GroupInvite {
 /// linię (klawiatura ekranowa ma osobny przycisk wysyłania).
 pub fn enter_sends_default() -> bool {
     !cfg!(any(target_os = "android", target_os = "ios"))
+}
+
+/// Efektywny tryb kompresji obrazów z ustawień.
+pub fn image_compression_mode(ext: &Extensions) -> String {
+    if ext.compression_global_off.unwrap_or(false) {
+        return "off".to_string();
+    }
+    if !ext.image_compression_enabled.unwrap_or(true) {
+        return "off".to_string();
+    }
+    if let Some(old) = ext.image_compression.as_deref() {
+        if ext.image_compression_profile.is_none() {
+            return match old {
+                "off" => "off",
+                "auto" => "auto",
+                _ => "webp_lossless",
+            }
+            .to_string();
+        }
+    }
+    match ext.image_compression_profile.as_deref().unwrap_or("lossless_webp") {
+        "avif" => "auto".to_string(),
+        "webp80" => "webp80".to_string(),
+        "off" => "off".to_string(),
+        _ => "webp_lossless".to_string(),
+    }
 }
 
 /// Co wiadomość cytuje – do wyświetlenia bloku odpowiedzi nad treścią.

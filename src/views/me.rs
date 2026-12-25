@@ -693,27 +693,193 @@ pub fn Me() -> Element {
                             onchange: move |e: FormEvent| state.write().compact = e.checked(),
                         }
                     }
-                    div { class: "toggle-row",
+                }
+
+                section { class: "card",
+                    h2 { class: "section-title", "⚙️ Ustawienia kompresji" }
+                    p { class: "muted small", "Domyślnie dla zdjęć: WebP lossless. Możesz zmienić profil albo wyłączyć kompresję." }
+
+                    label { class: "toggle-row",
                         div { class: "row-main",
-                            span { class: "row-name", "Kompresja obrazów" }
-                            span { class: "row-sub", "Mniejsze pliki przed wysłaniem (domyślnie: WebP lossless)" }
+                            span { class: "row-name", "Globalnie wyłącz kompresję" }
+                            span { class: "row-sub", "Wszystkie pliki bez kompresji (zero strat, zero oszczędności miejsca)" }
                         }
-                        select {
-                            class: "input",
-                            style: "max-width: 220px;",
-                            value: extensions.image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string()),
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.compression_global_off.unwrap_or(false),
                             onchange: {
                                 let mut state = state;
                                 move |e: FormEvent| {
                                     let mut ext = state.peek().extensions();
-                                    let v = e.value();
-                                    ext.image_compression = Some(v);
+                                    ext.compression_global_off = Some(e.checked());
                                     state.write().set_extensions(&ext);
                                 }
                             },
-                            option { value: "webp_lossless", "WebP lossless (domyślnie)" }
-                            option { value: "auto", "Auto (AVIF/WebP/JPEG)" }
-                            option { value: "off", "Wyłącz" }
+                        }
+                    }
+
+                    div { style: "height:8px;" }
+                    div { class: "row-name", "📸 Zdjęcia / GIF-y" }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", "Włącz kompresję zdjęć" }
+                            span { class: "row-sub", "Duże obrazy będą zmniejszane przed wysłaniem" }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.image_compression_enabled.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut ext = state.peek().extensions();
+                                    ext.image_compression_enabled = Some(e.checked());
+                                    state.write().set_extensions(&ext);
+                                }
+                            },
+                        }
+                    }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.image_compression_profile.clone().unwrap_or_else(|| "lossless_webp".to_string());
+                            let options = [
+                                ("lossless_webp", "Lossless WebP", "0% strat jakości, zwykle ~30% mniej"),
+                                ("webp80", "WebP 80%", "bardzo dobra jakość, zwykle dużo mniej miejsca"),
+                                ("avif", "AVIF (max)", ">95% mniej miejsca, wolniejsze kodowanie"),
+                            ];
+                            rsx! {
+                                for (value, label, hint) in options {
+                                    button {
+                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
+                                        r#type: "button",
+                                        title: "{hint}",
+                                        onclick: {
+                                            let mut state = state;
+                                            let value = value.to_string();
+                                            move |_| {
+                                                let mut ext = state.peek().extensions();
+                                                ext.image_compression_profile = Some(value.clone());
+                                                ext.image_compression_enabled = Some(true);
+                                                state.write().set_extensions(&ext);
+                                            }
+                                        },
+                                        "{label}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "muted small", style: "margin-top:6px;",
+                        {
+                            match extensions.image_compression_profile.as_deref().unwrap_or("lossless_webp") {
+                                "avif" => "AVIF: maksymalna oszczędność miejsca (>95%), wolniejsze kodowanie.",
+                                "webp80" => "WebP 80%: mały plik przy bardzo dobrej jakości (dobry balans).",
+                                _ => "Lossless WebP: bez strat jakości, zwykle ~30% mniej miejsca (domyślne).",
+                            }
+                        }
+                    }
+
+                    div { style: "height:10px;" }
+                    div { class: "row-name", "📹 Wideo (MP4)" }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", "Włącz kompresję wideo" }
+                            span { class: "row-sub", "Ustawienie zapisane (kompresja wideo: planowane)" }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.video_compression_enabled.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut ext = state.peek().extensions();
+                                    ext.video_compression_enabled = Some(e.checked());
+                                    state.write().set_extensions(&ext);
+                                }
+                            },
+                        }
+                    }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.video_compression_profile.clone().unwrap_or_else(|| "balanced".to_string());
+                            let options = [
+                                ("quality", "Jakość (CRF 18)", "oryginalna jakość"),
+                                ("balanced", "Balans (CRF 28)", "62% mniej miejsca"),
+                                ("savings", "Oszczędność (CRF 32)", "77% mniej miejsca"),
+                            ];
+                            rsx! {
+                                for (value, label, hint) in options {
+                                    button {
+                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
+                                        r#type: "button",
+                                        title: "{hint}",
+                                        onclick: {
+                                            let mut state = state;
+                                            let value = value.to_string();
+                                            move |_| {
+                                                let mut ext = state.peek().extensions();
+                                                ext.video_compression_profile = Some(value.clone());
+                                                ext.video_compression_enabled = Some(true);
+                                                state.write().set_extensions(&ext);
+                                            }
+                                        },
+                                        "{label}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div { style: "height:10px;" }
+                    div { class: "row-name", "📄 Inne pliki (tekst, kod, HTML)" }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", "Włącz kompresję plików" }
+                            span { class: "row-sub", "Ustawienie zapisane (zstd dla tekstu/kodu: planowane)" }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.other_compression_enabled.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut ext = state.peek().extensions();
+                                    ext.other_compression_enabled = Some(e.checked());
+                                    state.write().set_extensions(&ext);
+                                }
+                            },
+                        }
+                    }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.other_compression_profile.clone().unwrap_or_else(|| "zstd".to_string());
+                            let options = [
+                                ("zstd", "zstd", "90-99% mniej, szybka dekompresja"),
+                                ("off", "Wyłącz", "bez kompresji"),
+                            ];
+                            rsx! {
+                                for (value, label, hint) in options {
+                                    button {
+                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
+                                        r#type: "button",
+                                        title: "{hint}",
+                                        onclick: {
+                                            let mut state = state;
+                                            let value = value.to_string();
+                                            move |_| {
+                                                let mut ext = state.peek().extensions();
+                                                ext.other_compression_profile = Some(value.clone());
+                                                ext.other_compression_enabled = Some(value != "off");
+                                                state.write().set_extensions(&ext);
+                                            }
+                                        },
+                                        "{label}"
+                                    }
+                                }
+                            }
                         }
                     }
                 }
