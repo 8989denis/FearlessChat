@@ -96,6 +96,11 @@ fn category_icon(index: usize) -> Element {
         1 => "M4 5h16M4 12h16M4 19h10",
         2 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
         3 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
+        4 => "M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
+        5 => "M4 7h10M4 12h6m4 0 2 2 4-5M4 17h6",
+        6 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        7 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        8 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
         _ => "M12 5v14M5 12h14",
     };
     rsx! {
@@ -119,6 +124,11 @@ const SECTIONS: &[&str] = &[
     "settings-language",
     "settings-privacy",
     "settings-data",
+    "settings-security",
+    "settings-functionality",
+    "settings-about",
+    "settings-help",
+    "settings-developer",
 ];
 
 /// Zakładka Ja = tożsamości i ustawienia w sekcjach: klik w tożsamość edytuje ją,
@@ -696,197 +706,6 @@ pub fn Me() -> Element {
                 }
 
                 section { class: "card",
-                    h2 { class: "section-title", "⚙️ Ustawienia kompresji" }
-                    p { class: "muted small", "Domyślnie dla zdjęć: WebP lossless. Możesz zmienić profil albo wyłączyć kompresję." }
-
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", "Globalnie wyłącz kompresję" }
-                            span { class: "row-sub", "Wszystkie pliki bez kompresji (zero strat, zero oszczędności miejsca)" }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.compression_global_off.unwrap_or(false),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut ext = state.peek().extensions();
-                                    ext.compression_global_off = Some(e.checked());
-                                    state.write().set_extensions(&ext);
-                                }
-                            },
-                        }
-                    }
-
-                    div { style: "height:8px;" }
-                    div { class: "row-name", "📸 Zdjęcia / GIF-y" }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", "Włącz kompresję zdjęć" }
-                            span { class: "row-sub", "Duże obrazy będą zmniejszane przed wysłaniem" }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.image_compression_enabled.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut ext = state.peek().extensions();
-                                    ext.image_compression_enabled = Some(e.checked());
-                                    state.write().set_extensions(&ext);
-                                }
-                            },
-                        }
-                    }
-                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
-                        {
-                            let current = extensions.image_compression_profile.clone().unwrap_or_else(|| "lossless_webp".to_string());
-                            let options = [
-                                ("lossless_webp", "Lossless WebP", "0% strat jakości, zwykle ~30% mniej"),
-                                ("webp80", "WebP 80%", "bardzo dobra jakość, zwykle dużo mniej miejsca"),
-                                ("avif", "AVIF (max)", ">95% mniej miejsca, wolniejsze kodowanie"),
-                            ];
-                            rsx! {
-                                for (value, label, hint) in options {
-                                    button {
-                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
-                                        r#type: "button",
-                                        title: "{hint}",
-                                        onclick: {
-                                            let mut state = state;
-                                            let value = value.to_string();
-                                            move |_| {
-                                                let mut ext = state.peek().extensions();
-                                                ext.image_compression_profile = Some(value.clone());
-                                                ext.image_compression_enabled = Some(true);
-                                                state.write().set_extensions(&ext);
-                                            }
-                                        },
-                                        "{label}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    p { class: "muted small", style: "margin-top:6px;",
-                        {
-                            match extensions.image_compression_profile.as_deref().unwrap_or("lossless_webp") {
-                                "avif" => "AVIF: maksymalna oszczędność miejsca (>95%), wolniejsze kodowanie.",
-                                "webp80" => "WebP 80%: mały plik przy bardzo dobrej jakości (dobry balans).",
-                                _ => "Lossless WebP: bez strat jakości, zwykle ~30% mniej miejsca (domyślne).",
-                            }
-                        }
-                    }
-
-                    div { style: "height:10px;" }
-                    div { class: "row-name", "📹 Wideo (MP4)" }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", "Włącz kompresję wideo" }
-                            span { class: "row-sub", "Ustawienie zapisane (kompresja wideo: planowane)" }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.video_compression_enabled.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut ext = state.peek().extensions();
-                                    ext.video_compression_enabled = Some(e.checked());
-                                    state.write().set_extensions(&ext);
-                                }
-                            },
-                        }
-                    }
-                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
-                        {
-                            let current = extensions.video_compression_profile.clone().unwrap_or_else(|| "balanced".to_string());
-                            let options = [
-                                ("quality", "Jakość (CRF 18)", "oryginalna jakość"),
-                                ("balanced", "Balans (CRF 28)", "62% mniej miejsca"),
-                                ("savings", "Oszczędność (CRF 32)", "77% mniej miejsca"),
-                            ];
-                            rsx! {
-                                for (value, label, hint) in options {
-                                    button {
-                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
-                                        r#type: "button",
-                                        title: "{hint}",
-                                        onclick: {
-                                            let mut state = state;
-                                            let value = value.to_string();
-                                            move |_| {
-                                                let mut ext = state.peek().extensions();
-                                                ext.video_compression_profile = Some(value.clone());
-                                                ext.video_compression_enabled = Some(true);
-                                                state.write().set_extensions(&ext);
-                                            }
-                                        },
-                                        "{label}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    div { style: "height:10px;" }
-                    div { class: "row-name", "📄 Inne pliki (tekst, kod, HTML)" }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", "Włącz kompresję plików" }
-                            span { class: "row-sub", "Ustawienie zapisane (zstd dla tekstu/kodu: planowane)" }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.other_compression_enabled.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut ext = state.peek().extensions();
-                                    ext.other_compression_enabled = Some(e.checked());
-                                    state.write().set_extensions(&ext);
-                                }
-                            },
-                        }
-                    }
-                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
-                        {
-                            let current = extensions.other_compression_profile.clone().unwrap_or_else(|| "zstd".to_string());
-                            let options = [
-                                ("zstd", "zstd", "90-99% mniej, szybka dekompresja"),
-                                ("off", "Wyłącz", "bez kompresji"),
-                            ];
-                            rsx! {
-                                for (value, label, hint) in options {
-                                    button {
-                                        class: if current == value { "filter-chip active" } else { "filter-chip" },
-                                        r#type: "button",
-                                        title: "{hint}",
-                                        onclick: {
-                                            let mut state = state;
-                                            let value = value.to_string();
-                                            move |_| {
-                                                let mut ext = state.peek().extensions();
-                                                ext.other_compression_profile = Some(value.clone());
-                                                ext.other_compression_enabled = Some(value != "off");
-                                                state.write().set_extensions(&ext);
-                                            }
-                                        },
-                                        "{label}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                {crate::devlog::settings_card()}
-
-                section { class: "card",
                     h2 { class: "section-title", {tid!("me-accessibility")} }
                     label { class: "toggle-row",
                         div { class: "row-main",
@@ -1453,6 +1272,168 @@ pub fn Me() -> Element {
                             }
                         }
                     }
+                }
+            }
+
+            // ---------- BEZPIECZEŃSTWO ----------
+            if show(5) {
+                section { class: "card",
+                    h2 { class: "section-title", "Bezpieczeństwo" }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-secure-screen")} }
+                            span { class: "row-sub", {tid!("privacy-secure-screen-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.secure_screen.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut ext = state.peek().extensions();
+                                    ext.secure_screen = Some(e.checked());
+                                    state.write().set_extensions(&ext);
+                                }
+                            },
+                        }
+                    }
+                    div { class: "row row-between", style: "margin-top:12px;",
+                        div { class: "row-main",
+                            span { class: "row-name", "Blokada aplikacji (PIN)" }
+                            span { class: "row-sub", "PIN i automatyczna blokada. Szczegółowe ustawienia są też w sekcji Prywatność." }
+                        }
+                    }
+                }
+            }
+
+            // ---------- FUNKCJONALNOŚĆ ----------
+            if show(6) {
+                section { class: "card",
+                    h2 { class: "section-title", "Funkcjonalność" }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-enter-sends")} }
+                            span { class: "row-sub", {tid!("a11y-enter-sends-hint")} }
+                        }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.enter_sends.unwrap_or_else(crate::model::enter_sends_default),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.enter_sends = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-read-aloud")} }
+                            span { class: "row-sub", {tid!("a11y-read-aloud-hint")} }
+                        }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.read_aloud.unwrap_or(false),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.read_aloud = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-notifications")} }
+                            span { class: "row-sub", {tid!("privacy-notifications-hint")} }
+                        }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.notifications.unwrap_or(true),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.notifications = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-reduce-motion")} }
+                            span { class: "row-sub", {tid!("privacy-reduce-motion-hint")} }
+                        }
+                        input { r#type: "checkbox", class: "switch", checked: snapshot.reduce_motion,
+                            onchange: move |e: FormEvent| state.write().reduce_motion = e.checked(),
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("privacy-block-gifs")} }
+                            span { class: "row-sub", {tid!("privacy-block-gifs-hint")} }
+                        }
+                        input { r#type: "checkbox", class: "switch", checked: snapshot.block_gifs,
+                            onchange: move |e: FormEvent| state.write().block_gifs = e.checked(),
+                        }
+                    }
+                }
+
+                section { class: "card",
+                    h2 { class: "section-title", "⚙️ Kompresja" }
+                    p { class: "muted small", "Domyślnie dla zdjęć: WebP lossless." }
+                    label { class: "toggle-row",
+                        div { class: "row-main", span { class: "row-name", "Globalnie wyłącz kompresję" } span { class: "row-sub", "Wszystkie pliki bez kompresji" } }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.compression_global_off.unwrap_or(false),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.compression_global_off = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    div { style: "height:8px;" }
+                    div { class: "row-name", "📸 Zdjęcia / GIF-y" }
+                    label { class: "toggle-row",
+                        div { class: "row-main", span { class: "row-name", "Włącz kompresję zdjęć" } span { class: "row-sub", "WebP lossless / WebP 80% / AVIF" } }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.image_compression_enabled.unwrap_or(true),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.image_compression_enabled = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.image_compression_profile.clone().unwrap_or_else(|| "lossless_webp".to_string());
+                            let options = [("lossless_webp","Lossless WebP","0% strat, ~30% mniej"),("webp80","WebP 80%","94% mniej miejsca"),("avif","AVIF (max)",">95% mniej, wolne")];
+                            rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.image_compression_profile=Some(value.clone()); ext.image_compression_enabled=Some(true); state.write().set_extensions(&ext); } }, "{label}" } } }
+                        }
+                    }
+                    div { style: "height:10px;" }
+                    div { class: "row-name", "📹 Wideo (MP4) — ustawienie (planowane)" }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.video_compression_profile.clone().unwrap_or_else(|| "balanced".to_string());
+                            let options = [("quality","Jakość (CRF 18)","oryginalny rozmiar"),("balanced","Balans (CRF 28)","62% mniej"),("savings","Oszczędność (CRF 32)","77% mniej")];
+                            rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.video_compression_profile=Some(value.clone()); ext.video_compression_enabled=Some(true); state.write().set_extensions(&ext); } }, "{label}" } } }
+                        }
+                    }
+                    div { style: "height:10px;" }
+                    div { class: "row-name", "📄 Inne pliki (tekst/kod) — ustawienie (planowane)" }
+                    div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
+                        {
+                            let current = extensions.other_compression_profile.clone().unwrap_or_else(|| "zstd".to_string());
+                            let options = [("zstd","zstd","90-99% mniej"),("off","Wyłącz","bez kompresji")];
+                            rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.other_compression_profile=Some(value.clone()); ext.other_compression_enabled=Some(value!="off"); state.write().set_extensions(&ext); } }, "{label}" } } }
+                        }
+                    }
+                }
+            }
+
+            // ---------- O APLIKACJI ----------
+            if show(7) {
+                section { class: "card",
+                    h2 { class: "section-title", "O aplikacji" }
+                    p { class: "row-sub", "FearlessChat — prywatny komunikator (Rust + Dioxus + Nym + MLS)." }
+                    p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
+                    p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
+                    div { class: "row", style: "gap:8px; margin-top:10px; flex-wrap:wrap;",
+                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat", target: "_blank", "GitHub" }
+                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat/issues", target: "_blank", "Zgłoś problem" }
+                    }
+                }
+            }
+
+            // ---------- POMOC ----------
+            if show(8) {
+                section { class: "card",
+                    h2 { class: "section-title", "Pomoc" }
+                    p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
+                    p { class: "row-sub", "• Problemy z głosówką? Sprawdź uprawnienia mikrofonu i odtwórz wiadomość ponownie." }
+                    p { class: "row-sub", "• Błąd/bug: użyj „Zgłoś błąd / pomysł” w Ustawieniach lub na GitHub Issues." }
+                    p { class: "row-sub", "• Backup: zrób eksport bazy w sekcji Dane." }
+                }
+            }
+
+            // ---------- DEVELOPER MODE ----------
+            if show(9) {
+                section { class: "card",
+                    h2 { class: "section-title", "Developer mode" }
+                    p { class: "muted small", "Narzędzia diagnostyczne dla deweloperów/testów." }
+                    {crate::devlog::settings_card()}
                 }
             }
 

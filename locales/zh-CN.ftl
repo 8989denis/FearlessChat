@@ -567,3 +567,13 @@ poll-option = 选项 { $n }
 poll-add-option = 添加选项
 poll-create = 创建投票
 poll-votes = 票数：{ $n }
+
+settings-security = Security
+
+settings-functionality = Features
+
+settings-about = About
+
+settings-help = Help
+
+settings-developer = Developer mode

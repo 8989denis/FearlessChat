@@ -607,3 +607,13 @@ poll-option = Opcja { $n }
 poll-add-option = Dodaj opcję
 poll-create = Utwórz ankietę
 poll-votes = Głosy: { $n }
+
+settings-security = Bezpieczeństwo
+
+settings-functionality = Funkcjonalność
+
+settings-about = O aplikacji
+
+settings-help = Pomoc
+
+settings-developer = Tryb deweloperski
