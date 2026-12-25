@@ -567,3 +567,13 @@ poll-option = 選択肢 { $n }
 poll-add-option = 選択肢を追加
 poll-create = アンケートを作成
 poll-votes = 投票数: { $n }
+
+settings-security = Security
+
+settings-functionality = Features
+
+settings-about = About
+
+settings-help = Help
+
+settings-developer = Developer mode

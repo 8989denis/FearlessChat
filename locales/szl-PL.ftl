@@ -607,3 +607,13 @@ poll-option = Opcyjŏ { $n }
 poll-add-option = Dodŏj opcyjõ
 poll-create = Zrób ankitã
 poll-votes = Głosy: { $n }
+
+settings-security = Security
+
+settings-functionality = Features
+
+settings-about = About
+
+settings-help = Help
+
+settings-developer = Developer mode

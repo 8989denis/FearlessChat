@@ -570,3 +570,13 @@ poll-option = Opzione { $n }
 poll-add-option = Aggiungi opzione
 poll-create = Crea sondaggio
 poll-votes = Voti: { $n }
+
+settings-security = Security
+
+settings-functionality = Features
+
+settings-about = About
+
+settings-help = Help
+
+settings-developer = Developer mode

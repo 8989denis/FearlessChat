@@ -571,3 +571,13 @@ poll-option = Вариант { $n }
 poll-add-option = Добавить вариант
 poll-create = Создать опрос
 poll-votes = Голосов: { $n }
+
+settings-security = Security
+
+settings-functionality = Features
+
+settings-about = About
+
+settings-help = Help
+
+settings-developer = Developer mode
