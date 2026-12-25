@@ -160,44 +160,9 @@ async fn read_attachment(attachment: Attachment) -> Option<Vec<u8>> {
     }
 }
 
-/// Czyta tekst na głos syntezą mowy systemu (bez zależności).
-/// Wiąże element audio głosówki z ikoną, czasem, suwakiem i postępem.
-/// Idempotentne - każde kliknięcie może je bezpiecznie wywołać.
-const VOICE_HELPER_JS: &str = r#"
-window.__voice = window.__voice || ((id) => {
-    const a = document.getElementById('media-' + id);
-    if (!a) return null;
-    if (!a.__bound) {
-        a.__bound = true;
-        const fmt = (t) => {
-            t = Math.max(0, Math.floor(t || 0));
-            return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-        };
-        const upd = () => {
-            const time = document.getElementById('voice-time-' + id);
-            if (time) time.textContent = fmt(a.currentTime);
-            const dur = document.getElementById('voice-dur-' + id);
-            if (dur && isFinite(a.duration)) dur.textContent = fmt(a.duration);
-            const seek = document.getElementById('voice-seek-' + id);
-            if (seek && isFinite(a.duration) && a.duration > 0) {
-                seek.value = a.currentTime / a.duration * 100;
-            }
-            const btn = document.getElementById('voice-btn-' + id);
-            if (btn) btn.classList.toggle('playing', !a.paused);
-        };
-        ['timeupdate', 'loadedmetadata', 'play', 'pause', 'ended'].forEach((ev) =>
-            a.addEventListener(ev, upd));
-        upd();
-    }
-    return a;
-});
-"#;
-
+/// Czyta tekst na głos syntezą mowy systemu.
 fn speak(text: &str) {
-    let b64 = STANDARD.encode(text.as_bytes());
-    let _ = document::eval(&format!(
-        "(() => {{ const text = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (window.speechSynthesis) {{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }} }})();"
-    ));
+    crate::platform::speak(text);
 }
 
 /// Typ nagrania głosowego po nagłówku bajtów (WebM/Ogg/MP4).
@@ -371,9 +336,9 @@ pub fn ChatWindow() -> Element {
             }
             // Przypnij źródła (krótkie blob: URL) do elementów, także po re-renderze.
             let js = format!(
-                "window.__media = window.__media || {{}}; for (const id of [{list}]) {{ const el = document.getElementById(id); if (el && !el.src && window.__media[id]) el.src = window.__media[id]; }} window.__drawVoiceWaves && window.__drawVoiceWaves();"
+                "window.__media = window.__media || {{}}; for (const id of [{list}]) {{ const el = document.getElementById(id); if (el && !el.src && window.__media[id]) el.src = window.__media[id]; }} window.__voiceWireAll && window.__voiceWireAll(); window.__drawVoiceWaves && window.__drawVoiceWaves();"
             );
-            let _ = document::eval(VOICE_WAVES_JS);
+            let _ = document::eval(VOICE_WIRE_JS);
             let _ = document::eval(&js);
         });
     });
@@ -824,7 +789,7 @@ pub fn ChatWindow() -> Element {
     });
 
     use_hook(|| {
-        let _ = document::eval(VOICE_HELPER_JS);
+        let _ = document::eval(VOICE_WIRE_JS);
     });
 
     let back = move |_| nav.chat.set(None);
@@ -1118,7 +1083,7 @@ pub fn ChatWindow() -> Element {
                                                                 onclick: move |_| lightbox.set(Some(mid.clone())),
                                                             }
                                                         } else if is_audio {
-                                                            div { class: "voice-msg",
+                                                            div { class: "voice-msg", id: "voice-{message.id}",
                                                                 button {
                                                                     class: "icon-btn voice-play",
                                                                     id: "voice-btn-{message.id}",
@@ -1128,71 +1093,79 @@ pub fn ChatWindow() -> Element {
                                                                         let mid = message.id.clone();
                                                                         move |_| {
                                                                             let _ = document::eval(&format!(
-                                                                                "const a = window.__voice && window.__voice('{mid}'); if (a) {{ if (a.paused) a.play(); else a.pause(); }}"
+                                                                                "window.__voiceWire && window.__voiceWire('{mid}'); const a=document.getElementById('media-{mid}'); if(a){{ if(a.paused) a.play(); else a.pause(); }}"
                                                                             ));
                                                                         }
                                                                     },
-                                                                    svg {
-                                                                        class: "voice-icon play",
-                                                                        view_box: "0 0 24 24",
-                                                                        width: "20",
-                                                                        height: "20",
-                                                                        fill: "currentColor",
+                                                                    svg { class: "voice-icon play", view_box: "0 0 24 24", width: "20", height: "20", fill: "currentColor",
                                                                         path { d: "M8 5v14l11-7z" }
                                                                     }
-                                                                    svg {
-                                                                        class: "voice-icon stop",
-                                                                        view_box: "0 0 24 24",
-                                                                        width: "20",
-                                                                        height: "20",
-                                                                        fill: "currentColor",
+                                                                    svg { class: "voice-icon stop", view_box: "0 0 24 24", width: "20", height: "20", fill: "currentColor",
                                                                         rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }
                                                                     }
                                                                 }
                                                                 div { class: "voice-body",
-                                                                    canvas {
-                                                                        class: "voice-wave",
-                                                                        id: "wave-{message.id}",
-                                                                        width: "220",
-                                                                        height: "34",
-                                                                    }
-                                                                    input {
-                                                                        class: "voice-seek",
-                                                                        id: "voice-seek-{message.id}",
-                                                                        r#type: "range",
-                                                                        min: "0",
-                                                                        max: "100",
-                                                                        value: "0",
-                                                                        oninput: {
-                                                                            let mid = message.id.clone();
-                                                                            move |_| {
-                                                                                let _ = document::eval(&format!(
-                                                                                    "const a = document.getElementById('media-{mid}'); const r = document.getElementById('voice-seek-{mid}'); if (a && isFinite(a.duration)) a.currentTime = a.duration * (r.value / 100);"
-                                                                                ));
-                                                                            }
-                                                                        },
+                                                                    div { class: "voice-wave-wrap",
+                                                                        canvas {
+                                                                            class: "voice-wave",
+                                                                            id: "wave-{message.id}",
+                                                                            width: "440",
+                                                                            height: "56",
+                                                                        }
+                                                                        input {
+                                                                            class: "voice-seek voice-seek-overlay",
+                                                                            id: "voice-seek-{message.id}",
+                                                                            r#type: "range",
+                                                                            min: "0",
+                                                                            max: "1000",
+                                                                            value: "0",
+                                                                            oninput: {
+                                                                                let mid = message.id.clone();
+                                                                                move |_| {
+                                                                                    let _ = document::eval(&format!(
+                                                                                        "window.__voiceWire && window.__voiceWire('{mid}'); const a=document.getElementById('media-{mid}'); const r=document.getElementById('voice-seek-{mid}'); if(a&&r){{ const d=(isFinite(a.duration)&&a.duration>0&&a.duration<86400)?a.duration:(a.__dur||0); if(d>0) a.currentTime=d*(r.value/1000); }}"
+                                                                                    ));
+                                                                                }
+                                                                            },
+                                                                        }
                                                                     }
                                                                     div { class: "voice-times",
                                                                         span { id: "voice-time-{message.id}", "0:00" }
-                                                                        span { class: "voice-dur", id: "voice-dur-{message.id}", "" }
+                                                                        span { class: "voice-dur", id: "voice-dur-{message.id}", "--:--" }
                                                                     }
                                                                 }
-                                                                button {
-                                                                    class: "voice-speed",
-                                                                    id: "voice-speed-{message.id}",
-                                                                    r#type: "button",
-                                                                    aria_label: tid!("chat-play"),
-                                                                    onclick: {
-                                                                        let mid = message.id.clone();
-                                                                        move |_| {
-                                                                            let _ = document::eval(&format!(
-                                                                                "window.__voice && window.__voice('{mid}'); const a = document.getElementById('media-{mid}'); const b = document.getElementById('voice-speed-{mid}'); if (a && b) {{ const rates = [1, 1.5, 2]; const next = rates[(rates.indexOf(a.playbackRate) + 1) % rates.length]; a.playbackRate = next; b.textContent = next + '×'; }}"
-                                                                            ));
+                                                                div { class: "voice-speed-wrap",
+                                                                    button {
+                                                                        class: "voice-speed",
+                                                                        id: "voice-speed-{message.id}",
+                                                                        r#type: "button",
+                                                                        aria_label: "Prędkość",
+                                                                        onclick: {
+                                                                            let mid = message.id.clone();
+                                                                            move |_| {
+                                                                                let _ = document::eval(&format!("window.__voiceSpeedClick && window.__voiceSpeedClick('{mid}')"));
+                                                                            }
+                                                                        },
+                                                                        onmounted: {
+                                                                            let mid = message.id.clone();
+                                                                            move |_| {
+                                                                                let _ = document::eval(&format!("window.__voiceSpeedHold && window.__voiceSpeedHold('{mid}')"));
+                                                                            }
+                                                                        },
+                                                                        "1×"
+                                                                    }
+                                                                    div { class: "speed-pop", id: "speed-pop-{message.id}",
+                                                                        div { class: "speed-pop-val", id: "speed-pop-val-{message.id}", "1×" }
+                                                                        input {
+                                                                            id: "speed-slider-{message.id}",
+                                                                            r#type: "range",
+                                                                            min: "0",
+                                                                            max: "100",
+                                                                            value: "50",
                                                                         }
-                                                                    },
-                                                                    "1×"
+                                                                    }
                                                                 }
-                                                                audio { id: "media-{message.id}", class: "voice-audio" }
+                                                                audio { id: "media-{message.id}", class: "voice-audio", preload: "metadata" }
                                                             }
                                                         } else if is_video {
                                                             video { id: "media-{message.id}", controls: true, "controlslist": "nofullscreen" }
@@ -2106,45 +2079,201 @@ fn self_ready(state: &Signal<State>, contact_id: &str) -> bool {
 }
 
 
-/// Rysuje przebieg wysłanych głosówek: dekoduje audio i maluje słupki na
-/// `<canvas class="voice-wave">` - widać, gdzie ktoś mówił głośno, a gdzie cicho.
-const VOICE_WAVES_JS: &str = r#"
-window.__drawVoiceWaves = window.__drawVoiceWaves || (() => {
-    if (!window.__audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        window.__audioCtx = new Ctx();
-    }
-    document.querySelectorAll('canvas.voice-wave').forEach(async (canvas) => {
-        if (canvas.dataset.drawn) return;
-        const audio = document.getElementById(canvas.id.replace('wave-', 'media-'));
-        if (!audio || !audio.src) return;
-        canvas.dataset.drawn = '1';
-        try {
-            const buffer = await (await fetch(audio.src)).arrayBuffer();
-            const decoded = await window.__audioCtx.decodeAudioData(buffer);
-            const channel = decoded.getChannelData(0);
-            const g = canvas.getContext('2d');
-            const bars = 48;
-            const step = Math.max(1, Math.floor(channel.length / bars));
-            g.clearRect(0, 0, canvas.width, canvas.height);
-            g.fillStyle = getComputedStyle(document.documentElement)
-                .getPropertyValue('--muted').trim() || '#9aa0b5';
-            for (let i = 0; i < bars; i++) {
-                let peak = 0;
-                for (let j = 0; j < step; j++) {
-                    peak = Math.max(peak, Math.abs(channel[i * step + j] || 0));
-                }
-                const h = Math.max(2, peak * canvas.height * 1.6);
-                const w = canvas.width / bars;
-                g.fillRect(i * w + 1, (canvas.height - h) / 2, w - 2, h);
-            }
-        } catch (e) {
-            delete canvas.dataset.drawn;
+/// Odtwarzacz głosówek: play/pause, waveform z postępem, czas, seek, prędkość.
+const VOICE_WIRE_JS: &str = r##"
+window.__voiceWire = window.__voiceWire || ((id) => {
+    const audio = document.getElementById('media-' + id);
+    const canvas = document.getElementById('wave-' + id);
+    const btn = document.getElementById('voice-btn-' + id);
+    const seek = document.getElementById('voice-seek-' + id);
+    const timeEl = document.getElementById('voice-time-' + id);
+    const durEl = document.getElementById('voice-dur-' + id);
+    if (!audio || !canvas) return null;
+    if (audio.dataset.wired === '1') return audio;
+
+    const fmt = (t) => {
+        if (!isFinite(t) || t < 0) return '0:00';
+        t = Math.floor(t);
+        const m = Math.floor(t / 60);
+        const s = t % 60;
+        return m + ':' + String(s).padStart(2, '0');
+    };
+    const realDur = () => {
+        const d = audio.duration;
+        if (isFinite(d) && d > 0 && d < 86400) return d;
+        if (isFinite(audio.__dur) && audio.__dur > 0) return audio.__dur;
+        return 0;
+    };
+
+    let peaks = null;
+    const draw = () => {
+        const g = canvas.getContext('2d');
+        if (!g) return;
+        const w = canvas.width, h = canvas.height;
+        g.clearRect(0, 0, w, h);
+        const bars = peaks ? peaks.length : 48;
+        const dur = realDur();
+        const frac = dur > 0 ? Math.max(0, Math.min(1, audio.currentTime / dur)) : 0;
+        const style = getComputedStyle(document.documentElement);
+        const base = (style.getPropertyValue('--muted').trim() || '#9aa0b5');
+        const active = (style.getPropertyValue('--accent').trim() || '#7c5cff');
+        const bw = w / bars;
+        for (let i = 0; i < bars; i++) {
+            const v = peaks ? peaks[i] : 0.10;
+            const bh = Math.max(2, Math.min(h - 2, v * (h - 2)));
+            const x = i * bw;
+            g.fillStyle = ((i + 0.5) / bars <= frac) ? active : base;
+            const y = (h - bh) / 2;
+            const ww = Math.max(1, bw - 1.5);
+            g.beginPath();
+            if (g.roundRect) g.roundRect(x + 0.5, y, ww, bh, 2);
+            else g.rect(x + 0.5, y, ww, bh);
+            g.fill();
         }
+    };
+
+    const sync = () => {
+        const dur = realDur();
+        if (timeEl) timeEl.textContent = fmt(audio.currentTime);
+        if (durEl) durEl.textContent = dur > 0 ? fmt(dur) : '--:--';
+        if (seek) seek.value = String(dur > 0 ? Math.round((audio.currentTime / dur) * 1000) : 0);
+        if (btn) btn.classList.toggle('playing', !audio.paused && !audio.ended);
+        draw();
+    };
+
+    (async () => {
+        try {
+            if (!window.__audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) window.__audioCtx = new Ctx();
+            }
+            if (!window.__audioCtx || !audio.src) { draw(); return; }
+            const buf = await (await fetch(audio.src)).arrayBuffer();
+            const decoded = await window.__audioCtx.decodeAudioData(buf.slice(0));
+            if (isFinite(decoded.duration) && decoded.duration > 0) audio.__dur = decoded.duration;
+            const ch = decoded.getChannelData(0);
+            const bars = 48;
+            const step = Math.max(1, Math.floor(ch.length / bars));
+            const vals = [];
+            for (let i = 0; i < bars; i++) {
+                const start = i * step;
+                const end = Math.min(ch.length, start + step);
+                let sum = 0, peak = 0;
+                for (let j = start; j < end; j++) {
+                    const v = Math.abs(ch[j]);
+                    if (v > peak) peak = v;
+                    sum += v * v;
+                }
+                const n = Math.max(1, end - start);
+                const rms = Math.sqrt(sum / n);
+                vals.push(rms * 0.75 + peak * 0.25);
+            }
+            const sorted = vals.slice().sort((a,b)=>a-b);
+            const p95 = sorted[Math.floor(sorted.length * 0.95)] || sorted[sorted.length-1] || 0.0001;
+            const p50 = sorted[Math.floor(sorted.length * 0.50)] || 0;
+            const ref = Math.max(p95, p50 * 1.5, 0.00005);
+            peaks = vals.map(v => {
+                const norm = Math.max(0, Math.min(1, v / ref));
+                return Math.pow(norm, 0.50);
+            });
+            // ensure visible variation for quiet recordings
+            const mx = Math.max(...peaks, 0.001); const mn = Math.min(...peaks, 1);
+            if (mx < 0.12) peaks = peaks.map(v => v / mx * 0.35);
+            else if (mx - mn < 0.06) peaks = peaks.map((v,i) => 0.2 + (v/mx)*0.7 * (0.85 + 0.15*Math.sin(i*0.7)));
+            draw(); sync();
+        } catch (e) { peaks = null; draw(); }
+    })();
+
+    ['timeupdate','loadedmetadata','durationchange','play','pause','ended','seeked'].forEach(ev => audio.addEventListener(ev, sync));
+    // WebM Infinity duration hack
+    audio.addEventListener('loadedmetadata', () => {
+        if (!isFinite(audio.duration) || audio.duration === Infinity) {
+            try {
+                const once = () => { audio.removeEventListener('timeupdate', once); try { audio.currentTime = 0; } catch(_){} sync(); };
+                audio.addEventListener('timeupdate', once);
+                audio.currentTime = 1e101;
+            } catch(_){}
+        }
+        sync();
+    }, { once: true });
+    audio.dataset.wired = '1';
+    sync(); draw();
+    return audio;
+});
+
+window.__voiceWireAll = window.__voiceWireAll || (() => {
+    document.querySelectorAll('audio.voice-audio[id^="media-"]').forEach(a => {
+        const id = a.id.replace(/^media-/, '');
+        if (id) window.__voiceWire(id);
     });
 });
-"#;
+
+// Keep old name harmlessly.
+window.__drawVoiceWaves = window.__voiceWireAll;
+
+window.__voiceSpeedApply = window.__voiceSpeedApply || ((id, rate) => {
+    const audio = document.getElementById('media-' + id);
+    const btn = document.getElementById('voice-speed-' + id);
+    const val = document.getElementById('speed-pop-val-' + id);
+    const slider = document.getElementById('speed-slider-' + id);
+    if (!audio) return;
+    const r = Math.max(0.25, Math.min(3, rate));
+    audio.playbackRate = r;
+    const label = (Math.round(r * 100) % 100 === 0) ? (r.toFixed(0) + '×') : (parseFloat(r.toFixed(2)) + '×');
+    if (btn) btn.textContent = label;
+    if (val) val.textContent = label;
+    if (slider) {
+        let pos = (r >= 1) ? (50 + ((r - 1) / 2) * 50) : (50 - ((1 - r) / 0.75) * 50);
+        slider.value = String(Math.max(0, Math.min(100, Math.round(pos))));
+    }
+});
+
+window.__voiceSpeedClick = window.__voiceSpeedClick || ((id) => {
+    window.__voiceWire && window.__voiceWire(id);
+    const audio = document.getElementById('media-' + id);
+    if (!audio) return;
+    const rates = [1, 1.5, 2, 0.5, 1];
+    const cur = audio.playbackRate || 1;
+    let idx = rates.findIndex(r => Math.abs(r-cur) < 0.01);
+    if (idx === -1) idx = 0;
+    idx = (idx + 1) % rates.length;
+    window.__voiceSpeedApply(id, rates[idx]);
+});
+
+window.__voiceSpeedHold = window.__voiceSpeedHold || ((id) => {
+    const btn = document.getElementById('voice-speed-' + id);
+    const pop = document.getElementById('speed-pop-' + id);
+    const slider = document.getElementById('speed-slider-' + id);
+    if (!btn || !pop || !slider || btn.dataset.holdwired === '1') return;
+    btn.dataset.holdwired = '1';
+    let timer = null; let holding = false;
+    const open = () => { pop.classList.add('open'); };
+    const close = () => { pop.classList.remove('open'); };
+    const fromSlider = () => {
+        const v = Number(slider.value);
+        let rate = (v >= 50) ? (1 + ((v - 50) / 50) * 2) : (0.25 + (v / 50) * 0.75);
+        if (Math.abs(rate - 1) < 0.06) rate = 1;
+        window.__voiceSpeedApply(id, rate);
+    };
+    slider.addEventListener('input', fromSlider);
+    slider.addEventListener('change', fromSlider);
+    const down = () => { holding = false; timer = setTimeout(() => { holding = true; open(); }, 320); };
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', cancel);
+    btn.addEventListener('pointerleave', cancel);
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('click', (e) => {
+        if (holding) { e.preventDefault(); e.stopImmediatePropagation(); holding = false; }
+    }, true);
+    document.addEventListener('click', (e) => {
+        if (!pop.classList.contains('open')) return;
+        if (pop.contains(e.target) || btn.contains(e.target)) return;
+        close();
+    });
+});
+"##;
+
 
 /// Nagrywanie głosówki: MediaRecorder w WebView, wynik wraca jako base64.
 /// Rysuje też żywy przebieg na `<canvas id="voice-wave">` - widać, kiedy mówisz
@@ -2166,6 +2295,7 @@ const VOICE_START_JS: &str = r#"
         source.connect(analyser);
         const levels = new Uint8Array(analyser.frequencyBinCount);
         let running = true;
+        let noiseFloor = 0.01;
         const draw = () => {
             if (!running) return;
             const canvas = document.getElementById('voice-wave');
@@ -2177,14 +2307,26 @@ const VOICE_START_JS: &str = r#"
                     .getPropertyValue('--accent').trim() || '#7c5cff';
                 const bars = 48;
                 const step = Math.max(1, Math.floor(levels.length / bars));
+                let frameMax = 0;
+                const amps = [];
                 for (let i = 0; i < bars; i++) {
                     let sum = 0;
                     for (let j = 0; j < step; j++) {
                         const v = (levels[i * step + j] - 128) / 128;
                         sum += v * v;
                     }
-                    const amp = Math.min(1, Math.sqrt(sum / step) * 3);
-                    const h = Math.max(3, amp * canvas.height);
+                    const rms = Math.sqrt(sum / step);
+                    amps.push(rms);
+                    if (rms > frameMax) frameMax = rms;
+                }
+                // adapt floor slowly so quiet speech is visible but silence isn't full bars
+                const targetFloor = Math.max(0.003, frameMax * 0.12);
+                noiseFloor = noiseFloor * 0.92 + targetFloor * 0.08;
+                for (let i = 0; i < bars; i++) {
+                    const raw = Math.max(0, amps[i] - noiseFloor * 0.5);
+                    const norm = Math.min(1, raw / Math.max(noiseFloor * 3.5, 0.01));
+                    const amp = Math.pow(norm, 0.6);
+                    const h = Math.max(3, amp * (canvas.height - 4));
                     const w = canvas.width / bars;
                     g.fillRect(i * w + 1, (canvas.height - h) / 2, w - 2, h);
                 }

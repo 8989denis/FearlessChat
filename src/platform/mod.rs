@@ -66,6 +66,20 @@ pub fn name() -> &'static str {
     }
 }
 
+/// Czyta tekst na głos (systemowy TTS). Używane dla "czytaj na głos".
+pub fn speak(text: &str) {
+    #[cfg(target_os = "android")]
+    mobile::android::speak(text);
+    #[cfg(target_os = "ios")]
+    {
+        let _ = text;
+    }
+    #[cfg(target_arch = "wasm32")]
+    web::speak(text);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    desktop::speak(text);
+}
+
 /// Otwiera link w przeglądarce systemu (na telefonie/web w bieżącym widoku).
 pub fn open_external(url: &str) {
     #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
