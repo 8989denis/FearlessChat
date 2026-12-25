@@ -820,24 +820,7 @@ code {
     padding: 3px;
 }
 
-.qr-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 12px;
-    text-align: center;
-    background: rgba(12, 16, 30, 0.78);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
-    color: #fff;
-    font-size: 12.5px;
-    font-weight: 650;
-    pointer-events: none;
-}
+.qr-overlay { display: none; }
 
 .qr-error {
     padding: 14px;

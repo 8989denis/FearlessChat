@@ -514,22 +514,33 @@ fn AppLock() -> Element {
             };
 
             if ok {
+                if db_locked {
+                    crate::store::store_pin_len(Some(entered_clone.chars().count()));
+                    nav.unlocked.set(true);
+                }
                 pin.set(String::new());
                 error.set(false);
                 verifying.set(false);
                 pin_reset_failures();
-                if db_locked {
-                    nav.unlocked.set(true);
-                }
                 nav.app_locked.set(false);
                 let _ = document::eval("window.__lastActivity = Date.now();");
                 return;
             }
 
-            if len > 0 && entered.len() == len {
+            let unknown_len = len == 0 && crate::store::is_encrypted() && !crate::store::has_session();
+            if len > 0 && entered.chars().count() == len {
                 record_pin_failure();
                 error.set(true);
                 pin.set(String::new());
+            } else if unknown_len {
+                // Nie znamy długości: nie kasuj PIN-u, spróbuj dalej przy kolejnej cyfrze.
+                if entered.chars().count() >= 8 {
+                    record_pin_failure();
+                    error.set(true);
+                    pin.set(String::new());
+                } else {
+                    error.set(false);
+                }
             } else {
                 error.set(true);
             }
@@ -538,7 +549,7 @@ fn AppLock() -> Element {
     };
 
     let mut press = move |digit: &str| {
-        if verifying() || pin_locked_out() || pin().len() >= 8 {
+        if verifying() || pin_locked_out() || pin().chars().count() >= 8 {
             return;
         }
         pin.write().push_str(digit);
@@ -547,7 +558,12 @@ fn AppLock() -> Element {
         let ext = state.peek().extensions();
         let len = ext.app_pin_len.or_else(crate::store::load_pin_len);
         if let Some(len) = len {
-            if entered.len() == len {
+            if entered.chars().count() == len {
+                verify_pin(entered);
+            }
+        } else if crate::store::is_encrypted() && !crate::store::has_session() {
+            // Brak znanej długości (stary PIN): spróbuj po 4-8 cyfrach.
+            if (4..=8).contains(&entered.chars().count()) {
                 verify_pin(entered);
             }
         }
