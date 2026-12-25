@@ -237,6 +237,7 @@ settings-account = 帳戶
 settings-appearance = 外觀
 settings-language = 語言
 settings-privacy = 隱私
+settings-accessibility = 無障礙
 settings-data = 資料
 me-accent = 強調色
 me-accent-hint = 在每個主題中重新為按鈕、徽章和漸層上色。

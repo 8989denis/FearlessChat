@@ -242,6 +242,7 @@ settings-account = Акаунт
 settings-appearance = Вигляд
 settings-language = Мова
 settings-privacy = Приватність
+settings-accessibility = Доступність
 settings-data = Дані
 me-accent = Акцентний колір
 me-accent-hint = Перефарбовує кнопки, значки й градієнти в кожній темі.

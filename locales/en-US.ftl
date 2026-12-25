@@ -256,6 +256,7 @@ settings-account = Account
 settings-appearance = Appearance
 settings-language = Language
 settings-privacy = Privacy
+settings-accessibility = Accessibility
 settings-data = Data
 me-accent = Accent color
 me-accent-hint = Recolors buttons, badges and gradients in every theme.

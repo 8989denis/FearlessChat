@@ -240,6 +240,7 @@ settings-account = Konto
 settings-appearance = Aussehen
 settings-language = Sprache
 settings-privacy = Privatsphäre
+settings-accessibility = Barrierefreiheit
 settings-data = Daten
 me-accent = Akzentfarbe
 me-accent-hint = Färbt Buttons, Abzeichen und Verläufe in jedem Design neu.

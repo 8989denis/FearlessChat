@@ -240,6 +240,7 @@ settings-account = Cuenta
 settings-appearance = Apariencia
 settings-language = Idioma
 settings-privacy = Privacidad
+settings-accessibility = Accesibilidad
 settings-data = Datos
 me-accent = Color de acento
 me-accent-hint = Recolorea botones, insignias y degradados en todos los temas.

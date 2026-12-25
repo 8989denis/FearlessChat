@@ -258,6 +258,7 @@ settings-account = Kōnto
 settings-appearance = Wyglōnd
 settings-language = Gŏdka
 settings-privacy = Prywatność
+settings-accessibility = Dostympność
 settings-data = Dane
 me-accent = Kolor akcentu
 me-accent-hint = Zmieniŏ kolor przikōnkōw, plakietek i gradientōw we wszyjskich motywach.

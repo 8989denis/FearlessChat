@@ -49,7 +49,9 @@ pub fn Shell() -> Element {
         if let Some(language) = selected {
             i18n.set_language(language);
         }
-        if restored.extensions().app_pin.is_some() {
+        // Legacy PIN (bez szyfrowania bazy): blokada na starcie.
+        // Gdy baza jest zaszyfrowana PIN-em, startowy lock obsługuje LockScreen.
+        if restored.extensions().app_pin.is_some() && !crate::store::is_encrypted() {
             nav.app_locked.set(true);
         }
         state.set(restored);
@@ -444,55 +446,69 @@ fn TabContent() -> Element {
 }
 
 
-/// Ekran blokady: prosi o hasło do zaszyfrowanej bazy.
+/// Ekran blokady: odblokowanie zaszyfrowanej bazy (PIN/hasło).
 #[component]
 fn LockScreen() -> Element {
     let mut nav = use_navigation();
-    let mut password = use_signal(String::new);
+    let mut pin = use_signal(String::new);
     let mut error = use_signal(|| false);
+    let mut text_mode = use_signal(|| false);
 
-    let submit = move |evt: FormEvent| {
-        evt.prevent_default();
-        if crate::store::unlock(&password()) {
+    let mut try_unlock = move || {
+        let entered = pin();
+        if entered.is_empty() { return; }
+        if crate::store::unlock(&entered) {
             error.set(false);
-            password.set(String::new());
+            pin.set(String::new());
             nav.unlocked.set(true);
         } else {
             error.set(true);
+            pin.set(String::new());
         }
     };
 
     rsx! {
-        div { class: "lock-screen",
-            div { class: "lock-card",
-                div { class: "lock-glyph", "🔒" }
+        div { class: "lock-screen app-lock",
+            div { class: "lock-card pin-card",
+                div { class: "lock-glyph", "🔐" }
                 h1 { class: "page-title", {tid!("lock-title")} }
                 p { class: "page-sub", {tid!("lock-sub")} }
-                form { class: "form", onsubmit: submit,
-                    div { class: "field",
-                        label { r#for: "lock-password", {tid!("lock-password")} }
+                if text_mode() {
+                    div { class: "form",
                         input {
-                            id: "lock-password",
                             class: "input",
                             r#type: "password",
                             autocomplete: "current-password",
                             autofocus: true,
-                            value: "{password}",
-                            oninput: move |e| {
-                                password.set(e.value());
-                                error.set(false);
-                            },
+                            value: "{pin}",
+                            oninput: move |e| { pin.set(e.value()); error.set(false); },
+                            onkeydown: move |e| { if e.key() == Key::Enter { try_unlock(); } },
+                        }
+                        button { class: "btn btn-primary btn-block", r#type: "button", disabled: pin().is_empty(), onclick: move |_| try_unlock(), {tid!("lock-unlock")} }
+                    }
+                } else {
+                    div { class: "pin-dots", aria_label: "PIN",
+                        for index in 0..pin().chars().count().max(4) {
+                            span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
                         }
                     }
-                    if error() {
-                        div { class: "error", {tid!("lock-wrong")} }
+                    div { class: "pin-pad",
+                        for digit in ["1","2","3","4","5","6","7","8","9"] {
+                            button { key: "{digit}", class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str(digit); error.set(false); }, "{digit}" }
+                        }
+                        button { class: "pin-key ghost", r#type: "button", aria_label: "Backspace", onclick: move |_| { pin.write().pop(); error.set(false); }, "⌫" }
+                        button { class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str("0"); error.set(false); }, "0" }
+                        button { class: "pin-key primary", r#type: "button", aria_label: "OK", onclick: move |_| try_unlock(), "OK" }
                     }
-                    button {
-                        class: "btn btn-primary btn-block",
-                        r#type: "submit",
-                        disabled: password().is_empty(),
-                        {tid!("lock-unlock")}
-                    }
+                }
+                if error() {
+                    p { class: "error", {tid!("lock-wrong")} }
+                }
+                button {
+                    class: "btn btn-ghost btn-sm",
+                    r#type: "button",
+                    onclick: move |_| { text_mode.set(!text_mode()); error.set(false); pin.set(String::new()); },
+                    if text_mode() { "PIN" } else { {tid!("lock-password")} }
                 }
             }
         }

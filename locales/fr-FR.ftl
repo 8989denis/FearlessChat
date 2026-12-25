@@ -240,6 +240,7 @@ settings-account = Compte
 settings-appearance = Apparence
 settings-language = Langue
 settings-privacy = Confidentialité
+settings-accessibility = Accessibilité
 settings-data = Données
 me-accent = Couleur d'accent
 me-accent-hint = Recolore les boutons, badges et dégradés dans tous les thèmes.
