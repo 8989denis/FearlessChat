@@ -367,7 +367,7 @@ pub fn Shell() -> Element {
     rsx! {
         div { class: "root theme-{theme.id()}{extra_class}", style: "{root_style}",
             if !nav.unlocked() {
-                LockScreen {}
+                AppLock {}
             } else if !has_identity {
                 Onboarding {}
             } else {
@@ -446,52 +446,6 @@ fn TabContent() -> Element {
 }
 
 
-/// Ekran blokady: odblokowanie zaszyfrowanej bazy (PIN/hasło).
-#[component]
-fn LockScreen() -> Element {
-    let mut nav = use_navigation();
-    let mut pin = use_signal(String::new);
-    let mut error = use_signal(|| false);
-
-    let mut try_unlock = move || {
-        let entered = pin();
-        if entered.is_empty() { return; }
-        if crate::store::unlock(&entered) {
-            error.set(false);
-            pin.set(String::new());
-            nav.unlocked.set(true);
-        } else {
-            error.set(true);
-            pin.set(String::new());
-        }
-    };
-
-    rsx! {
-        div { class: "lock-screen app-lock",
-            div { class: "lock-card pin-card",
-                div { class: "lock-glyph", "🔐" }
-                h1 { class: "page-title", {tid!("app-locked-title")} }
-                p { class: "page-sub", {tid!("app-locked-sub")} }
-                div { class: "pin-dots", aria_label: "PIN",
-                    for index in 0..pin().chars().count().max(4) {
-                        span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
-                    }
-                }
-                div { class: "pin-pad",
-                    for digit in ["1","2","3","4","5","6","7","8","9"] {
-                        button { key: "{digit}", class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str(digit); error.set(false); }, "{digit}" }
-                    }
-                    button { class: "pin-key ghost", r#type: "button", aria_label: "Backspace", onclick: move |_| { pin.write().pop(); error.set(false); }, "⌫" }
-                    button { class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str("0"); error.set(false); }, "0" }
-                    button { class: "pin-key primary", r#type: "button", aria_label: "OK", onclick: move |_| try_unlock(), "OK" }
-                }
-                if error() {
-                    p { class: "error", {tid!("lock-wrong")} }
-                }
-            }
-        }
-    }
-}
 /// Maksymalna liczba błędnych wejść przed zablokowaniem PIN-u.
 const PIN_MAX_FAILS: u32 = 5;
 /// Nieudane próby wejścia PIN-u w tej sesji.
@@ -535,12 +489,26 @@ fn AppLock() -> Element {
         let mut verifying = verifying;
         verifying.set(true);
         spawn(async move {
+            let db_locked = crate::store::is_encrypted() && !crate::store::has_session();
             let ext = state.peek().extensions();
             let stored = ext.app_pin.clone().unwrap_or_default();
-            let len = ext.app_pin_len.unwrap_or(0);
+            let len = ext.app_pin_len.or_else(crate::store::load_pin_len).unwrap_or(0);
             let entered_clone = entered.clone();
             let ok = if entered_clone.len() == len && len > 0 {
-                crate::store::pin_matches(&entered_clone, &stored, len)
+                #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]
+                {
+                    let stored2 = stored.clone();
+                    let entered2 = entered_clone.clone();
+                    if db_locked {
+                        tokio::task::spawn_blocking(move || crate::store::unlock(&entered2)).await.unwrap_or(false)
+                    } else {
+                        tokio::task::spawn_blocking(move || crate::store::pin_matches(&entered2, &stored2, len)).await.unwrap_or(false)
+                    }
+                }
+                #[cfg(not(all(not(target_arch = "wasm32"), feature = "native")))]
+                {
+                    if db_locked { crate::store::unlock(&entered_clone) } else { crate::store::pin_matches(&entered_clone, &stored, len) }
+                }
             } else {
                 false
             };
@@ -549,19 +517,20 @@ fn AppLock() -> Element {
                 pin.set(String::new());
                 error.set(false);
                 verifying.set(false);
-                nav.app_locked.set(false);
                 pin_reset_failures();
+                if db_locked {
+                    nav.unlocked.set(true);
+                }
+                nav.app_locked.set(false);
                 let _ = document::eval("window.__lastActivity = Date.now();");
                 return;
             }
 
-            // Błędny PIN tylko gdy pełna długość.
             if len > 0 && entered.len() == len {
                 record_pin_failure();
                 error.set(true);
                 pin.set(String::new());
             } else {
-                // za krótki - nie kasuj, pokaż błąd tylko przy ręcznym "Odblokuj"
                 error.set(true);
             }
             verifying.set(false);
@@ -576,18 +545,12 @@ fn AppLock() -> Element {
         error.set(false);
         let entered = pin();
         let ext = state.peek().extensions();
-        let Some(len) = ext.app_pin_len else { return; };
-        if entered.len() == len {
-            // Weryfikacja async, żeby kropka zdążyła się wyrenderować.
-            verify_pin(entered);
+        let len = ext.app_pin_len.or_else(crate::store::load_pin_len);
+        if let Some(len) = len {
+            if entered.len() == len {
+                verify_pin(entered);
+            }
         }
-    };
-
-    let mut unlock = move || {
-        if verifying() || pin_locked_out() || pin().is_empty() {
-            return;
-        }
-        verify_pin(pin());
     };
 
     let ask_biometrics = move || {

@@ -938,6 +938,7 @@ pub fn Me() -> Element {
                                             extensions.app_pin_len = None;
                                             extensions.auto_lock_secs = None;
                                             state.write().set_extensions(&extensions);
+                                            crate::store::store_pin_len(None);
                                             nav.app_locked.set(false);
                                             nav.unlocked.set(true);
                                             pin_msg.set(None);

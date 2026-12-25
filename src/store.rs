@@ -555,6 +555,34 @@ fn save_to(path: &std::path::Path, state: &State) -> Result<(), String> {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+fn pin_len_path() -> Option<std::path::PathBuf> { Some(data_dir()?.join("settings/pin_len")) }
+
+pub fn store_pin_len(len: Option<usize>) {
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+    {
+        let Some(path) = pin_len_path() else { return; };
+        match len {
+            Some(len) => {
+                if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+                let _ = std::fs::write(path, len.to_string());
+            }
+            None => { let _ = std::fs::remove_file(path); }
+        }
+    }
+    #[cfg(any(target_arch = "wasm32", feature = "server"))]
+    { let _ = len; }
+}
+
+pub fn load_pin_len() -> Option<usize> {
+    #[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
+    {
+        std::fs::read_to_string(pin_len_path()?).ok()?.trim().parse().ok()
+    }
+    #[cfg(any(target_arch = "wasm32", feature = "server"))]
+    { None }
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(feature = "server")))]
 fn db_path() -> Option<std::path::PathBuf> {
     Some(data_dir()?.join(DB_FILE))
 }
