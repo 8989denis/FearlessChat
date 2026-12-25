@@ -144,6 +144,8 @@ pub fn Me() -> Element {
     let mut edit_name = use_signal(String::new);
     let mut edit_surname = use_signal(String::new);
     let mut edit_bio = use_signal(String::new);
+    let mut name_inline = use_signal(|| false);
+    let mut verify_open = use_signal(|| false);
     let mut adding = use_signal(|| false);
     let mut new_name = use_signal(String::new);
     let mut confirm_delete = use_signal(|| Option::<String>::None);
@@ -283,36 +285,74 @@ pub fn Me() -> Element {
                     size: "lg".to_string(),
                 }
                 div { class: "account-main",
-                    span { class: "account-name",
-                        "{identity.name}"
-                        if !identity.surname.is_empty() {
-                            " {identity.surname}"
+                    if name_inline() {
+                        input {
+                            class: "input",
+                            r#type: "text",
+                            maxlength: "60",
+                            value: "{edit_name}",
+                            oninput: move |e| edit_name.set(e.value()),
+                            onblur: {
+                                let id = identity.id.clone();
+                                let mut state = state;
+                                move |_| {
+                                    let name = edit_name().trim().to_string();
+                                    if !name.is_empty() {
+                                        state.write().edit_identity(&id, &name, "", "");
+                                    }
+                                    name_inline.set(false);
+                                }
+                            },
+                            onkeydown: {
+                                let id = identity.id.clone();
+                                let mut state = state;
+                                move |e: KeyboardEvent| {
+                                    if e.key() == Key::Enter {
+                                        let name = edit_name().trim().to_string();
+                                        if !name.is_empty() {
+                                            state.write().edit_identity(&id, &name, "", "");
+                                        }
+                                        name_inline.set(false);
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        button {
+                            class: "account-name",
+                            style: "background:none;border:none;padding:0;text-align:left;cursor:pointer;",
+                            r#type: "button",
+                            onclick: {
+                                let identity = identity.clone();
+                                move |_| {
+                                    edit_id.set(identity.id.clone());
+                                    edit_name.set(identity.name.clone());
+                                    edit_surname.set(String::new());
+                                    edit_bio.set(String::new());
+                                    name_inline.set(true);
+                                }
+                            },
+                            "{identity.name}"
                         }
                     }
-                    span { class: "account-sub",
-                        if identity.bio.is_empty() {
-                            {tid!("me-settings-sub")}
-                        } else {
-                            "{identity.bio}"
-                        }
-                    }
+                    span { class: "account-sub", {tid!("me-settings-sub")} }
                 }
-                button {
-                    class: "icon-btn",
-                    r#type: "button",
-                    aria_label: tid!("identity-edit-title"),
-                    title: tid!("identity-edit-title"),
-                    onclick: {
-                        let identity = identity.clone();
-                        move |_| {
-                            edit_id.set(identity.id.clone());
-                            edit_name.set(identity.name.clone());
-                            edit_surname.set(identity.surname.clone());
-                            edit_bio.set(identity.bio.clone());
-                            edit_open.set(true);
-                        }
-                    },
-                    "✎"
+                div { style: "margin-left:auto; display:flex; gap:8px; align-items:center;",
+                    button {
+                        class: "btn btn-ghost btn-sm",
+                        r#type: "button",
+                        onclick: move |_| verify_open.set(true),
+                        "Zweryfikuj"
+                    }
+                    button {
+                        class: "btn btn-danger btn-sm",
+                        r#type: "button",
+                        onclick: {
+                            let id = identity.id.clone();
+                            move |_| confirm_delete.set(Some(id.clone()))
+                        },
+                        {tid!("me-identity-delete")}
+                    }
                 }
             }
             }
@@ -1402,6 +1442,28 @@ pub fn Me() -> Element {
                     h2 { class: "section-title", {tid!("devmode-title")} }
                     p { class: "muted small", {tid!("devmode-sub")} }
                     {crate::devlog::settings_card()}
+                }
+            }
+
+            if verify_open() {
+                Modal {
+                    title: "Dowód tożsamości".to_string(),
+                    on_close: move |_| verify_open.set(false),
+                    div { class: "form",
+                        p { class: "muted small", "To jest publiczna tożsamość tego profilu. Porównaj ją z kontaktem poza aplikacją." }
+                        div { class: "field",
+                            span { class: "eyebrow", "Nazwa" }
+                            p { "{identity.name}" }
+                        }
+                        div { class: "field",
+                            span { class: "eyebrow", "Publiczny klucz (MLS)" }
+                            pre { class: "devlog", style: "white-space:pre-wrap; word-break:break-all;", {if identity.mls_key.is_empty() { "Brak".to_string() } else { identity.mls_key.iter().map(|b| format!("{b:02x}")).collect::<String>() } } }
+                        }
+                        div { class: "field",
+                            span { class: "eyebrow", "ID profilu" }
+                            pre { class: "devlog", style: "white-space:pre-wrap; word-break:break-all;", "{identity.id}" }
+                        }
+                    }
                 }
             }
 
