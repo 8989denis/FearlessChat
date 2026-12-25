@@ -678,12 +678,7 @@ fn AppLock() -> Element {
                         "⌫"
                     }
                 }
-                button {
-                    class: "btn btn-primary",
-                    r#type: "button",
-                    onclick: move |_| unlock(),
-                    {tid!("app-unlock")}
-                }
+
                 // Fingerprint / face / device PIN - the bridge exists on Android.
                 if cfg!(target_os = "android") {
                     button {

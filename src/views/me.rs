@@ -1222,30 +1222,6 @@ pub fn Me() -> Element {
                                 oninput: move |e| edit_name.set(e.value()),
                             }
                         }
-                        div { class: "field",
-                            label { r#for: "edit-surname", {tid!("me-surname")} }
-                            input {
-                                id: "edit-surname",
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "40",
-                                autocomplete: "off",
-                                value: "{edit_surname}",
-                                oninput: move |e| edit_surname.set(e.value()),
-                            }
-                        }
-                        div { class: "field",
-                            label { r#for: "edit-bio", {tid!("me-bio")} }
-                            textarea {
-                                id: "edit-bio",
-                                class: "input textarea",
-                                rows: "3",
-                                maxlength: "280",
-                                placeholder: tid!("me-bio-ph"),
-                                value: "{edit_bio}",
-                                oninput: move |e| edit_bio.set(e.value()),
-                            }
-                        }
                         div { class: "form-actions between",
                             button {
                                 class: "btn btn-danger btn-sm",
@@ -1256,19 +1232,11 @@ pub fn Me() -> Element {
                                 },
                                 {tid!("me-identity-delete")}
                             }
-                            div { class: "actions",
-                                button {
-                                    class: "btn btn-ghost",
-                                    r#type: "button",
-                                    onclick: move |_| edit_open.set(false),
-                                    {tid!("common-cancel")}
-                                }
-                                button {
-                                    class: "btn btn-primary",
-                                    r#type: "submit",
-                                    disabled: edit_name().trim().is_empty(),
-                                    {tid!("common-save")}
-                                }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: edit_name().trim().is_empty(),
+                                {tid!("common-save")}
                             }
                         }
                     }
