@@ -1330,6 +1330,7 @@ pub fn ChatWindow() -> Element {
                 div {
                     class: "sheet-backdrop",
                     onclick: move |_| actions_for.set(None),
+                    onpointerdown: move |_| actions_for.set(None),
                 }
                 div { class: "chat-sheet",
                     div { class: "sheet-grabber" }
@@ -1417,12 +1418,7 @@ pub fn ChatWindow() -> Element {
                         },
                         "✕ " {tid!("chat-delete-message")}
                     }
-                    button {
-                        class: "sheet-row",
-                        r#type: "button",
-                        onclick: move |_| actions_for.set(None),
-                        {tid!("common-cancel")}
-                    }
+
                 }
             }
 
