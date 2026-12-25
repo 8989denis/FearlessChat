@@ -625,3 +625,67 @@ privacy-notifications-hint = Pokazuj powiadomienia o nowych wiadomościach.
 privacy-secure-screen = Bezpieczny ekran
 
 privacy-secure-screen-hint = Blokuj zrzuty ekranu i podgląd w przełączniku aplikacji.
+
+compression-title = Ustawienia kompresji
+
+compression-sub = Domyślnie dla zdjęć: WebP lossless. Możesz zmienić profil albo wyłączyć kompresję.
+
+compression-global-off = Globalnie wyłącz kompresję
+
+compression-global-off-hint = Wszystkie pliki bez kompresji (zero strat, zero oszczędności miejsca)
+
+compression-images = Zdjęcia / GIF-y
+
+compression-images-enable = Włącz kompresję zdjęć
+
+compression-images-enable-hint = Duże obrazy będą zmniejszane przed wysłaniem
+
+compression-video = Wideo (MP4)
+
+compression-video-hint = Ustawienie zapisane (kompresja wideo: planowane)
+
+compression-other = Inne pliki (tekst, kod)
+
+compression-other-hint = Ustawienie zapisane (zstd dla tekstu/kodu: planowane)
+
+compression-profile-lossless = Lossless WebP
+
+compression-profile-webp80 = WebP 80%
+
+compression-profile-avif = AVIF (max)
+
+compression-video-quality = Jakość (CRF 18)
+
+compression-video-balanced = Balans (CRF 28)
+
+compression-video-savings = Oszczędność (CRF 32)
+
+compression-other-zstd = zstd
+
+compression-other-off = Wyłącz
+
+security-title = Bezpieczeństwo
+
+security-app-lock = Blokada aplikacji (PIN)
+
+security-app-lock-hint = PIN i automatyczna blokada. Szczegółowe ustawienia są też w sekcji Prywatność.
+
+functionality-title = Funkcjonalność
+
+about-title = O aplikacji
+
+about-desc = FearlessChat — prywatny komunikator (Rust + Dioxus + Nym + MLS).
+
+help-title = Pomoc
+
+help-1 = • Nie widzisz wiadomości? Sprawdź status sieci (Nym) i adres kontaktu.
+
+help-2 = • Problem z głosówką? Sprawdź uprawnienia mikrofonu i spróbuj ponownie.
+
+help-3 = • Błąd/pomysł: użyj „Zgłoś błąd / pomysł” albo GitHub Issues.
+
+help-4 = • Backup: zrób eksport bazy w sekcji Dane.
+
+devmode-title = Tryb deweloperski
+
+devmode-sub = Narzędzia diagnostyczne dla deweloperów/testów.
