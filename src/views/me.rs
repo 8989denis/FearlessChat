@@ -656,7 +656,7 @@ pub fn Me() -> Element {
                         span { class: "tag", "{format_bytes(total_bytes)}" }
                     }
                     div { class: "stats-list",
-                        for (contact, count, bytes) in stats {
+                        for (contact, count, bytes) in stats.clone() {
                             div { key: "{contact.id}", class: "stats-row",
                                 Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
                                 div { class: "row-main",
