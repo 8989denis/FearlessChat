@@ -540,16 +540,7 @@ fn AppLock() -> Element {
             let len = ext.app_pin_len.unwrap_or(0);
             let entered_clone = entered.clone();
             let ok = if entered_clone.len() == len && len > 0 {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    tokio::task::spawn_blocking(move || crate::store::pin_matches(&entered_clone, &stored, len))
-                        .await
-                        .unwrap_or(false)
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    crate::store::pin_matches(&entered_clone, &stored, len)
-                }
+                crate::store::pin_matches(&entered_clone, &stored, len)
             } else {
                 false
             };

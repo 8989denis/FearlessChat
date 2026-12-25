@@ -149,10 +149,7 @@ async fn read_attachment(attachment: Attachment) -> Option<Vec<u8>> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        tokio::task::spawn_blocking(move || crate::media::resolve(&attachment))
-            .await
-            .ok()
-            .flatten()
+        crate::media::resolve(&attachment)
     }
     #[cfg(target_arch = "wasm32")]
     {

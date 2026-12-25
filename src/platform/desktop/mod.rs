@@ -22,9 +22,10 @@ pub fn speak(text: &str) {
     if text.is_empty() {
         return;
     }
-    dioxus::prelude::spawn(async move {
-        tokio::task::spawn_blocking(move || speak_blocking(&text));
-    });
+    #[cfg(feature = "native")]
+    std::thread::spawn(move || speak_blocking(&text));
+    #[cfg(not(feature = "native"))]
+    let _ = text;
 }
 
 #[cfg(feature = "native")]
