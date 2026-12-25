@@ -94,13 +94,13 @@ fn category_icon(index: usize) -> Element {
     let path = match index {
         0 => "M12 3a9 9 0 1 0 0 18c1.7 0 2.5-1 2.5-2.2 0-1.4-1.3-1.8-1.3-3 0-1 .8-1.8 2-1.8h1.6A4.2 4.2 0 0 0 21 9.8C21 6 17 3 12 3Z",
         1 => "M4 5h16M4 12h16M4 19h10",
-        2 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
-        3 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
-        4 => "M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
-        5 => "M4 7h10M4 12h6m4 0 2 2 4-5M4 17h6",
-        6 => "M12 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-5 7c0-1.1.9-2 2-2h6a2 2 0 0 1 2 2v1l2 2v3h-4v-3H9v3H5v-3l2-2v-1Z",
-        7 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-        8 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        2 => "M12 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-5 7c0-1.1.9-2 2-2h6a2 2 0 0 1 2 2v1l2 2v3h-4v-3H9v3H5v-3l2-2v-1Z",
+        3 => "M4 7h10M4 12h6m4 0 2 2 4-5M4 17h6",
+        4 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
+        5 => "M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
+        6 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
+        7 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        8 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
         9 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
         _ => "M12 5v14M5 12h14",
     };
@@ -123,13 +123,13 @@ fn category_icon(index: usize) -> Element {
 const SECTIONS: &[&str] = &[
     "settings-appearance",
     "settings-language",
-    "settings-privacy",
-    "settings-data",
-    "settings-security",
-    "settings-functionality",
     "settings-accessibility",
-    "settings-about",
+    "settings-functionality",
+    "settings-privacy",
+    "settings-security",
+    "settings-data",
     "settings-help",
+    "settings-about",
     "settings-developer",
 ];
 
@@ -199,7 +199,7 @@ pub fn Me() -> Element {
 
     // Statystyki liczymy tylko wtedy, gdy sekcja „Dane” jest naprawdę widoczna
     // - jedno przejście po wiadomościach zamiast skanowania ich per kontakt.
-    let (stats, total_bytes) = if section() == 4 {
+    let (stats, total_bytes) = if section() == 7 {
         let by_contact = snapshot.chat_stats_all();
         let stats: Vec<(crate::model::Contact, usize, u64)> = snapshot
             .contacts_for(&identity.id)
@@ -270,10 +270,7 @@ pub fn Me() -> Element {
     rsx! {
         div { class: "page",
             header { class: "page-head",
-                div {
-                    h1 { class: "page-title", {tid!("me-title")} }
-                    p { class: "page-sub", {tid!("me-settings-sub")} }
-                }
+                div { }
                 NetPill {}
             }
 
@@ -454,8 +451,6 @@ pub fn Me() -> Element {
                     }
                 }
                 section { class: "card",
-                    h2 { class: "section-title", {tid!("me-theme")} }
-                    InfoTip { text: tid!("me-theme-hint").to_string() }
                     div { class: "theme-grid",
                         for item in Theme::ALL.iter().copied() {
                             button {
@@ -587,7 +582,7 @@ pub fn Me() -> Element {
             }
 
             // ---------- PRYWATNOŚĆ ----------
-            if show(3) {
+            if show(5) {
                 section { class: "card verify-card",
                     div { class: "verify-head",
                         span { class: "info-icon", "✓" }
@@ -597,90 +592,6 @@ pub fn Me() -> Element {
                         }
                     }
                     p { {tid!("me-verification-body")} }
-                }
-
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("app-lock")} }
-                        InfoTip { text: tid!("app-lock-hint").to_string() }
-                    }
-                    if extensions.app_pin.is_some() {
-                        p { class: "muted", {tid!("app-lock-on")} }
-                        span { class: "eyebrow", {tid!("app-lock-timeout")} }
-                        div { class: "chip-row",
-                            for (secs, label) in [
-                                (0u64, tid!("app-lock-off").to_string()),
-                                (60, "1 min".to_string()),
-                                (300, "5 min".to_string()),
-                                (900, "15 min".to_string()),
-                            ] {
-                                button {
-                                    key: "{secs}",
-                                    class: if extensions.auto_lock_secs.unwrap_or(0) == secs { "filter-chip active" } else { "filter-chip" },
-                                    r#type: "button",
-                                    onclick: {
-                                        let mut state = state;
-                                        move |_| {
-                                            let mut extensions = state.peek().extensions();
-                                            extensions.auto_lock_secs = if secs == 0 { None } else { Some(secs) };
-                                            state.write().set_extensions(&extensions);
-                                        }
-                                    },
-                                    "{label}"
-                                }
-                            }
-                        }
-                        div { class: "row", style: "gap:8px; flex-wrap:wrap;",
-                            button {
-                                class: "btn btn-soft btn-sm",
-                                r#type: "button",
-                                onclick: move |_| {
-                                    crate::store::lock();
-                                    nav.unlocked.set(false);
-                                },
-                                {tid!("db-lock-now")}
-                            }
-                            button {
-                                class: "btn btn-ghost btn-sm",
-                                r#type: "button",
-                                onclick: {
-                                    let mut state = state;
-                                    let mut nav = nav;
-                                    move |_| {
-                                        let snapshot = state();
-                                        match crate::store::set_password(&snapshot, None) {
-                                            Ok(()) => {
-                                                let mut extensions = state.peek().extensions();
-                                                extensions.app_pin = None;
-                                                extensions.app_pin_len = None;
-                                                extensions.auto_lock_secs = None;
-                                                state.write().set_extensions(&extensions);
-                                                nav.app_locked.set(false);
-                                                nav.unlocked.set(true);
-                                                pin_msg.set(None);
-                                                let _ = document::eval("window.__lockTimeout = 0;");
-                                            }
-                                            Err(_) => pin_msg.set(Some((false, "db-failed"))),
-                                        }
-                                    }
-                                },
-                                {tid!("app-pin-remove")}
-                            }
-                        }
-                    } else {
-                        div { class: "form",
-                            p { class: "muted small", {tid!("db-security-hint")} }
-                            if let Some((ok, key)) = pin_msg() {
-                                div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
-                            }
-                            button {
-                                class: "btn btn-soft btn-sm",
-                                r#type: "button",
-                                onclick: move |_| { pin_msg.set(None); pin_setup_open.set(true); },
-                                {tid!("app-pin-set")}
-                            }
-                        }
-                    }
                 }
 
                 section { class: "card",
@@ -726,66 +637,10 @@ pub fn Me() -> Element {
 
                 {crate::platform::update_card()}
 
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-security")} }
-                        span { class: "tag tag-ok", "E2EE" }
-                    }
-                    div { class: "sec-list",
-                        div { class: "sec-row",
-                            span { class: "sec-key", {tid!("me-security-e2ee")} }
-                            span { class: "sec-val", "MLS · {tid!(\"me-security-mls\")}" }
-                        }
-                        div { class: "sec-row",
-                            span { class: "sec-key", {tid!("me-security-ciphersuite")} }
-                            code { class: "sec-val mono", "{ciphersuite}" }
-                        }
-                        div { class: "sec-row",
-                            span { class: "sec-key", {tid!("me-security-transport")} }
-                            span { class: "sec-val", "Nym mixnet (Sphinx)" }
-                        }
-                        div { class: "sec-row",
-                            span { class: "sec-key", {tid!("me-security-groups")} }
-                            span { class: "sec-val", "{ready_count} / {peer_count} · {group_count} MLS" }
-                        }
-                        div { class: "sec-row",
-                            span { class: "sec-key", {tid!("me-security-local")} }
-                            span { class: "sec-val", {tid!("me-security-local-value")} }
-                        }
-                    }
-                    p { class: "hint", {tid!("me-security-note")} }
-                }
-
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-network")} }
-                        NetPill {}
-                    }
-                    if address.is_empty() {
-                        p { class: "muted", {tid!("me-address-none")} }
-                    } else {
-                        code { class: "address-value small", "{address}" }
-                        div { class: "actions",
-                            button {
-                                class: "btn btn-ghost btn-sm",
-                                r#type: "button",
-                                onclick: {
-                                    let value = invite.clone();
-                                    move |_| copy_text(&value)
-                                },
-                                {tid!("contacts-copy-address")}
-                            }
-                        }
-                    }
-                }
-                section { class: "card",
-                    h2 { class: "section-title", {tid!("me-local-title")} }
-                    p { class: "muted", {tid!("me-local-body")} }
-                }
             }
 
             // ---------- DANE ----------
-            if show(4) {
+            if show(7) {
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("me-stats")} }
@@ -905,39 +760,151 @@ pub fn Me() -> Element {
             }
 
             // ---------- BEZPIECZEŃSTWO ----------
-            if show(5) {
+            if show(6) {
                 section { class: "card",
-                    h2 { class: "section-title", {tid!("security-title")} }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("privacy-secure-screen")} }
-                            span { class: "row-sub", {tid!("privacy-secure-screen-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.secure_screen.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut ext = state.peek().extensions();
-                                    ext.secure_screen = Some(e.checked());
-                                    state.write().set_extensions(&ext);
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("app-lock")} }
+                        InfoTip { text: tid!("app-lock-hint").to_string() }
+                    }
+                    if extensions.app_pin.is_some() {
+                        p { class: "muted", {tid!("app-lock-on")} }
+                        span { class: "eyebrow", {tid!("app-lock-timeout")} }
+                        div { class: "chip-row",
+                            for (secs, label) in [
+                                (0u64, tid!("app-lock-off").to_string()),
+                                (60, "1 min".to_string()),
+                                (300, "5 min".to_string()),
+                                (900, "15 min".to_string()),
+                            ] {
+                                button {
+                                    key: "{secs}",
+                                    class: if extensions.auto_lock_secs.unwrap_or(0) == secs { "filter-chip active" } else { "filter-chip" },
+                                    r#type: "button",
+                                    onclick: {
+                                        let mut state = state;
+                                        move |_| {
+                                            let mut extensions = state.peek().extensions();
+                                            extensions.auto_lock_secs = if secs == 0 { None } else { Some(secs) };
+                                            state.write().set_extensions(&extensions);
+                                        }
+                                    },
+                                    "{label}"
                                 }
-                            },
+                            }
+                        }
+                        div { class: "row", style: "gap:8px; flex-wrap:wrap;",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    crate::store::lock();
+                                    nav.unlocked.set(false);
+                                },
+                                {tid!("db-lock-now")}
+                            }
+                            button {
+                                class: "btn btn-ghost btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    let mut nav = nav;
+                                    move |_| {
+                                        let snapshot = state();
+                                        match crate::store::set_password(&snapshot, None) {
+                                            Ok(()) => {
+                                                let mut extensions = state.peek().extensions();
+                                                extensions.app_pin = None;
+                                                extensions.app_pin_len = None;
+                                                extensions.auto_lock_secs = None;
+                                                state.write().set_extensions(&extensions);
+                                                nav.app_locked.set(false);
+                                                nav.unlocked.set(true);
+                                                pin_msg.set(None);
+                                                let _ = document::eval("window.__lockTimeout = 0;");
+                                            }
+                                            Err(_) => pin_msg.set(Some((false, "db-failed"))),
+                                        }
+                                    }
+                                },
+                                {tid!("app-pin-remove")}
+                            }
+                        }
+                    } else {
+                        div { class: "form",
+                            p { class: "muted small", {tid!("db-security-hint")} }
+                            if let Some((ok, key)) = pin_msg() {
+                                div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
+                            }
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| { pin_msg.set(None); pin_setup_open.set(true); },
+                                {tid!("app-pin-set")}
+                            }
                         }
                     }
-                    div { class: "row row-between", style: "margin-top:12px;",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("security-app-lock")} }
-                            span { class: "row-sub", {tid!("security-app-lock-hint")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-security")} }
+                        span { class: "tag tag-ok", "E2EE" }
+                    }
+                    div { class: "sec-list",
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-e2ee")} }
+                            span { class: "sec-val", "MLS · {tid!(\"me-security-mls\")}" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-ciphersuite")} }
+                            code { class: "sec-val mono", "{ciphersuite}" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-transport")} }
+                            span { class: "sec-val", "Nym mixnet (Sphinx)" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-groups")} }
+                            span { class: "sec-val", "{ready_count} / {peer_count} · {group_count} MLS" }
+                        }
+                        div { class: "sec-row",
+                            span { class: "sec-key", {tid!("me-security-local")} }
+                            span { class: "sec-val", {tid!("me-security-local-value")} }
                         }
                     }
+                    p { class: "hint", {tid!("me-security-note")} }
+                }
+
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-network")} }
+                        NetPill {}
+                    }
+                    if address.is_empty() {
+                        p { class: "muted", {tid!("me-address-none")} }
+                    } else {
+                        code { class: "address-value small", "{address}" }
+                        div { class: "actions",
+                            button {
+                                class: "btn btn-ghost btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let value = invite.clone();
+                                    move |_| copy_text(&value)
+                                },
+                                {tid!("contacts-copy-address")}
+                            }
+                        }
+                    }
+                }
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("me-local-title")} }
+                    p { class: "muted", {tid!("me-local-body")} }
                 }
             }
 
             // ---------- FUNKCJONALNOŚĆ ----------
-            if show(6) {
+            if show(4) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("functionality-title")} }
                     label { class: "toggle-row",
@@ -1034,7 +1001,7 @@ pub fn Me() -> Element {
 
             // ---------- O APLIKACJI ----------
             // ---------- DOSTĘPNOŚĆ ----------
-            if show(7) {
+            if show(3) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("me-accessibility")} }
                     label { class: "toggle-row",
@@ -1170,29 +1137,7 @@ pub fn Me() -> Element {
                     }
                 }
 
-            }
 
-            if show(8) {
-                section { class: "card",
-                    h2 { class: "section-title", {tid!("about-title")} }
-                    div { class: "row", style: "gap:8px; margin-top:4px; flex-wrap:wrap;",
-                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat", target: "_blank", "GitHub" }
-                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat/issues", target: "_blank", "Zgłoś problem" }
-                    }
-                    p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
-                    p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
-                    p { class: "row-sub", {tid!("about-desc")} }
-                }
-            }
-
-            // ---------- POMOC ----------
-            if show(9) {
-                section { class: "card",
-                    h2 { class: "section-title", {tid!("help-title")} }
-                    p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
-                    p { class: "row-sub", "• Problemy z głosówką? Sprawdź uprawnienia mikrofonu i odtwórz wiadomość ponownie." }
-                    p { class: "row-sub", {tid!("help-3")} }
-                    p { class: "row-sub", {tid!("help-4")} }
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("feedback-title")} }
@@ -1306,6 +1251,29 @@ pub fn Me() -> Element {
 
 
                 }
+            }
+
+            if show(9) {
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("about-title")} }
+                    p { class: "row-sub", {tid!("about-desc")} }
+                    p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
+                    p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
+                    div { class: "row", style: "gap:8px; margin-top:10px; flex-wrap:wrap;",
+                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat", target: "_blank", "GitHub" }
+                        a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat/issues", target: "_blank", "Zgłoś problem" }
+                    }
+                }
+            }
+
+            // ---------- POMOC ----------
+            if show(8) {
+                section { class: "card",
+                    h2 { class: "section-title", {tid!("help-title")} }
+                    p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
+                    p { class: "row-sub", "• Problemy z głosówką? Sprawdź uprawnienia mikrofonu i odtwórz wiadomość ponownie." }
+                    p { class: "row-sub", {tid!("help-3")} }
+                    p { class: "row-sub", {tid!("help-4")} }
             }
 
             // ---------- DEVELOPER MODE ----------

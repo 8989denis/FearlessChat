@@ -452,7 +452,6 @@ fn LockScreen() -> Element {
     let mut nav = use_navigation();
     let mut pin = use_signal(String::new);
     let mut error = use_signal(|| false);
-    let mut text_mode = use_signal(|| false);
 
     let mut try_unlock = move || {
         let entered = pin();
@@ -473,42 +472,21 @@ fn LockScreen() -> Element {
                 div { class: "lock-glyph", "🔐" }
                 h1 { class: "page-title", {tid!("lock-title")} }
                 p { class: "page-sub", {tid!("lock-sub")} }
-                if text_mode() {
-                    div { class: "form",
-                        input {
-                            class: "input",
-                            r#type: "password",
-                            autocomplete: "current-password",
-                            autofocus: true,
-                            value: "{pin}",
-                            oninput: move |e| { pin.set(e.value()); error.set(false); },
-                            onkeydown: move |e| { if e.key() == Key::Enter { try_unlock(); } },
-                        }
-                        button { class: "btn btn-primary btn-block", r#type: "button", disabled: pin().is_empty(), onclick: move |_| try_unlock(), {tid!("lock-unlock")} }
+                div { class: "pin-dots", aria_label: "PIN",
+                    for index in 0..pin().chars().count().max(4) {
+                        span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
                     }
-                } else {
-                    div { class: "pin-dots", aria_label: "PIN",
-                        for index in 0..pin().chars().count().max(4) {
-                            span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
-                        }
+                }
+                div { class: "pin-pad",
+                    for digit in ["1","2","3","4","5","6","7","8","9"] {
+                        button { key: "{digit}", class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str(digit); error.set(false); }, "{digit}" }
                     }
-                    div { class: "pin-pad",
-                        for digit in ["1","2","3","4","5","6","7","8","9"] {
-                            button { key: "{digit}", class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str(digit); error.set(false); }, "{digit}" }
-                        }
-                        button { class: "pin-key ghost", r#type: "button", aria_label: "Backspace", onclick: move |_| { pin.write().pop(); error.set(false); }, "⌫" }
-                        button { class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str("0"); error.set(false); }, "0" }
-                        button { class: "pin-key primary", r#type: "button", aria_label: "OK", onclick: move |_| try_unlock(), "OK" }
-                    }
+                    button { class: "pin-key ghost", r#type: "button", aria_label: "Backspace", onclick: move |_| { pin.write().pop(); error.set(false); }, "⌫" }
+                    button { class: "pin-key", r#type: "button", onclick: move |_| { pin.write().push_str("0"); error.set(false); }, "0" }
+                    button { class: "pin-key primary", r#type: "button", aria_label: "OK", onclick: move |_| try_unlock(), "OK" }
                 }
                 if error() {
                     p { class: "error", {tid!("lock-wrong")} }
-                }
-                button {
-                    class: "btn btn-ghost btn-sm",
-                    r#type: "button",
-                    onclick: move |_| { text_mode.set(!text_mode()); error.set(false); pin.set(String::new()); },
-                    if text_mode() { "PIN" } else { {tid!("lock-password")} }
                 }
             }
         }
