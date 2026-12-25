@@ -46,21 +46,6 @@ pub fn Contacts() -> Element {
                 div { class: "page-actions", NetPill {} }
             }
 
-            section { class: "card address-card",
-                div { class: "address-info",
-                    span { class: "eyebrow", {tid!("contacts-your-address")} }
-                    if address.is_empty() {
-                        p { class: "muted", {tid!("contacts-address-loading")} }
-                    } else {
-                        p { class: "hint", {tid!("contacts-your-address-hint")} }
-                    }
-                }
-                if !invite.is_empty() {
-                    div { class: "address-qr",
-                        QRCode { payload: invite.clone() }
-                    }
-                }
-            }
 
             div { class: "section-head",
                 h2 { class: "section-title", {tid!("contacts-list-title")} }

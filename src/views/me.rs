@@ -147,6 +147,7 @@ pub fn Me() -> Element {
     let mut name_inline = use_signal(|| false);
     let mut verify_open = use_signal(|| false);
     let mut qr_open = use_signal(|| false);
+    let mut qr_scan = use_signal(|| false);
     let mut adding = use_signal(|| false);
     let mut new_name = use_signal(String::new);
     let mut confirm_delete = use_signal(|| Option::<String>::None);
@@ -1515,36 +1516,85 @@ pub fn Me() -> Element {
             if qr_open() {
                 Modal {
                     title: "QR".to_string(),
-                    on_close: move |_| qr_open.set(false),
+                    on_close: move |_| { qr_open.set(false); qr_scan.set(false); },
                     div { class: "form", style: "align-items:center; gap:12px;",
-                        QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij QR, aby skopiować".to_string() }
-                        p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
-                        div { class: "row", style: "gap:8px; flex-wrap:wrap; justify-content:center;",
+                        div { class: "chip-row", style: "justify-content:center;",
                             button {
-                                class: "btn btn-soft btn-sm",
+                                class: if !qr_scan() { "filter-chip active" } else { "filter-chip" },
                                 r#type: "button",
-                                onclick: {
-                                    let value = invite.clone();
-                                    move |_| crate::clipboard::copy_text(&value)
-                                },
-                                "Kopiuj adres"
+                                onclick: move |_| qr_scan.set(false),
+                                "Mój kod"
                             }
                             button {
-                                class: "btn btn-soft btn-sm",
+                                class: if qr_scan() { "filter-chip active" } else { "filter-chip" },
                                 r#type: "button",
                                 onclick: move |_| {
-                                    let _ = document::eval(r#"
-                                        (() => { const svg = document.querySelector('.qr-box svg'); if(!svg) return;
-                                          const s = new XMLSerializer().serializeToString(svg);
-                                          const blob = new Blob([s], {type:'image/svg+xml'});
-                                          const a = document.createElement('a');
-                                          a.href = URL.createObjectURL(blob);
-                                          a.download = 'fearlesschat-qr.svg';
-                                          document.body.appendChild(a); a.click(); a.remove();
-                                        })();
-                                    "#);
+                                    qr_scan.set(true);
+                                    // Start camera QR scan (BarcodeDetector).
+                                    spawn(async move {
+                                        let mut eval = document::eval(r#"
+                                            (async () => {
+                                                try {
+                                                    await new Promise(r=>setTimeout(r, 200));
+                                                    const video = document.getElementById('qr-scan-video');
+                                                    if (!video) return dioxus.send('');
+                                                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                                                    video.srcObject = stream;
+                                                    await video.play();
+                                                    if (!('BarcodeDetector' in window)) { dioxus.send('NO_DETECTOR'); return; }
+                                                    const det = new BarcodeDetector({ formats: ['qr_code'] });
+                                                    for (let i=0;i<600;i++) {
+                                                        const codes = await det.detect(video).catch(()=>[]);
+                                                        if (codes && codes.length) {
+                                                            const v = codes[0].rawValue || '';
+                                                            stream.getTracks().forEach(t=>t.stop());
+                                                            return dioxus.send(v);
+                                                        }
+                                                        await new Promise(r=>setTimeout(r, 250));
+                                                    }
+                                                    stream.getTracks().forEach(t=>t.stop());
+                                                    dioxus.send('');
+                                                } catch(e) { dioxus.send('ERR'); }
+                                            })();
+                                        "#);
+                                        if let Ok(val) = eval.recv::<String>().await {
+                                            if !val.is_empty() && val != "NO_DETECTOR" && val != "ERR" {
+                                                crate::clipboard::copy_text(&val);
+                                                let _ = document::eval(&format!("alert('Zeskanowano: {}')", val.replace('"', "")));
+                                            }
+                                        }
+                                    });
                                 },
-                                "Zapisz QR"
+                                "Skanuj"
+                            }
+                        }
+
+                        if qr_scan() {
+                            div { style: "width:min(280px,80vw); aspect-ratio:1; background:#000; border-radius:16px; overflow:hidden;",
+                                video { id: "qr-scan-video", style: "width:100%;height:100%;object-fit:cover;" }
+                            }
+                            p { class: "muted small", "Skieruj aparat na kod QR." }
+                        } else {
+                            QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij QR, aby skopiować".to_string() }
+                            p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
+                            div { class: "row", style: "gap:8px; flex-wrap:wrap; justify-content:center;",
+                                button {
+                                    class: "btn btn-soft btn-sm",
+                                    r#type: "button",
+                                    onclick: move |_| {
+                                        let _ = document::eval(r#"
+                                            (() => { const svg = document.querySelector('.qr-box svg'); if(!svg) return;
+                                              const s = new XMLSerializer().serializeToString(svg);
+                                              const blob = new Blob([s], {type:'image/svg+xml'});
+                                              const a = document.createElement('a');
+                                              a.href = URL.createObjectURL(blob);
+                                              a.download = 'fearlesschat-qr.svg';
+                                              document.body.appendChild(a); a.click(); a.remove();
+                                            })();
+                                        "#);
+                                    },
+                                    "Zapisz QR"
+                                }
                             }
                         }
                     }
