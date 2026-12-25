@@ -625,6 +625,13 @@ compression-other-zstd = zstd
 
 compression-other-off = Off
 
+# Avatar
+me-avatar-change = 更換頭像
+me-avatar-remove = 移除頭像
+compression-avatar = 個人照片
+compression-avatar-enable = 壓縮頭像（WebP 無損）
+compression-avatar-enable-hint = 個人照片會被縮小並儲存為無損 WebP。你可以為個人照片關閉此選項。
+
 security-title = Security
 
 security-app-lock = App lock (PIN)

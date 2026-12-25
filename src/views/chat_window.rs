@@ -400,6 +400,14 @@ pub fn ChatWindow() -> Element {
     };
 
     let is_self = is_self_contact(&state.read(), &contact);
+    let my_avatar = if is_self {
+        let snap = state.read();
+        snap.active_identity()
+            .and_then(|i| snap.extensions().identity_avatars.get(&i.id).cloned())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     let is_group = contact.is_collective();
     let is_channel = contact.is_channel();
     // W kanale pisze tylko właściciel; subskrybent czyta.
@@ -828,7 +836,7 @@ pub fn ChatWindow() -> Element {
                         path { d: "M15 5 8 12l7 7" }
                     }
                 }
-                StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string(), online }
+                StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "sm".to_string(), online, avatar: my_avatar.clone() }
                 div {
                     class: "chat-head-main",
                     onclick: move |_| {
@@ -1170,7 +1178,7 @@ pub fn ChatWindow() -> Element {
                                                                 audio { id: "media-{message.id}", class: "voice-audio", preload: "metadata" }
                                                             }
                                                         } else if is_video {
-                                                            video { id: "media-{message.id}", controls: true, "controlslist": "nofullscreen" }
+                                                            video { id: "media-{message.id}", autoplay: true, muted: true, r#loop: true, playsinline: true, preload: "auto" }
                                                         }
                                                         if !is_image && !is_audio {
                                                             button {
@@ -1714,6 +1722,7 @@ pub fn ChatWindow() -> Element {
                                 name: contact.name.clone(),
                                 seed: contact.seed,
                                 size: "lg".to_string(),
+                                avatar: my_avatar.clone(),
                             }
                             div { class: "profile-info",
                                 h2 { class: "profile-name", "{contact.name}" }
@@ -1990,7 +1999,9 @@ pub fn ChatWindow() -> Element {
                                                 id: "lightbox-media",
                                                 class: "lightbox-media",
                                                 style: "transform: scale({zoom()});",
-                                                controls: true,
+                                                autoplay: true,
+                                                muted: true,
+                                                r#loop: true,
                                                 playsinline: true,
                                             }
                                         } else if mime.starts_with("audio/") {

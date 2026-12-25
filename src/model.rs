@@ -568,6 +568,9 @@ pub struct Extensions {
     /// Legacy: stare pole kompresji obrazów ("off", "webp_lossless", "auto").
     #[serde(default)]
     pub image_compression: Option<String>,
+    /// Kompresja avatara profilowego do WebP lossless. None = true.
+    #[serde(default)]
+    pub avatar_compression_enabled: Option<bool>,
     /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
     #[serde(default)]
     pub material: Option<String>,
@@ -598,6 +601,10 @@ pub struct Extensions {
     /// Obejrzane relacje (story): obwódka przygasa po obejrzeniu.
     #[serde(default)]
     pub seen_stories: Vec<Id>,
+    /// Avatary tożsamości (id tożsamości -> data URL). Trzymane w extensions,
+    /// bo dodanie pola do Identity zepsułoby postcardowy format bazy.
+    #[serde(default)]
+    pub identity_avatars: std::collections::HashMap<Id, String>,
 }
 
 /// Zaproszenie do grupy albo kanału: przychodzi mixnetem, czeka w

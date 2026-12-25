@@ -487,6 +487,75 @@ code {
 .avatar.lg { width: 64px; height: 64px; font-size: 24px; }
 .avatar.xl { width: 96px; height: 96px; font-size: 36px; }
 
+.avatar-media {
+    object-fit: cover;
+    padding: 0;
+    background: var(--panel-2);
+}
+
+video.avatar-media {
+    pointer-events: none;
+}
+
+.avatar-pick-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+}
+
+.avatar-pick {
+    position: relative;
+    display: inline-flex;
+    cursor: pointer;
+    border-radius: 50%;
+}
+
+.avatar-pick .attach-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+}
+
+.avatar-pick-badge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--panel);
+    pointer-events: none;
+}
+
+.avatar-remove {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    z-index: 2;
+}
+
 .av-0 { background: linear-gradient(135deg, #0084ff, #7638fa); }
 .av-1 { background: linear-gradient(135deg, #e91e63, #ff8a4c); }
 .av-2 { background: linear-gradient(135deg, #12b981, #0ea5e9); }

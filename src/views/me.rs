@@ -171,6 +171,55 @@ pub fn Me() -> Element {
     // Most powiadomień istnieje tylko na Androidzie - przycisk testowy też.
     let is_android = cfg!(target_os = "android");
 
+    // Natywny wybór pliku (Android most) -> avatar.
+    use_effect(move || {
+        let Some((purpose, path, name, claimed)) = crate::state::PICKED_FILE() else {
+            return;
+        };
+        if purpose != "avatar-file-input" {
+            return;
+        };
+        *crate::state::PICKED_FILE.write() = None;
+        spawn(async move {
+            let Some(bytes) = crate::views::read_picked_file(path.clone()).await else {
+                return;
+            };
+            let _ = std::fs::remove_file(&path);
+            if bytes.is_empty() {
+                return;
+            }
+            let mut mime = crate::views::chat_window::sniff_mime(&bytes)
+                .map(str::to_string)
+                .unwrap_or_else(|| crate::views::chat_window::guess_mime(&name, claimed));
+            let mut bytes = bytes;
+            let compress_avatar = state.peek().extensions().avatar_compression_enabled.unwrap_or(true);
+            if mime.starts_with("image/") && compress_avatar {
+                if let Some((small, small_mime)) = crate::views::chat_window::resize_image(
+                    bytes.clone(),
+                    &mime,
+                    400_000,
+                    "webp_lossless",
+                )
+                .await
+                {
+                    bytes = small;
+                    mime = small_mime;
+                }
+            }
+            // Avatary żyją w stanie/bazie - limit rozmiaru.
+            if bytes.len() > 3_000_000 {
+                return;
+            }
+            let url = crate::views::chat_window::data_url(&mime, &bytes);
+            let Some(id) = state.peek().active_identity_id().cloned() else {
+                return;
+            };
+            let mut ext = state.peek().extensions();
+            ext.identity_avatars.insert(id, url);
+            state.write().set_extensions(&ext);
+        });
+    });
+
     let snapshot = state();
     let Some(identity) = snapshot.active_identity().cloned() else {
         return rsx! {};
@@ -242,6 +291,7 @@ pub fn Me() -> Element {
     // 0 = hub z kontami i kategoriami, 1.. = konkretna kategoria.
     let show = move |n: usize| section() == n;
     let extensions = snapshot.extensions();
+    let my_avatar = extensions.identity_avatars.get(&identity.id).cloned().unwrap_or_default();
 
     let add = move |evt: FormEvent| {
         evt.prevent_default();
@@ -277,10 +327,75 @@ pub fn Me() -> Element {
             // Duży kafelek konta - jak w Messengerze: kto jest zalogowany.
             if section() == 0 {
             section { class: "account-card",
-                Avatar {
-                    name: identity.name.clone(),
-                    seed: identity.seed,
-                    size: "lg".to_string(),
+                div { class: "avatar-pick-wrap",
+                    label { class: "avatar-pick", title: tid!("me-avatar-change"),
+                        Avatar {
+                            name: identity.name.clone(),
+                            seed: identity.seed,
+                            size: "lg".to_string(),
+                            avatar: my_avatar.clone(),
+                        }
+                        span { class: "avatar-pick-badge", "📷" }
+                        input {
+                            id: "avatar-file-input",
+                            class: "attach-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            onchange: move |evt: FormEvent| {
+                                let files = evt.files();
+                                spawn(async move {
+                                    for file in files {
+                                        let name = file.name();
+                                        let declared = crate::views::chat_window::guess_mime(
+                                            &name,
+                                            file.content_type().unwrap_or_default(),
+                                        );
+                                        let Ok(bytes) = file.read_bytes().await else { continue; };
+                                        let mut mime = crate::views::chat_window::sniff_mime(&bytes)
+                                            .map(str::to_string)
+                                            .unwrap_or(declared);
+                                        let mut bytes = bytes.to_vec();
+                                        let compress_avatar = state.peek().extensions().avatar_compression_enabled.unwrap_or(true);
+                                        if mime.starts_with("image/") && compress_avatar {
+                                            if let Some((small, small_mime)) = crate::views::chat_window::resize_image(
+                                                bytes.clone(),
+                                                &mime,
+                                                400_000,
+                                                "webp_lossless",
+                                            )
+                                            .await
+                                            {
+                                                bytes = small;
+                                                mime = small_mime;
+                                            }
+                                        }
+                                        if bytes.len() > 3_000_000 {
+                                            continue;
+                                        }
+                                        let url = crate::views::chat_window::data_url(&mime, &bytes);
+                                        let Some(id) = state.peek().active_identity_id().cloned() else { return; };
+                                        let mut ext = state.peek().extensions();
+                                        ext.identity_avatars.insert(id, url);
+                                        state.write().set_extensions(&ext);
+                                    }
+                                });
+                            },
+                        }
+                    }
+                    if !my_avatar.is_empty() {
+                        button {
+                            class: "avatar-remove",
+                            r#type: "button",
+                            title: tid!("me-avatar-remove"),
+                            onclick: move |_| {
+                                let Some(id) = state.peek().active_identity_id().cloned() else { return; };
+                                let mut ext = state.peek().extensions();
+                                ext.identity_avatars.remove(&id);
+                                state.write().set_extensions(&ext);
+                            },
+                            "×"
+                        }
+                    }
                 }
                 div { class: "account-main",
                     if name_inline() {
@@ -385,6 +500,7 @@ pub fn Me() -> Element {
                                         name: item.name.clone(),
                                         seed: item.seed,
                                         size: "md".to_string(),
+                                        avatar: extensions.identity_avatars.get(&item.id).cloned().unwrap_or_default(),
                                     }
                                     span { class: "identity-circle-name", "{item.name}" }
                                 }
@@ -840,6 +956,14 @@ pub fn Me() -> Element {
                         div { class: "row-main", span { class: "row-name", {tid!("compression-global-off")} } span { class: "row-sub", {tid!("compression-global-off-hint")} } }
                         input { r#type: "checkbox", class: "switch", checked: extensions.compression_global_off.unwrap_or(false),
                             onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.compression_global_off = Some(e.checked()); state.write().set_extensions(&ext); } }
+                        }
+                    }
+                    div { style: "height:8px;" }
+                    div { class: "row-name", "👤 " {tid!("compression-avatar")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main", span { class: "row-name", {tid!("compression-avatar-enable")} } span { class: "row-sub", {tid!("compression-avatar-enable-hint")} } }
+                        input { r#type: "checkbox", class: "switch", checked: extensions.avatar_compression_enabled.unwrap_or(true),
+                            onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.avatar_compression_enabled = Some(e.checked()); state.write().set_extensions(&ext); } }
                         }
                     }
                     div { style: "height:8px;" }

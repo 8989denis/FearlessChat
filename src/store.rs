@@ -311,7 +311,47 @@ pub fn is_encrypted() -> bool {
         .unwrap_or(false)
 }
 
+/// Odczyt i odszyfrowanie ciała bazy (bez dekodowania stanu).
+fn decrypt_body(bytes: &[u8], session: &DbKey) -> Option<Vec<u8>> {
+    if bytes.len() < 6 || &bytes[..4] != MAGIC {
+        return None;
+    }
+    let version = bytes[4];
+    if !matches!(version, PREVIOUS_VERSION | FORMAT_VERSION) {
+        return None;
+    }
+    match bytes[5] {
+        FLAG_PLAIN => Some(bytes[6..].to_vec()),
+        FLAG_ENCRYPTED => {
+            let rest = &bytes[6..];
+            if rest.len() < SALT_LEN + NONCE_LEN {
+                return None;
+            }
+            let salt = &rest[..SALT_LEN];
+            if salt != session.salt {
+                return None;
+            }
+            let nonce = &rest[SALT_LEN..SALT_LEN + NONCE_LEN];
+            let ciphertext = &rest[SALT_LEN + NONCE_LEN..];
+            let provider = OpenMlsRustCrypto::default();
+            provider
+                .crypto()
+                .aead_decrypt(
+                    AeadType::ChaCha20Poly1305,
+                    &session.key,
+                    ciphertext,
+                    nonce,
+                    aad(version),
+                )
+                .ok()
+        }
+        _ => None,
+    }
+}
+
 /// Odblokowuje bazę hasłem. Zwraca `false` dla złego hasła.
+/// Poprawne hasło jest akceptowane także wtedy, gdy stan wymaga migracji
+/// (odszyfrowanie się udało) - wtedy baza zostanie zaktualizowana przy zapisie.
 pub fn unlock(password: &str) -> bool {
     let Some(bytes) = raw_bytes() else {
         return false;
@@ -330,7 +370,9 @@ pub fn unlock(password: &str) -> bool {
         return false;
     };
     let db_key = DbKey { key, salt };
-    if decode_with(&bytes, Some(db_key)).is_some() {
+    // Hasło jest poprawne, gdy odszyfrowanie się udało. Dekodowanie stanu może
+    // wymagać migracji - to nie blokuje odblokowania.
+    if decrypt_body(&bytes, &db_key).is_some() {
         set_session(Some(db_key));
         true
     } else {

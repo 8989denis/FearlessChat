@@ -628,6 +628,13 @@ compression-other-zstd = zstd
 
 compression-other-off = Off
 
+# Avatar
+me-avatar-change = Cambiar avatar
+me-avatar-remove = Eliminar avatar
+compression-avatar = Foto de perfil
+compression-avatar-enable = Comprimir avatar (WebP lossless)
+compression-avatar-enable-hint = Las fotos de perfil se reducen y se guardan como WebP sin pérdida. Puedes desactivarlo para la foto de perfil.
+
 security-title = Security
 
 security-app-lock = App lock (PIN)

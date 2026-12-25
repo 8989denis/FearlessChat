@@ -625,6 +625,13 @@ compression-other-zstd = zstd
 
 compression-other-off = Off
 
+# Avatar
+me-avatar-change = アバターを変更
+me-avatar-remove = アバターを削除
+compression-avatar = プロフィール写真
+compression-avatar-enable = アバターを圧縮（WebPロスレス）
+compression-avatar-enable-hint = プロフィール写真はサイズ調整され、ロスレスWebPとして保存されます。プロフィール写真の圧縮は無効にできます。
+
 security-title = Security
 
 security-app-lock = App lock (PIN)

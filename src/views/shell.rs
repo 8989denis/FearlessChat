@@ -193,6 +193,44 @@ pub fn Shell() -> Element {
 
     use_hook(move || crate::state::init_network(state, nav));
 
+    // Autoplay wszystkich wideo (muted) - profil/relacje/czaty mają odtwarzać się od razu.
+    use_hook(move || {
+        spawn(async move {
+            let _ = document::eval(
+                r#"
+                (function(){
+                  if (window.__autoPlayAll) return;
+                  window.__autoPlayAll = true;
+                  const kick = () => {
+                    document.querySelectorAll('video').forEach(v => {
+                      try {
+                        v.controls = false;
+                        v.muted = true;
+                        v.defaultMuted = true;
+                        v.playsInline = true;
+                        v.setAttribute('muted', '');
+                        v.setAttribute('playsinline', '');
+                        v.setAttribute('webkit-playsinline', '');
+                        const p = v.play();
+                        if (p && p.catch) p.catch(() => {});
+                      } catch(e) {}
+                    });
+                  };
+                  kick();
+                  setTimeout(kick, 50);
+                  setTimeout(kick, 200);
+                  setTimeout(kick, 600);
+                  setTimeout(kick, 1200);
+                  document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
+                  const obs = new MutationObserver(() => kick());
+                  obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+                  setInterval(kick, 800);
+                })();
+                "#,
+            ).await;
+        });
+    });
+
     // Android: własny most plikowy z MainActivity. WebView na telefonie nie
     // woła onShowFileChooser, więc klik na <input type=file> przejmujemy i
     // otwieramy picker przez window.FearlessAndroid.pickFile(). Wybrany plik
@@ -410,14 +448,8 @@ pub fn Shell() -> Element {
 fn TabContent() -> Element {
     let nav = use_navigation();
     let current = nav.tab();
-    let mut visited = use_signal(|| vec![current]);
-
-    use_effect(move || {
-        let tab = nav.tab();
-        if !visited().contains(&tab) {
-            visited.write().push(tab);
-        }
-    });
+    // Preload wszystkich zakładek na starcie, żeby przełączanie było płynne.
+    let visited = use_signal(|| vec![Tab::Chats, Tab::Contacts, Tab::Discover, Tab::Communities, Tab::Me]);
 
     let all = [
         Tab::Chats,

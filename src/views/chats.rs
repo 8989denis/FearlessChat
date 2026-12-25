@@ -38,6 +38,8 @@ fn ChatRow(
     online: bool,
     on_open: EventHandler<String>,
     on_hold: EventHandler<Contact>,
+    #[props(default)]
+    avatar: String,
 ) -> Element {
     let id = contact.id.clone();
     let unread = contact.unread;
@@ -92,7 +94,7 @@ fn ChatRow(
                     }
                 }
             },
-            StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "md".to_string(), online }
+            StoryAvatar { contact_id: contact.id.clone(), name: contact.name.clone(), seed: contact.seed, size: "md".to_string(), online, avatar }
             div { class: "row-main",
                 div { class: "row-top",
                     span { class: "row-name", "{contact.name}" }
@@ -132,6 +134,10 @@ fn ChatSection(
 ) -> Element {
     let mut state = use_context::<Signal<State>>();
     let mut nav = use_navigation();
+    let my_avatar = {
+        let snap = state.peek();
+        snap.active_identity().and_then(|i| snap.extensions().identity_avatars.get(&i.id).cloned()).unwrap_or_default()
+    };
     rsx! {
         if !title.is_empty() {
             div { class: "list-section-title", "{title}" }
@@ -144,6 +150,7 @@ fn ChatSection(
                     mls: mls_ids.contains(&contact.id),
                     online: state.peek().is_online_contact(&contact.id),
                     contact: contact.clone(),
+                    avatar: if contact.is_self { my_avatar.clone() } else { String::new() },
                     on_hold,
                     on_open: move |id: String| {
                         state.write().mark_read(&id);
@@ -280,6 +287,12 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         return rsx! {};
     };
     let self_id = self_contact.id.clone();
+    let my_avatar = {
+        let snap = state.read();
+        snap.active_identity()
+            .and_then(|i| snap.extensions().identity_avatars.get(&i.id).cloned())
+            .unwrap_or_default()
+    };
     let avatar_name = self_contact.name.clone();
     let avatar_seed = self_contact.seed;
     let self_id_thought = self_id.clone();
@@ -442,13 +455,18 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                                 if kind == "img" {
                                                     img { src: "{url}", alt: "" }
                                                 } else {
-                                                    video { src: "{url}", muted: true, playsinline: true }
+                                                    video { src: "{url}", autoplay: true, muted: true, r#loop: true, playsinline: true, preload: "metadata" }
                                                 }
                                             }
                                         },
                                         None => rsx! {
                                             div { class: "story-inner story-inner-avatar",
-                                                Avatar { name: name.clone(), seed: *seed, online: *online }
+                                                Avatar {
+                                                    name: name.clone(),
+                                                    seed: *seed,
+                                                    online: *online,
+                                                    avatar: if is_self { my_avatar.clone() } else { String::new() }
+                                                }
                                             }
                                         },
                                     }

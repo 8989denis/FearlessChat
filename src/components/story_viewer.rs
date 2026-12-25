@@ -43,6 +43,18 @@ pub fn StoryViewer() -> Element {
         }
     }));
 
+    // Wymuś odtworzenie wideo (WebView czasem ignoruje sam atrybut autoplay).
+    let play_key = format!("{}:{}", story.id, index);
+    use_effect(use_reactive!(|play_key| {
+        let _ = play_key;
+        spawn(async move {
+            let _ = document::eval(
+                "setTimeout(() => { const v = document.querySelector('.story-view-media video'); if (v) { v.muted = true; v.play().catch(() => {}); } }, 60);",
+            )
+            .await;
+        });
+    }));
+
     rsx! {
         Modal {
             title: if is_self { tid!("story-yours") } else { name.clone() },
@@ -60,7 +72,7 @@ pub fn StoryViewer() -> Element {
                         if kind == "img" {
                             img { src: "{url}", alt: "" }
                         } else {
-                            video { src: "{url}", controls: true, autoplay: true, playsinline: true }
+                            video { src: "{url}", autoplay: true, muted: true, r#loop: true, playsinline: true, preload: "auto" }
                         }
                     }
                 }

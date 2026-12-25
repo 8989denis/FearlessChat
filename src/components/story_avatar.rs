@@ -12,6 +12,7 @@ pub fn StoryAvatar(
     seed: u64,
     #[props(default = "md".to_string())] size: String,
     #[props(default = false)] online: bool,
+    #[props(default)] avatar: String,
 ) -> Element {
     let state = use_context::<Signal<State>>();
     let has_story = state.read().active_stories(&contact_id).iter().any(|s| crate::components::story_frame(&s.body).is_some());
@@ -26,7 +27,7 @@ pub fn StoryAvatar(
                     *STORY_VIEWER.write() = Some((cid.clone(), 0));
                 }
             },
-            Avatar { name, seed, size, online }
+            Avatar { name, seed, size, online, avatar }
         }
     }
 }
