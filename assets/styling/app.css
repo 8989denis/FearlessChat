@@ -1084,9 +1084,11 @@ code {
     position: fixed;
     inset: 0;
     z-index: 200;
-    display: grid;
-    place-items: center;
-    padding: 18px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: min(8vh, 72px) 18px 18px;
+    overflow-y: auto;
     background: var(--overlay);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);

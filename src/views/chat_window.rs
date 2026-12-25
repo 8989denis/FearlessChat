@@ -2734,7 +2734,7 @@ fn Composer(
                 aria_label: tid!("chat-attach"),
                 title: tid!("chat-attach"),
                 disabled: channel_readonly,
-                onclick: move |_| attach_sheet.set(!attach_sheet()),
+                onclick: move |_| { let next=!attach_sheet(); crate::devlog::log(format!("ui: attach_sheet toggle -> {next}")); attach_sheet.set(next); },
                 svg {
                     view_box: "0 0 24 24",
                     width: "22",
@@ -2902,8 +2902,8 @@ fn Composer(
             if attach_sheet() {
                 div {
                     class: "sheet-backdrop",
-                    onclick: move |_| attach_sheet.set(false),
-                    onpointerdown: move |_| attach_sheet.set(false),
+                    onclick: move |_| { crate::devlog::log("ui: attach_sheet backdrop click -> close".to_string()); attach_sheet.set(false); },
+                    onpointerdown: move |_| { crate::devlog::log("ui: attach_sheet backdrop pointerdown -> close".to_string()); attach_sheet.set(false); },
                 }
                 div { class: "chat-sheet",
                     div { class: "sheet-grabber" }
@@ -2918,6 +2918,7 @@ fn Composer(
                             onchange: {
                                 let cid = contact_id.clone();
                                 move |evt: FormEvent| {
+                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
                                     attach_sheet.set(false);
                                     picked_files(evt, cid.clone(), is_self, state, file_error);
                                 }
@@ -2934,6 +2935,7 @@ fn Composer(
                             onchange: {
                                 let cid = contact_id.clone();
                                 move |evt: FormEvent| {
+                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
                                     attach_sheet.set(false);
                                     picked_files(evt, cid.clone(), is_self, state, file_error);
                                 }
@@ -2947,6 +2949,7 @@ fn Composer(
                         onclick: {
                             let on_send = on_send;
                             move |_| {
+                                crate::devlog::log("ui: attach_sheet location click".to_string());
                                 attach_sheet.set(false);
                                 spawn(async move {
                                     let mut eval = document::eval(
