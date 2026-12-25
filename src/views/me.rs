@@ -1468,25 +1468,6 @@ pub fn Me() -> Element {
                         } else {
                             QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij QR, aby skopiować".to_string() }
                             p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
-                            div { class: "row", style: "gap:8px; flex-wrap:wrap; justify-content:center;",
-                                button {
-                                    class: "btn btn-primary btn-sm",
-                                    r#type: "button",
-                                    onclick: move |_| {
-                                        let _ = document::eval(r#"
-                                            (() => { const svg = document.querySelector('.qr-box svg'); if(!svg) return;
-                                              const s = new XMLSerializer().serializeToString(svg);
-                                              const blob = new Blob([s], {type:'image/svg+xml'});
-                                              const a = document.createElement('a');
-                                              a.href = URL.createObjectURL(blob);
-                                              a.download = 'fearlesschat-qr.svg';
-                                              document.body.appendChild(a); a.click(); a.remove();
-                                            })();
-                                        "#);
-                                    },
-                                    "Zapisz QR"
-                                }
-                            }
                         }
                     }
                 }

@@ -290,17 +290,18 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let snapshot = state();
     // (id, nazwa, seed awatara, relacje, online, wszystkie obejrzane)
     let mut rings: Vec<(String, String, u64, Vec<StoryMessage>, bool, bool)> = Vec::new();
-    let own: Vec<StoryMessage> = snapshot
+    let own_all: Vec<StoryMessage> = snapshot
         .active_stories(&self_id)
         .into_iter()
         .cloned()
         .collect();
-    let latest_thought = own
+    let latest_thought = own_all
         .iter()
         .rev()
         .find(|s| story_frame(&s.body).is_none())
         .map(|s| s.body.clone());
-    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own, false, false));
+    let own_media: Vec<StoryMessage> = own_all.into_iter().filter(|s| story_frame(&s.body).is_some()).collect();
+    rings.push((self_id.clone(), avatar_name.clone(), avatar_seed, own_media, false, false));
     if let Some(identity_id) = snapshot.active_identity_id().cloned() {
         // Rozszerzenia parsujemy raz - `extensions()` dekoduje cały blok
         // MessagePack, a nie zmienia się między kontaktami w tej klatce.
