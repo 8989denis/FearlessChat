@@ -520,7 +520,7 @@ language-default = Domyślny ({ $language })
 material-frosted = Szkło mrożone
 material-noir = Czarne szkło
 
-thought-placeholder = Co słychać?
+thought-placeholder = Co tam?
 thought-send = Udostępnij
 
 qr-save = Zapisz kod QR
@@ -617,3 +617,11 @@ settings-about = O aplikacji
 settings-help = Pomoc
 
 settings-developer = Tryb deweloperski
+
+privacy-notifications = Powiadomienia
+
+privacy-notifications-hint = Pokazuj powiadomienia o nowych wiadomościach.
+
+privacy-secure-screen = Bezpieczny ekran
+
+privacy-secure-screen-hint = Blokuj zrzuty ekranu i podgląd w przełączniku aplikacji.

@@ -582,3 +582,11 @@ settings-about = About
 settings-help = Help
 
 settings-developer = Developer mode
+
+privacy-notifications = Notifications
+
+privacy-notifications-hint = Show notifications for new messages.
+
+privacy-secure-screen = Secure screen
+
+privacy-secure-screen-hint = Block screenshots and app switcher preview.
