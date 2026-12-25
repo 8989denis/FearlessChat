@@ -67,7 +67,8 @@ pub fn clear() {}
 
 /// Karta „Deweloper” w ustawieniach (tylko debug).
 #[cfg(any(debug_assertions, feature = "dev-console"))]
-pub fn settings_card() -> Element {
+#[component]
+pub fn DevLogCard() -> Element {
     let mut open = use_signal(|| false);
     let mut lines = use_signal(entries);
 
@@ -106,9 +107,13 @@ pub fn settings_card() -> Element {
 
 /// W release nic nie renderujemy – żadnych śladów konsoli w aplikacji.
 #[cfg(not(any(debug_assertions, feature = "dev-console")))]
-pub fn settings_card() -> Element {
+#[component]
+pub fn DevLogCard() -> Element {
     rsx! {}
 }
+
+/// Compat alias.
+pub fn settings_card() -> Element { rsx! { DevLogCard {} } }
 
 /// Zapis do dziennika i logcatu: `dev_log!("wysłano {} B", len)`.
 #[macro_export]

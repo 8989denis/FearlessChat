@@ -1399,7 +1399,7 @@ pub fn Me() -> Element {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("devmode-title")} }
                     p { class: "muted small", {tid!("devmode-sub")} }
-                    {crate::devlog::settings_card()}
+                    crate::devlog::DevLogCard {}
                 }
             }
 
