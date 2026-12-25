@@ -2947,13 +2947,22 @@ fn Composer(
                         onclick: {
                             let on_send = on_send;
                             move |_| {
+                                attach_sheet.set(false);
                                 spawn(async move {
                                     let mut eval = document::eval(
-                                        "if (!navigator.geolocation) { dioxus.send('ERR'); } else { navigator.geolocation.getCurrentPosition((pos) => dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude), () => dioxus.send('ERR'), { timeout: 8000 }); }"
+                                        r#"(async () => {
+                                            try {
+                                                if (!navigator.geolocation) { dioxus.send('ERR:no-geo'); return; }
+                                                const pos = await new Promise((ok, err) => navigator.geolocation.getCurrentPosition(ok, err, { enableHighAccuracy: true, timeout: 10000 }));
+                                                dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude);
+                                            } catch (e) {
+                                                dioxus.send('ERR:' + (e && e.message ? e.message : 'denied'));
+                                            }
+                                        })()"#
                                     );
                                     let value = eval.recv::<String>().await.unwrap_or_default();
-                                    attach_sheet.set(false);
-                                    if value == "ERR" || value.is_empty() {
+                                    if value.starts_with("ERR") || value.is_empty() {
+                                        let _ = document::eval("alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia lokalizacji.');");
                                         return;
                                     }
                                     let (lat, lon) = value.split_once(',').unwrap_or(("0", "0"));
@@ -2975,7 +2984,6 @@ fn Composer(
                         },
                         "📊 " {tid!("poll-new")}
                     }
-
                 }
             }
             if poll_open() {

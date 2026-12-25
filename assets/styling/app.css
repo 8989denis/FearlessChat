@@ -1084,9 +1084,8 @@ code {
     position: fixed;
     inset: 0;
     z-index: 200;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    place-items: center;
     padding: 18px;
     background: var(--overlay);
     backdrop-filter: blur(6px);
@@ -1106,7 +1105,6 @@ code {
     border: 1px solid var(--line-strong);
     background: var(--card-solid);
     box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
-    margin: auto;
 }
 
 .modal-head {
