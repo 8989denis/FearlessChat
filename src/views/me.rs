@@ -1381,116 +1381,6 @@ pub fn Me() -> Element {
                     }
                 }
 
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("feedback-title")} }
-                    }
-                    p { class: "muted", {tid!("feedback-hint")} }
-                    button {
-                        class: "btn btn-soft",
-                        r#type: "button",
-                        onclick: move |_| feedback_open.set(true),
-                        {tid!("feedback-open")}
-                    }
-                }
-
-                if feedback_open() {
-                    Modal {
-                        title: tid!("feedback-title"),
-                        on_close: move |_| feedback_open.set(false),
-                        div { class: "form",
-                            div { class: "field",
-                                span { class: "eyebrow", {tid!("feedback-type")} }
-                                div { class: "chip-row",
-                                    for (value, key) in [("bug", "feedback-type-bug"), ("feature", "feedback-type-feature"), ("other", "feedback-type-other")] {
-                                        button {
-                                            key: "{key}",
-                                            class: if feedback_kind() == value { "filter-chip active" } else { "filter-chip" },
-                                            r#type: "button",
-                                            onclick: move |_| feedback_kind.set(value.to_string()),
-                                            {tid!(key)}
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "field",
-                                label { r#for: "feedback-subject", {tid!("feedback-subject")} }
-                                input {
-                                    id: "feedback-subject",
-                                    class: "input",
-                                    r#type: "text",
-                                    maxlength: "120",
-                                    value: "{feedback_subject}",
-                                    oninput: move |e| feedback_subject.set(e.value()),
-                                }
-                            }
-                            div { class: "field",
-                                label { r#for: "feedback-body", {tid!("feedback-body")} }
-                                textarea {
-                                    id: "feedback-body",
-                                    class: "input textarea",
-                                    rows: "5",
-                                    value: "{feedback_body}",
-                                    oninput: move |e| feedback_body.set(e.value()),
-                                }
-                            }
-                            label { class: "toggle-row",
-                                div { class: "row-main",
-                                    span { class: "row-name", {tid!("feedback-diagnostics")} }
-                                    span { class: "row-sub", {tid!("feedback-diagnostics-hint")} }
-                                }
-                                input {
-                                    r#type: "checkbox",
-                                    class: "switch",
-                                    checked: feedback_diag(),
-                                    onchange: move |e: FormEvent| feedback_diag.set(e.checked()),
-                                }
-                            }
-                            div { class: "form-actions",
-                                button {
-                                    class: "btn btn-ghost",
-                                    r#type: "button",
-                                    onclick: move |_| feedback_open.set(false),
-                                    {tid!("common-cancel")}
-                                }
-                                button {
-                                    class: "btn btn-primary",
-                                    r#type: "button",
-                                    disabled: feedback_subject().trim().is_empty(),
-                                    onclick: move |_| {
-                                        let subject = feedback_subject().trim().to_string();
-                                        if subject.is_empty() {
-                                            return;
-                                        }
-                                        let label = match feedback_kind().as_str() {
-                                            "bug" => "bug",
-                                            "feature" => "enhancement",
-                                            _ => "question",
-                                        };
-                                        let mut body = feedback_body();
-                                        if feedback_diag() {
-                                            body.push_str(&format!(
-                                                "\n\n---\nVersion: {}\nPlatform: {}\nLanguage: {}",
-                                                env!("CARGO_PKG_VERSION"),
-                                                crate::platform::name(),
-                                                state.peek().language.clone().unwrap_or_else(|| "system".to_string()),
-                                            ));
-                                        }
-                                        let url = format!(
-                                            "https://github.com/Secure-Your-Soul/FearlessChat/issues/new?title={}&body={}&labels={}",
-                                            url_encode(&subject),
-                                            url_encode(body.trim()),
-                                            label,
-                                        );
-                                        crate::platform::open_external(&url);
-                                        feedback_open.set(false);
-                                    },
-                                    {tid!("feedback-open-github")}
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // ---------- POMOC ----------
@@ -1579,7 +1469,7 @@ pub fn Me() -> Element {
                             p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
                             div { class: "row", style: "gap:8px; flex-wrap:wrap; justify-content:center;",
                                 button {
-                                    class: "btn btn-soft btn-sm",
+                                    class: "btn btn-primary btn-sm",
                                     r#type: "button",
                                     onclick: move |_| {
                                         let _ = document::eval(r#"
