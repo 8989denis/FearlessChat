@@ -774,6 +774,48 @@ pub fn Chats() -> Element {
                             path { d: "M10 20a2 2 0 0 0 4 0" }
                         }
                     }
+                    if invites_open() {
+                        div { class: "notify-pop",
+                            div { class: "notify-head",
+                                span { class: "notify-title", {tid!("invites-title")} }
+                            }
+                            if invites.is_empty() {
+                                p { class: "hint", {tid!("invites-empty")} }
+                            } else {
+                                div { class: "list",
+                                    for invite in invites.iter().cloned() {
+                                        div { key: "{invite.id}", class: "row",
+                                            span { class: "file-glyph", if invite.channel { "📢" } else { "👥" } }
+                                            div { class: "row-main",
+                                                span { class: "row-name", "{invite.name}" }
+                                                span { class: "row-sub",
+                                                    {tid!("invite-from", name: invite.from_name.clone())}
+                                                }
+                                            }
+                                            button {
+                                                class: "btn btn-primary btn-sm",
+                                                r#type: "button",
+                                                onclick: {
+                                                    let id = invite.id.clone();
+                                                    move |_| crate::messaging::accept_invite(state, &id)
+                                                },
+                                                {tid!("invite-accept")}
+                                            }
+                                            button {
+                                                class: "btn btn-ghost btn-sm",
+                                                r#type: "button",
+                                                onclick: {
+                                                    let id = invite.id.clone();
+                                                    move |_| crate::messaging::decline_invite(state, &id)
+                                                },
+                                                {tid!("invite-decline")}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -871,46 +913,6 @@ pub fn Chats() -> Element {
                 div {
                     class: "notify-scrim",
                     onclick: move |_| invites_open.set(false),
-                }
-                div { class: "notify-pop",
-                    div { class: "notify-head",
-                        span { class: "notify-title", {tid!("invites-title")} }
-                    }
-                    if invites.is_empty() {
-                        p { class: "hint", {tid!("invites-empty")} }
-                    } else {
-                        div { class: "list",
-                            for invite in invites.iter().cloned() {
-                                div { key: "{invite.id}", class: "row",
-                                    span { class: "file-glyph", if invite.channel { "📢" } else { "👥" } }
-                                    div { class: "row-main",
-                                        span { class: "row-name", "{invite.name}" }
-                                        span { class: "row-sub",
-                                            {tid!("invite-from", name: invite.from_name.clone())}
-                                        }
-                                    }
-                                    button {
-                                        class: "btn btn-primary btn-sm",
-                                        r#type: "button",
-                                        onclick: {
-                                            let id = invite.id.clone();
-                                            move |_| crate::messaging::accept_invite(state, &id)
-                                        },
-                                        {tid!("invite-accept")}
-                                    }
-                                    button {
-                                        class: "btn btn-ghost btn-sm",
-                                        r#type: "button",
-                                        onclick: {
-                                            let id = invite.id.clone();
-                                            move |_| crate::messaging::decline_invite(state, &id)
-                                        },
-                                        {tid!("invite-decline")}
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
