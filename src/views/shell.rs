@@ -509,6 +509,31 @@ fn AppLock() -> Element {
                 {
                     if db_locked { crate::store::unlock(&entered_clone) } else { crate::store::pin_matches(&entered_clone, &stored, len) }
                 }
+            } else if len == 0 {
+                // Nieznana długość: próbuj (DB-locked) albo porównaj hash (stary PIN bez długości).
+                let n = entered_clone.chars().count();
+                if !(4..=8).contains(&n) {
+                    false
+                } else {
+                    #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]
+                    {
+                        let stored2 = stored.clone();
+                        let entered2 = entered_clone.clone();
+                        if db_locked {
+                            tokio::task::spawn_blocking(move || crate::store::unlock(&entered2)).await.unwrap_or(false)
+                        } else if !stored2.is_empty() {
+                            tokio::task::spawn_blocking(move || crate::store::ct_eq(&crate::store::hash_pin(&entered2), &stored2)).await.unwrap_or(false)
+                        } else {
+                            false
+                        }
+                    }
+                    #[cfg(not(all(not(target_arch = "wasm32"), feature = "native")))]
+                    {
+                        if db_locked { crate::store::unlock(&entered_clone) }
+                        else if !stored.is_empty() { crate::store::ct_eq(&crate::store::hash_pin(&entered_clone), &stored) }
+                        else { false }
+                    }
+                }
             } else {
                 false
             };
@@ -561,9 +586,12 @@ fn AppLock() -> Element {
             if entered.chars().count() == len {
                 verify_pin(entered);
             }
-        } else if crate::store::is_encrypted() && !crate::store::has_session() {
-            // Brak znanej długości (stary PIN): spróbuj po 4-8 cyfrach.
-            if (4..=8).contains(&entered.chars().count()) {
+        } else {
+            // Brak znanej długości (stary PIN / stara baza): spróbuj po 4-8 cyfrach.
+            let n = entered.chars().count();
+            let db_locked = crate::store::is_encrypted() && !crate::store::has_session();
+            let has_pin_hash = ext.app_pin.as_ref().map(|p| !p.is_empty()).unwrap_or(false);
+            if (db_locked || has_pin_hash) && (4..=8).contains(&n) {
                 verify_pin(entered);
             }
         }
@@ -629,36 +657,7 @@ fn AppLock() -> Element {
                         aria_label: "Unlock",
                         onclick: move |_| {
                             let entered = pin();
-                            if entered.is_empty() || verifying() { return; }
-                            let mut pin = pin;
-                            let mut error = error;
-                            let mut verifying = verifying;
-                            let mut nav = nav;
-                            let mut state = state;
-                            verifying.set(true);
-                            spawn(async move {
-                                let db_locked = crate::store::is_encrypted() && !crate::store::has_session();
-                                let ext = state.peek().extensions();
-                                let stored = ext.app_pin.clone().unwrap_or_default();
-                                let len = ext.app_pin_len.or_else(crate::store::load_pin_len).unwrap_or(0);
-                                let ok = if db_locked {
-                                    crate::store::unlock(&entered)
-                                } else {
-                                    len > 0 && entered.chars().count() == len && crate::store::pin_matches(&entered, &stored, len)
-                                };
-                                if ok {
-                                    if db_locked { crate::store::store_pin_len(Some(entered.chars().count())); nav.unlocked.set(true); }
-                                    pin.set(String::new());
-                                    error.set(false);
-                                    verifying.set(false);
-                                    nav.app_locked.set(false);
-                                    let _ = document::eval("window.__lastActivity = Date.now();");
-                                } else {
-                                    error.set(true);
-                                    pin.set(String::new());
-                                    verifying.set(false);
-                                }
-                            });
+                            if !entered.is_empty() { verify_pin(entered); }
                         },
                         "✓"
                     }

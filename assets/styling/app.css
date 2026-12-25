@@ -820,7 +820,21 @@ code {
     padding: 3px;
 }
 
-.qr-overlay { display: none; }
+.qr-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    text-align: center;
+    background: rgba(12, 16, 30, 0.55);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 650;
+    pointer-events: none;
+}
+.qr-overlay.qr-overlay-visible { display: flex; }
 
 .qr-error {
     padding: 14px;
