@@ -21,6 +21,7 @@ pub fn StoryViewer() -> Element {
     let items: Vec<StoryMessage> = snapshot
         .active_stories(&contact_id)
         .into_iter()
+        .filter(|s| story_frame(&s.body).is_some())
         .cloned()
         .collect();
     let total = items.len();
@@ -62,8 +63,6 @@ pub fn StoryViewer() -> Element {
                             video { src: "{url}", controls: true, autoplay: true, playsinline: true }
                         }
                     }
-                } else {
-                    p { class: "story-view-body", "{story.body}" }
                 }
                 p { class: "hint",
                     // ttl i ts pochodzą od nadawcy - nasycone działanie nie przepełni i64.

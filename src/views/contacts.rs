@@ -42,7 +42,6 @@ pub fn Contacts() -> Element {
             header { class: "page-head",
                 div {
                     h1 { class: "page-title", {tid!("contacts-title")} }
-                    p { class: "page-sub", {tid!("onboarding-badge")} }
                 }
                 div { class: "page-actions", NetPill {} }
             }
