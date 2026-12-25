@@ -14,7 +14,7 @@ pub fn StoryAvatar(
     #[props(default = false)] online: bool,
 ) -> Element {
     let state = use_context::<Signal<State>>();
-    let has_story = state.read().active_stories(&contact_id).iter().any(|s| !s.body.is_empty());
+    let has_story = state.read().active_stories(&contact_id).iter().any(|s| crate::components::story_frame(&s.body).is_some());
     let cid = contact_id.clone();
     rsx! {
         div {

@@ -470,8 +470,8 @@ fn LockScreen() -> Element {
         div { class: "lock-screen app-lock",
             div { class: "lock-card pin-card",
                 div { class: "lock-glyph", "🔐" }
-                h1 { class: "page-title", {tid!("lock-title")} }
-                p { class: "page-sub", {tid!("lock-sub")} }
+                h1 { class: "page-title", {tid!("app-locked-title")} }
+                p { class: "page-sub", {tid!("app-locked-sub")} }
                 div { class: "pin-dots", aria_label: "PIN",
                     for index in 0..pin().chars().count().max(4) {
                         span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
