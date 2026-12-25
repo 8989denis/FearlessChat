@@ -647,251 +647,6 @@ pub fn Me() -> Element {
                 {crate::platform::update_card()}
 
 
-            }
-
-            // ---------- DANE ----------
-            if show(6) {
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-stats")} }
-                        span { class: "tag", "{format_bytes(total_bytes)}" }
-                    }
-                    div { class: "stats-list",
-                        for (contact, count, bytes) in stats.clone() {
-                            div { key: "{contact.id}", class: "stats-row",
-                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
-                                div { class: "row-main",
-                                    span { class: "row-name", "{contact.name}" }
-                                    span { class: "row-sub",
-                                        {tid!("me-stats-line", count: count as i64, size: format_bytes(bytes))}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    p { class: "hint", {tid!("me-stats-hint")} }
-                }
-                WalletCard {}
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("transfer-title")} }
-                    }
-                    p { class: "muted", {tid!("transfer-hint")} }
-                    div { class: "actions",
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| export_all.set(true),
-                            {tid!("transfer-export-all")}
-                        }
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| import_open.set(true),
-                            {tid!("transfer-import")}
-                        }
-                    }
-                }
-                p { class: "hint center", {tid!("me-about")} }
-            }
-
-            if adding() {
-                Modal {
-                    title: tid!("identity-add-title"),
-                    on_close: move |_| adding.set(false),
-                    form { class: "form", onsubmit: add,
-                        div { class: "field",
-                            label { r#for: "identity-name", {tid!("me-name")} }
-                            input {
-                                id: "identity-name",
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "60",
-                                autocomplete: "off",
-                                placeholder: tid!("identity-name-ph"),
-                                value: "{new_name}",
-                                oninput: move |e| new_name.set(e.value()),
-                            }
-                        }
-                        div { class: "form-actions",
-                            button {
-                                class: "btn btn-ghost",
-                                r#type: "button",
-                                onclick: move |_| adding.set(false),
-                                {tid!("common-cancel")}
-                            }
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "submit",
-                                disabled: new_name().trim().is_empty(),
-                                {tid!("identity-create")}
-                            }
-                        }
-                    }
-                }
-            }
-
-            if edit_open() {
-                Modal {
-                    title: tid!("identity-edit-title"),
-                    on_close: move |_| edit_open.set(false),
-                    form { class: "form", onsubmit: save_edit,
-                        div { class: "field",
-                            label { r#for: "edit-name", {tid!("me-name")} }
-                            input {
-                                id: "edit-name",
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "60",
-                                autocomplete: "off",
-                                value: "{edit_name}",
-                                oninput: move |e| edit_name.set(e.value()),
-                            }
-                        }
-                        div { class: "form-actions between",
-                            button {
-                                class: "btn btn-danger btn-sm",
-                                r#type: "button",
-                                onclick: move |_| {
-                                    confirm_delete.set(Some(edit_id()));
-                                    edit_open.set(false);
-                                },
-                                {tid!("me-identity-delete")}
-                            }
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "submit",
-                                disabled: edit_name().trim().is_empty(),
-                                {tid!("common-save")}
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---------- BEZPIECZEŃSTWO ----------
-            // ---------- DANE ----------
-            if show(6) {
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("me-stats")} }
-                        span { class: "tag", "{format_bytes(total_bytes)}" }
-                    }
-                    div { class: "stats-list",
-                        for (contact, count, bytes) in stats {
-                            div { key: "{contact.id}", class: "stats-row",
-                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
-                                div { class: "row-main",
-                                    span { class: "row-name", "{contact.name}" }
-                                    span { class: "row-sub",
-                                        {tid!("me-stats-line", count: count as i64, size: format_bytes(bytes))}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    p { class: "hint", {tid!("me-stats-hint")} }
-                }
-                WalletCard {}
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("transfer-title")} }
-                    }
-                    p { class: "muted", {tid!("transfer-hint")} }
-                    div { class: "actions",
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| export_all.set(true),
-                            {tid!("transfer-export-all")}
-                        }
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| import_open.set(true),
-                            {tid!("transfer-import")}
-                        }
-                    }
-                }
-                p { class: "hint center", {tid!("me-about")} }
-            }
-
-            if adding() {
-                Modal {
-                    title: tid!("identity-add-title"),
-                    on_close: move |_| adding.set(false),
-                    form { class: "form", onsubmit: add,
-                        div { class: "field",
-                            label { r#for: "identity-name", {tid!("me-name")} }
-                            input {
-                                id: "identity-name",
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "60",
-                                autocomplete: "off",
-                                placeholder: tid!("identity-name-ph"),
-                                value: "{new_name}",
-                                oninput: move |e| new_name.set(e.value()),
-                            }
-                        }
-                        div { class: "form-actions",
-                            button {
-                                class: "btn btn-ghost",
-                                r#type: "button",
-                                onclick: move |_| adding.set(false),
-                                {tid!("common-cancel")}
-                            }
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "submit",
-                                disabled: new_name().trim().is_empty(),
-                                {tid!("identity-create")}
-                            }
-                        }
-                    }
-                }
-            }
-
-            if edit_open() {
-                Modal {
-                    title: tid!("identity-edit-title"),
-                    on_close: move |_| edit_open.set(false),
-                    form { class: "form", onsubmit: save_edit,
-                        div { class: "field",
-                            label { r#for: "edit-name", {tid!("me-name")} }
-                            input {
-                                id: "edit-name",
-                                class: "input",
-                                r#type: "text",
-                                maxlength: "60",
-                                autocomplete: "off",
-                                value: "{edit_name}",
-                                oninput: move |e| edit_name.set(e.value()),
-                            }
-                        }
-                        div { class: "form-actions between",
-                            button {
-                                class: "btn btn-danger btn-sm",
-                                r#type: "button",
-                                onclick: move |_| {
-                                    confirm_delete.set(Some(edit_id()));
-                                    edit_open.set(false);
-                                },
-                                {tid!("me-identity-delete")}
-                            }
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "submit",
-                                disabled: edit_name().trim().is_empty(),
-                                {tid!("common-save")}
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---------- BEZPIECZEŃSTWO ----------
-            if show(6) {
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("app-lock")} }
@@ -1385,6 +1140,127 @@ pub fn Me() -> Element {
             }
 
             // ---------- POMOC ----------
+
+            // ---------- DANE ----------
+            if show(6) {
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-stats")} }
+                        span { class: "tag", "{format_bytes(total_bytes)}" }
+                    }
+                    div { class: "stats-list",
+                        for (contact, count, bytes) in stats.clone() {
+                            div { key: "{contact.id}", class: "stats-row",
+                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                                div { class: "row-main",
+                                    span { class: "row-name", "{contact.name}" }
+                                    span { class: "row-sub",
+                                        {tid!("me-stats-line", count: count as i64, size: format_bytes(bytes))}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-stats-hint")} }
+                }
+                WalletCard {}
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("transfer-title")} }
+                    }
+                    p { class: "muted", {tid!("transfer-hint")} }
+                    div { class: "actions",
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| export_all.set(true),
+                            {tid!("transfer-export-all")}
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| import_open.set(true),
+                            {tid!("transfer-import")}
+                        }
+                    }
+                }
+                p { class: "hint center", {tid!("me-about")} }
+            }
+
+            if adding() {
+                Modal {
+                    title: tid!("identity-add-title"),
+                    on_close: move |_| adding.set(false),
+                    form { class: "form", onsubmit: add,
+                        div { class: "field",
+                            label { r#for: "identity-name", {tid!("me-name")} }
+                            input {
+                                id: "identity-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                placeholder: tid!("identity-name-ph"),
+                                value: "{new_name}",
+                                oninput: move |e| new_name.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                r#type: "button",
+                                onclick: move |_| adding.set(false),
+                                {tid!("common-cancel")}
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: new_name().trim().is_empty(),
+                                {tid!("identity-create")}
+                            }
+                        }
+                    }
+                }
+            }
+
+            if edit_open() {
+                Modal {
+                    title: tid!("identity-edit-title"),
+                    on_close: move |_| edit_open.set(false),
+                    form { class: "form", onsubmit: save_edit,
+                        div { class: "field",
+                            label { r#for: "edit-name", {tid!("me-name")} }
+                            input {
+                                id: "edit-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                value: "{edit_name}",
+                                oninput: move |e| edit_name.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions between",
+                            button {
+                                class: "btn btn-danger btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    confirm_delete.set(Some(edit_id()));
+                                    edit_open.set(false);
+                                },
+                                {tid!("me-identity-delete")}
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: edit_name().trim().is_empty(),
+                                {tid!("common-save")}
+                            }
+                        }
+                    }
+                }
+            }
+
             if show(7) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("help-title")} }
