@@ -2978,12 +2978,7 @@ fn Composer(
                         },
                         "📊 " {tid!("poll-new")}
                     }
-                    button {
-                        class: "sheet-row",
-                        r#type: "button",
-                        onclick: move |_| attach_sheet.set(false),
-                        {tid!("common-cancel")}
-                    }
+
                 }
             }
             if poll_open() {
