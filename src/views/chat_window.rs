@@ -248,6 +248,9 @@ pub fn ChatWindow() -> Element {
     let mut profile_confirm = use_signal(|| false);
     // Akcje wiadomości pokazujemy po przytrzymaniu (jak w Messengerze).
     let mut actions_for = use_signal(|| Option::<String>::None);
+    let mut attach_sheet = use_signal(|| false);
+    let mut poll_open = use_signal(|| false);
+    let mut file_error = use_signal(|| false);
     // Przesunięcie palcem po wiadomości w prawo otwiera te same akcje.
     let mut swipe_start = use_signal(|| (0.0f64, 0.0f64));
     let mut swipe_delta = use_signal(|| 0.0f64);
@@ -1443,7 +1446,109 @@ pub fn ChatWindow() -> Element {
                 channel_readonly,
                 is_self,
                 on_send: send,
+                attach_sheet,
+                poll_open,
             }
+            if attach_sheet() {
+                div {
+                    class: "sheet-backdrop",
+                    onclick: move |_| { crate::devlog::log("ui: attach_sheet backdrop click -> close".to_string()); attach_sheet.set(false); },
+                    onpointerdown: move |_| { crate::devlog::log("ui: attach_sheet backdrop pointerdown -> close".to_string()); attach_sheet.set(false); },
+                }
+                div { class: "chat-sheet",
+                    div { class: "sheet-grabber" }
+                    div { class: "sheet-title", {tid!("chat-attach")} }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            accept: "image/*,video/*",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "🖼 " {tid!("attach-media")}
+                    }
+                    label {
+                        class: "sheet-row sheet-file",
+                        input {
+                            class: "attach-input",
+                            r#type: "file",
+                            disabled: channel_readonly,
+                            onchange: {
+                                let cid = contact_id.clone();
+                                move |evt: FormEvent| {
+                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
+                                    attach_sheet.set(false);
+                                    picked_files(evt, cid.clone(), is_self, state, file_error);
+                                }
+                            },
+                        }
+                        "📄 " {tid!("attach-file")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        onclick: {
+                            let on_send = send;
+                            move |_| {
+                                crate::devlog::log("ui: attach_sheet location click".to_string());
+                                attach_sheet.set(false);
+                                spawn(async move {
+                                    let mut eval = document::eval(
+                                        r#"(async () => {
+                                            try {
+                                                if (!navigator.geolocation) { dioxus.send('ERR:no-geo'); return; }
+                                                const pos = await new Promise((ok, err) => navigator.geolocation.getCurrentPosition(ok, err, { enableHighAccuracy: true, timeout: 10000 }));
+                                                dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude);
+                                            } catch (e) {
+                                                dioxus.send('ERR:' + (e && e.message ? e.message : 'denied'));
+                                            }
+                                        })()"#
+                                    );
+                                    let value = eval.recv::<String>().await.unwrap_or_default();
+                                    if value.starts_with("ERR") || value.is_empty() {
+                                        let _ = document::eval("alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia lokalizacji.');");
+                                        return;
+                                    }
+                                    let (lat, lon) = value.split_once(',').unwrap_or(("0", "0"));
+                                    send.call(format!(
+                                        "📍 https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
+                                    ));
+                                });
+                            }
+                        },
+                        "📍 " {tid!("attach-location")}
+                    }
+                    button {
+                        class: "sheet-row",
+                        r#type: "button",
+                        disabled: channel_readonly,
+                        onclick: move |_| {
+                            attach_sheet.set(false);
+                            poll_open.set(true);
+                        },
+                        "📊 " {tid!("poll-new")}
+                    }
+                }
+            }
+            if poll_open() {
+                PollCreateModal {
+                    on_close: move |_| poll_open.set(false),
+                    on_create: move |text: String| {
+                        poll_open.set(false);
+                        send.call(text);
+                    },
+                }
+            }
+
 
             if channel_readonly {
                 p { class: "hint center", {tid!("channel-readonly-note")} }
@@ -2681,12 +2786,14 @@ fn Composer(
     channel_readonly: bool,
     is_self: bool,
     on_send: EventHandler<String>,
+    attach_sheet: Signal<bool>,
+    poll_open: Signal<bool>,
 ) -> Element {
     let state = use_context::<Signal<State>>();
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
-    let mut attach_sheet = use_signal(|| false);
-    let mut poll_open = use_signal(|| false);
+    let mut attach_sheet = attach_sheet;
+    let mut poll_open = poll_open;
     let mut file_error = use_signal(|| false);
     let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();
@@ -2898,105 +3005,6 @@ fn Composer(
                 }
                 span { class: "sr-only", {tid!("chat-send")} }
             }
-            }
-            if attach_sheet() {
-                div {
-                    class: "sheet-backdrop",
-                    onclick: move |_| { crate::devlog::log("ui: attach_sheet backdrop click -> close".to_string()); attach_sheet.set(false); },
-                    onpointerdown: move |_| { crate::devlog::log("ui: attach_sheet backdrop pointerdown -> close".to_string()); attach_sheet.set(false); },
-                }
-                div { class: "chat-sheet",
-                    div { class: "sheet-grabber" }
-                    div { class: "sheet-title", {tid!("chat-attach")} }
-                    label {
-                        class: "sheet-row sheet-file",
-                        input {
-                            class: "attach-input",
-                            r#type: "file",
-                            accept: "image/*,video/*",
-                            disabled: channel_readonly,
-                            onchange: {
-                                let cid = contact_id.clone();
-                                move |evt: FormEvent| {
-                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
-                                    attach_sheet.set(false);
-                                    picked_files(evt, cid.clone(), is_self, state, file_error);
-                                }
-                            },
-                        }
-                        "🖼 " {tid!("attach-media")}
-                    }
-                    label {
-                        class: "sheet-row sheet-file",
-                        input {
-                            class: "attach-input",
-                            r#type: "file",
-                            disabled: channel_readonly,
-                            onchange: {
-                                let cid = contact_id.clone();
-                                move |evt: FormEvent| {
-                                    crate::devlog::log("ui: attach_sheet pick media".to_string());
-                                    attach_sheet.set(false);
-                                    picked_files(evt, cid.clone(), is_self, state, file_error);
-                                }
-                            },
-                        }
-                        "📄 " {tid!("attach-file")}
-                    }
-                    button {
-                        class: "sheet-row",
-                        r#type: "button",
-                        onclick: {
-                            let on_send = on_send;
-                            move |_| {
-                                crate::devlog::log("ui: attach_sheet location click".to_string());
-                                attach_sheet.set(false);
-                                spawn(async move {
-                                    let mut eval = document::eval(
-                                        r#"(async () => {
-                                            try {
-                                                if (!navigator.geolocation) { dioxus.send('ERR:no-geo'); return; }
-                                                const pos = await new Promise((ok, err) => navigator.geolocation.getCurrentPosition(ok, err, { enableHighAccuracy: true, timeout: 10000 }));
-                                                dioxus.send(pos.coords.latitude + ',' + pos.coords.longitude);
-                                            } catch (e) {
-                                                dioxus.send('ERR:' + (e && e.message ? e.message : 'denied'));
-                                            }
-                                        })()"#
-                                    );
-                                    let value = eval.recv::<String>().await.unwrap_or_default();
-                                    if value.starts_with("ERR") || value.is_empty() {
-                                        let _ = document::eval("alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia lokalizacji.');");
-                                        return;
-                                    }
-                                    let (lat, lon) = value.split_once(',').unwrap_or(("0", "0"));
-                                    on_send.call(format!(
-                                        "📍 https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
-                                    ));
-                                });
-                            }
-                        },
-                        "📍 " {tid!("attach-location")}
-                    }
-                    button {
-                        class: "sheet-row",
-                        r#type: "button",
-                        disabled: channel_readonly,
-                        onclick: move |_| {
-                            attach_sheet.set(false);
-                            poll_open.set(true);
-                        },
-                        "📊 " {tid!("poll-new")}
-                    }
-                }
-            }
-            if poll_open() {
-                PollCreateModal {
-                    on_close: move |_| poll_open.set(false),
-                    on_create: move |text: String| {
-                        poll_open.set(false);
-                        on_send.call(text);
-                    },
-                }
             }
         }
     }
