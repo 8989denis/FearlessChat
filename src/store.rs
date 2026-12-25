@@ -391,6 +391,7 @@ pub fn set_password(state: &State, password: Option<&str>) -> Result<(), String>
 }
 
 /// Czyści klucz z pamięci (baza zostaje zaszyfrowana na dysku).
+#[allow(dead_code)]
 pub fn lock() {
     set_session(None);
 }

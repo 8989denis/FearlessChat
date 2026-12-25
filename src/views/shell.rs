@@ -478,7 +478,7 @@ fn AppLock() -> Element {
     let mut error = use_signal(|| false);
     let mut verifying = use_signal(|| false);
 
-    let mut verify_pin = move |entered: String| {
+    let verify_pin = move |entered: String| {
         if verifying() || pin_locked_out() {
             return;
         }

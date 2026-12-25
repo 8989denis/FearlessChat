@@ -49,6 +49,9 @@ class MainActivity : WryActivity() {
     /** Kopiowanie wybranych plików poza wątkiem UI - duże media nie zamrażają ekranu. */
     private val fileCopy = Executors.newSingleThreadExecutor()
 
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
