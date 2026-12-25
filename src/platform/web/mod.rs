@@ -25,6 +25,17 @@ pub fn notify(title: &str, body: &str) {
     });
 }
 
+/// Czytanie na głos (Web Speech Synthesis).
+pub fn speak(text: &str) {
+    let script = format!(
+        "(() => {{ const t = {}; try {{ window.speechSynthesis && window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); window.speechSynthesis && window.speechSynthesis.speak(u); }} catch(e) {{}} }})();",
+        js_string(text)
+    );
+    spawn(async move {
+        let _ = document::eval(&script).await;
+    });
+}
+
 /// Bezpieczny literał tekstowy w JS.
 fn js_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);

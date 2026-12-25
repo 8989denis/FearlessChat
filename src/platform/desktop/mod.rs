@@ -16,6 +16,64 @@ pub fn notify(title: &str, body: &str) {
     });
 }
 
+/// Czytanie na głos przez systemowy silnik TTS.
+pub fn speak(text: &str) {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    dioxus::prelude::spawn(async move {
+        tokio::task::spawn_blocking(move || speak_blocking(&text));
+    });
+}
+
+#[cfg(feature = "native")]
+fn speak_blocking(text: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("say").arg(text).status();
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // SAPI przez PowerShell (jest na każdym Windowsie).
+        let escaped = text.replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Speak('{}')",
+            escaped
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &script])
+            .status();
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // speech-dispatcher (najczęstszy), potem espeak-ng/espeak.
+        let try_cmds: &[(&str, &[&str])] = &[
+            ("spd-say", &["--wait", "--"]),
+            ("espeak-ng", &[]),
+            ("espeak", &[]),
+        ];
+        for (cmd, args) in try_cmds {
+            let mut c = std::process::Command::new(cmd);
+            c.args(*args).arg(text);
+            if let Ok(status) = c.status() {
+                if status.success() {
+                    return;
+                }
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = text;
+    }
+}
+
+#[cfg(not(feature = "native"))]
+fn speak_blocking(_text: &str) {}
+
 /// Rzeczywiste wywołanie systemu (blokujące).
 #[cfg(feature = "native")]
 fn post(title: &str, body: &str) {

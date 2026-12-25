@@ -19,6 +19,17 @@ pub fn notify(title: &str, body: &str, contact_id: &str) {
     });
 }
 
+/// Czytanie na głos przez Android TTS (most Kotlin).
+pub fn speak(text: &str) {
+    let script = format!(
+        "window.FearlessAndroid && window.FearlessAndroid.speak && window.FearlessAndroid.speak({});",
+        js_string(text),
+    );
+    spawn(async move {
+        let _ = document::eval(&script).await;
+    });
+}
+
 /// Bezpieczny literał tekstowy w JS (cudzysłowy, odwrotne ukośniki, nowe linie).
 fn js_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);

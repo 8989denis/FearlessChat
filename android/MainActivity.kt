@@ -16,12 +16,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
 
 // Wymagane przez pozostałe pliki szablonu (Logger.kt itd.).
@@ -130,6 +132,13 @@ class MainActivity : WryActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
+        ttsReady = false
         fileCopy.shutdown()
         super.onDestroy()
     }
@@ -170,6 +179,33 @@ class MainActivity : WryActivity() {
         fun testNotify(title: String?, body: String?, tag: String?) {
             android.util.Log.d("FearlessChat", "testNotify tag=$tag")
             postNotification(title.orEmpty(), body.orEmpty(), tag.orEmpty(), force = true)
+        }
+
+        /** Czytanie na głos (systemowy TTS). */
+        @JavascriptInterface
+        fun speak(text: String?) {
+            val value = text.orEmpty().trim()
+            if (value.isEmpty()) return
+            runOnUiThread {
+                try {
+                    if (tts == null) {
+                        tts = TextToSpeech(applicationContext) { status ->
+                            ttsReady = status == TextToSpeech.SUCCESS
+                            if (ttsReady) {
+                                try { tts?.language = Locale.getDefault() } catch (_: Exception) {}
+                                try {
+                                    tts?.speak(value, TextToSpeech.QUEUE_FLUSH, null, "fearless-tts")
+                                } catch (_: Exception) {}
+                            }
+                        }
+                    } else {
+                        if (!ttsReady) return@runOnUiThread
+                        try { tts?.language = Locale.getDefault() } catch (_: Exception) {}
+                        tts?.speak(value, TextToSpeech.QUEUE_FLUSH, null, "fearless-tts")
+                    }
+                } catch (_: Exception) {
+                }
+            }
         }
 
         /**
