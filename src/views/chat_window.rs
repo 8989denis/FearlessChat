@@ -2903,6 +2903,7 @@ fn Composer(
                 div {
                     class: "sheet-backdrop",
                     onclick: move |_| attach_sheet.set(false),
+                    onpointerdown: move |_| attach_sheet.set(false),
                 }
                 div { class: "chat-sheet",
                     div { class: "sheet-grabber" }
