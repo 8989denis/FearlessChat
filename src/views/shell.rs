@@ -629,7 +629,36 @@ fn AppLock() -> Element {
                         aria_label: "Unlock",
                         onclick: move |_| {
                             let entered = pin();
-                            if !entered.is_empty() { verify_pin(entered); }
+                            if entered.is_empty() || verifying() { return; }
+                            let mut pin = pin;
+                            let mut error = error;
+                            let mut verifying = verifying;
+                            let mut nav = nav;
+                            let mut state = state;
+                            verifying.set(true);
+                            spawn(async move {
+                                let db_locked = crate::store::is_encrypted() && !crate::store::has_session();
+                                let ext = state.peek().extensions();
+                                let stored = ext.app_pin.clone().unwrap_or_default();
+                                let len = ext.app_pin_len.or_else(crate::store::load_pin_len).unwrap_or(0);
+                                let ok = if db_locked {
+                                    crate::store::unlock(&entered)
+                                } else {
+                                    len > 0 && entered.chars().count() == len && crate::store::pin_matches(&entered, &stored, len)
+                                };
+                                if ok {
+                                    if db_locked { crate::store::store_pin_len(Some(entered.chars().count())); nav.unlocked.set(true); }
+                                    pin.set(String::new());
+                                    error.set(false);
+                                    verifying.set(false);
+                                    nav.app_locked.set(false);
+                                    let _ = document::eval("window.__lastActivity = Date.now();");
+                                } else {
+                                    error.set(true);
+                                    pin.set(String::new());
+                                    verifying.set(false);
+                                }
+                            });
                         },
                         "✓"
                     }
