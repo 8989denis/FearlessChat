@@ -258,6 +258,7 @@ settings-account = Konto
 settings-appearance = Wygląd
 settings-language = Język
 settings-privacy = Prywatność
+settings-accessibility = Dostępność
 settings-data = Dane
 me-accent = Kolor akcentu
 me-accent-hint = Zmienia kolor przycisków, plakietek i gradientów we wszystkich motywach.

@@ -989,6 +989,7 @@ pub fn ChatWindow() -> Element {
                                                     "window.__holdCancel = false; setTimeout(() => { if (!window.__holdCancel) dioxus.send('hold'); }, 420);",
                                                 );
                                                 if eval.recv::<String>().await.is_ok() {
+                                                    crate::devlog::log(format!("ui: message_actions open id={mid}"));
                                                     actions_for.set(Some(mid));
                                                 }
                                             });
@@ -1016,6 +1017,7 @@ pub fn ChatWindow() -> Element {
                                         move |_| {
                                             let _ = document::eval("window.__holdCancel = true;");
                                             if swipe_delta() > 48.0 {
+                                                crate::devlog::log(format!("ui: message_actions open id={mid}"));
                                                 actions_for.set(Some(mid.clone()));
                                             }
                                             swipe_delta.set(0.0);
@@ -1330,10 +1332,11 @@ pub fn ChatWindow() -> Element {
             }
 
             if let Some(message) = action_message {
-                div {
-                    class: "sheet-backdrop",
-                    onclick: move |_| actions_for.set(None),
-                    onpointerdown: move |_| actions_for.set(None),
+                SheetBackdrop {
+                    on_close: move |_| {
+                        crate::devlog::log("ui: message_actions backdrop -> close".to_string());
+                        actions_for.set(None);
+                    },
                 }
                 div { class: "chat-sheet",
                     div { class: "sheet-grabber" }
@@ -1346,7 +1349,9 @@ pub fn ChatWindow() -> Element {
                         r#type: "button",
                         onclick: {
                             let body = message.body.clone();
+                            let mid = message.id.clone();
                             move |_| {
+                                crate::devlog::log(format!("ui: message copy id={mid}"));
                                 let b64 = STANDARD.encode(body.as_bytes());
                                 let _ = document::eval(&format!(
                                     "(() => {{ const t = new TextDecoder().decode(Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))); if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {{}}); }})();"
@@ -1361,7 +1366,9 @@ pub fn ChatWindow() -> Element {
                         r#type: "button",
                         onclick: {
                             let spoken = message.body.clone();
+                            let mid = message.id.clone();
                             move |_| {
+                                crate::devlog::log(format!("ui: message tts id={mid}"));
                                 speak(&spoken);
                                 actions_for.set(None);
                             }
@@ -1381,6 +1388,7 @@ pub fn ChatWindow() -> Element {
                             };
                             let snippet = short_text(&message.body);
                             move |_| {
+                                crate::devlog::log(format!("ui: message reply id={mid}"));
                                 reply_target.set(Some(ReplyInfo {
                                     to: mid.clone(),
                                     name: name.clone(),
@@ -1401,6 +1409,7 @@ pub fn ChatWindow() -> Element {
                                 let mid = message.id.clone();
                                 let body = message.body.clone();
                                 move |_| {
+                                    crate::devlog::log(format!("ui: message edit start id={mid}"));
                                     editing.set(Some(mid.clone()));
                                     edit_draft.set(body.clone());
                                     actions_for.set(None);
@@ -1415,6 +1424,7 @@ pub fn ChatWindow() -> Element {
                         onclick: {
                             let id = message.id.clone();
                             move |_| {
+                                crate::devlog::log(format!("ui: message delete id={id}"));
                                 state.write().delete_message(&id);
                                 actions_for.set(None);
                             }
@@ -1450,10 +1460,11 @@ pub fn ChatWindow() -> Element {
                 poll_open,
             }
             if attach_sheet() {
-                div {
-                    class: "sheet-backdrop",
-                    onclick: move |_| { crate::devlog::log("ui: attach_sheet backdrop click -> close".to_string()); attach_sheet.set(false); },
-                    onpointerdown: move |_| { crate::devlog::log("ui: attach_sheet backdrop pointerdown -> close".to_string()); attach_sheet.set(false); },
+                SheetBackdrop {
+                    on_close: move |_| {
+                        crate::devlog::log("ui: attach_sheet backdrop -> close".to_string());
+                        attach_sheet.set(false);
+                    },
                 }
                 div { class: "chat-sheet",
                     div { class: "sheet-grabber" }
@@ -2671,6 +2682,16 @@ fn picked_files(
     });
 }
 
+#[component]
+fn SheetBackdrop(on_close: EventHandler<()>) -> Element {
+    rsx! {
+        div { class: "sheet-backdrop",
+            onclick: move |_| on_close.call(()),
+            onpointerdown: move |_| on_close.call(()),
+        }
+    }
+}
+
 /// Tworzenie ankiety: pytanie i 2-4 opcje.
 #[component]
 fn PollCreateModal(on_close: EventHandler<()>, on_create: EventHandler<String>) -> Element {
@@ -2884,6 +2905,7 @@ fn Composer(
                     {
                         e.prevent_default();
                         if can_send {
+                            crate::devlog::log("ui: send enter".to_string());
                             on_send.call(draft());
                             draft.set(String::new());
                             let _ = document::eval(
@@ -2927,11 +2949,13 @@ fn Composer(
                     move |_| {
                         // Drugie dotknięcie kończy nagranie; wynik wraca z evala.
                         if recording() {
+                            crate::devlog::log("ui: voice_record stop".to_string());
                             let _ = document::eval(
                                 "try { window.__voiceRec && window.__voiceRec.stop(); } catch (e) {}",
                             );
                             return;
                         }
+                        crate::devlog::log("ui: voice_record start".to_string());
                         recording.set(true);
                         let cid = cid.clone();
                         spawn(async move {
@@ -2940,11 +2964,14 @@ fn Composer(
                             let b64 = eval.recv::<String>().await.unwrap_or_default();
                             recording.set(false);
                             let Ok(bytes) = STANDARD.decode(&b64) else {
+                                crate::devlog::log("ui: voice_record decode failed".to_string());
                                 return;
                             };
                             if bytes.is_empty() {
+                                crate::devlog::log("ui: voice_record empty".to_string());
                                 return;
                             }
+                            crate::devlog::log(format!("ui: voice_record send bytes={}", bytes.len()));
                             let mime = audio_mime(&bytes);
                             let ext = match mime {
                                 "audio/ogg" => "ogg",
@@ -2989,6 +3016,7 @@ fn Composer(
                 title: tid!("chat-send"),
                 disabled: !can_send || channel_readonly,
                 onclick: move |_| {
+                    crate::devlog::log("ui: send button".to_string());
                     on_send.call(draft());
                     draft.set(String::new());
                 },

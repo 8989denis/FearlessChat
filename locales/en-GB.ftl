@@ -249,6 +249,7 @@ chat-emoji = Emoji
 chats-empty-body = You have no conversations yet. Add a contact by their Nym address — yours is in the Contacts tab.
 day-yesterday = Yesterday
 settings-privacy = Privacy
+settings-accessibility = Accessibility
 chat-placeholder = Write a message…
 chat-self-sub = Notes on this device only
 onboarding-name-ph = e.g. Alex

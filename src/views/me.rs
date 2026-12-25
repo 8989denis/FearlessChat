@@ -98,9 +98,10 @@ fn category_icon(index: usize) -> Element {
         3 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
         4 => "M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
         5 => "M4 7h10M4 12h6m4 0 2 2 4-5M4 17h6",
-        6 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-        7 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-        8 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
+        6 => "M12 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-5 7c0-1.1.9-2 2-2h6a2 2 0 0 1 2 2v1l2 2v3h-4v-3H9v3H5v-3l2-2v-1Z",
+        7 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        8 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        9 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
         _ => "M12 5v14M5 12h14",
     };
     rsx! {
@@ -126,6 +127,7 @@ const SECTIONS: &[&str] = &[
     "settings-data",
     "settings-security",
     "settings-functionality",
+    "settings-accessibility",
     "settings-about",
     "settings-help",
     "settings-developer",
@@ -157,9 +159,8 @@ pub fn Me() -> Element {
     let mut db_encrypted = use_signal(crate::store::is_encrypted);
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
-    // Blokada aplikacji PIN-em (niezależna od szyfrowania bazy).
-    let mut pin_draft = use_signal(String::new);
-    let mut pin_draft2 = use_signal(String::new);
+    // Blokada aplikacji PIN-em = hasło szyfrujące bazę.
+    let mut pin_setup_open = use_signal(|| false);
     let mut pin_msg = use_signal(|| Option::<(bool, &'static str)>::None);
     // Zgłoszenia: błąd, propozycja funkcji, inne - tworzą issue na GitHubie.
     let mut feedback_open = use_signal(|| false);
@@ -629,76 +630,53 @@ pub fn Me() -> Element {
                                 }
                             }
                         }
-                        button {
-                            class: "btn btn-ghost btn-sm",
-                            r#type: "button",
-                            onclick: {
-                                let mut state = state;
-                                let mut nav = nav;
-                                move |_| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.app_pin = None;
-                                    extensions.app_pin_len = None;
-                                    extensions.auto_lock_secs = None;
-                                    state.write().set_extensions(&extensions);
-                                    nav.app_locked.set(false);
-                                    let _ = document::eval("window.__lockTimeout = 0;");
-                                }
-                            },
-                            {tid!("app-pin-remove")}
+                        div { class: "row", style: "gap:8px; flex-wrap:wrap;",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    crate::store::lock();
+                                    nav.unlocked.set(false);
+                                },
+                                {tid!("db-lock-now")}
+                            }
+                            button {
+                                class: "btn btn-ghost btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let mut state = state;
+                                    let mut nav = nav;
+                                    move |_| {
+                                        let snapshot = state();
+                                        match crate::store::set_password(&snapshot, None) {
+                                            Ok(()) => {
+                                                let mut extensions = state.peek().extensions();
+                                                extensions.app_pin = None;
+                                                extensions.app_pin_len = None;
+                                                extensions.auto_lock_secs = None;
+                                                state.write().set_extensions(&extensions);
+                                                nav.app_locked.set(false);
+                                                nav.unlocked.set(true);
+                                                pin_msg.set(None);
+                                                let _ = document::eval("window.__lockTimeout = 0;");
+                                            }
+                                            Err(_) => pin_msg.set(Some((false, "db-failed"))),
+                                        }
+                                    }
+                                },
+                                {tid!("app-pin-remove")}
+                            }
                         }
                     } else {
                         div { class: "form",
-                            div { class: "field-row",
-                                input {
-                                    class: "input",
-                                    r#type: "password",
-                                    inputmode: "numeric",
-                                    autocomplete: "new-password",
-                                    maxlength: "8",
-                                    placeholder: tid!("app-pin"),
-                                    value: "{pin_draft}",
-                                    oninput: move |e| pin_draft.set(e.value()),
-                                }
-                                input {
-                                    class: "input",
-                                    r#type: "password",
-                                    inputmode: "numeric",
-                                    autocomplete: "new-password",
-                                    maxlength: "8",
-                                    placeholder: tid!("app-pin-confirm"),
-                                    value: "{pin_draft2}",
-                                    oninput: move |e| pin_draft2.set(e.value()),
-                                }
-                            }
+                            p { class: "muted small", {tid!("db-security-hint")} }
                             if let Some((ok, key)) = pin_msg() {
                                 div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
                             }
                             button {
                                 class: "btn btn-soft btn-sm",
                                 r#type: "button",
-                                onclick: {
-                                    let mut state = state;
-                                    move |_| {
-                                        let pin = pin_draft();
-                                        if pin.len() < 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
-                                            pin_msg.set(Some((false, "app-pin-too-short")));
-                                            return;
-                                        }
-                                        if pin != pin_draft2() {
-                                            pin_msg.set(Some((false, "app-pin-mismatch")));
-                                            return;
-                                        }
-                                        let mut extensions = state.peek().extensions();
-                                        extensions.app_pin = Some(crate::store::hash_pin(&pin));
-                                        extensions.app_pin_len = Some(pin.len());
-                                        extensions.auto_lock_secs = extensions.auto_lock_secs.or(Some(300));
-                                        state.write().set_extensions(&extensions);
-                                        pin_draft.set(String::new());
-                                        pin_draft2.set(String::new());
-                                        pin_msg.set(Some((true, "common-saved")));
-                                    }
-                                },
+                                onclick: move |_| { pin_msg.set(None); pin_setup_open.set(true); },
                                 {tid!("app-pin-set")}
                             }
                         }
@@ -745,365 +723,8 @@ pub fn Me() -> Element {
                     }
                 }
 
-                section { class: "card",
-                    h2 { class: "section-title", {tid!("me-accessibility")} }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-enter-sends")} }
-                            span { class: "row-sub", {tid!("a11y-enter-sends-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.enter_sends.unwrap_or_else(crate::model::enter_sends_default),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.enter_sends = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                }
-                            },
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-read-aloud")} }
-                            span { class: "row-sub", {tid!("a11y-read-aloud-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.read_aloud.unwrap_or(false),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.read_aloud = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                }
-                            },
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-high-contrast")} }
-                            span { class: "row-sub", {tid!("a11y-high-contrast-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.high_contrast.unwrap_or(false),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.high_contrast = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                }
-                            },
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-secure-screen")} }
-                            span { class: "row-sub", {tid!("a11y-secure-screen-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.secure_screen.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.secure_screen = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                    crate::store::apply_secure_screen(e.checked());
-                                }
-                            },
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-notifications")} }
-                            span { class: "row-sub", {tid!("a11y-notifications-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.notifications.unwrap_or(true),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.notifications = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                }
-                            },
-                        }
-                    }
-                    if is_android {
-                        button {
-                            class: "btn btn-soft btn-sm",
-                            r#type: "button",
-                            onclick: move |_| {
-                                // Powiadomienie testowe przez natywny most (Kotlin).
-                                spawn(async move {
-                                    let _ = document::eval(
-                                        "window.FearlessAndroid && window.FearlessAndroid.testNotify(\"FearlessChat\", \"Test\", \"test\");",
-                                    )
-                                    .await;
-                                });
-                            },
-                            {tid!("notify-test")}
-                        }
-                    }
-                    label { class: "toggle-row",
-                        div { class: "row-main",
-                            span { class: "row-name", {tid!("a11y-large-targets")} }
-                            span { class: "row-sub", {tid!("a11y-large-targets-hint")} }
-                        }
-                        input {
-                            r#type: "checkbox",
-                            class: "switch",
-                            checked: extensions.large_targets.unwrap_or(false),
-                            onchange: {
-                                let mut state = state;
-                                move |e: FormEvent| {
-                                    let mut extensions = state.peek().extensions();
-                                    extensions.large_targets = Some(e.checked());
-                                    state.write().set_extensions(&extensions);
-                                }
-                            },
-                        }
-                    }
-                }
 
                 {crate::platform::update_card()}
-
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("feedback-title")} }
-                    }
-                    p { class: "muted", {tid!("feedback-hint")} }
-                    button {
-                        class: "btn btn-soft",
-                        r#type: "button",
-                        onclick: move |_| feedback_open.set(true),
-                        {tid!("feedback-open")}
-                    }
-                }
-
-                if feedback_open() {
-                    Modal {
-                        title: tid!("feedback-title"),
-                        on_close: move |_| feedback_open.set(false),
-                        div { class: "form",
-                            div { class: "field",
-                                span { class: "eyebrow", {tid!("feedback-type")} }
-                                div { class: "chip-row",
-                                    for (value, key) in [("bug", "feedback-type-bug"), ("feature", "feedback-type-feature"), ("other", "feedback-type-other")] {
-                                        button {
-                                            key: "{key}",
-                                            class: if feedback_kind() == value { "filter-chip active" } else { "filter-chip" },
-                                            r#type: "button",
-                                            onclick: move |_| feedback_kind.set(value.to_string()),
-                                            {tid!(key)}
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "field",
-                                label { r#for: "feedback-subject", {tid!("feedback-subject")} }
-                                input {
-                                    id: "feedback-subject",
-                                    class: "input",
-                                    r#type: "text",
-                                    maxlength: "120",
-                                    value: "{feedback_subject}",
-                                    oninput: move |e| feedback_subject.set(e.value()),
-                                }
-                            }
-                            div { class: "field",
-                                label { r#for: "feedback-body", {tid!("feedback-body")} }
-                                textarea {
-                                    id: "feedback-body",
-                                    class: "input textarea",
-                                    rows: "5",
-                                    value: "{feedback_body}",
-                                    oninput: move |e| feedback_body.set(e.value()),
-                                }
-                            }
-                            label { class: "toggle-row",
-                                div { class: "row-main",
-                                    span { class: "row-name", {tid!("feedback-diagnostics")} }
-                                    span { class: "row-sub", {tid!("feedback-diagnostics-hint")} }
-                                }
-                                input {
-                                    r#type: "checkbox",
-                                    class: "switch",
-                                    checked: feedback_diag(),
-                                    onchange: move |e: FormEvent| feedback_diag.set(e.checked()),
-                                }
-                            }
-                            div { class: "form-actions",
-                                button {
-                                    class: "btn btn-ghost",
-                                    r#type: "button",
-                                    onclick: move |_| feedback_open.set(false),
-                                    {tid!("common-cancel")}
-                                }
-                                button {
-                                    class: "btn btn-primary",
-                                    r#type: "button",
-                                    disabled: feedback_subject().trim().is_empty(),
-                                    onclick: move |_| {
-                                        let subject = feedback_subject().trim().to_string();
-                                        if subject.is_empty() {
-                                            return;
-                                        }
-                                        let label = match feedback_kind().as_str() {
-                                            "bug" => "bug",
-                                            "feature" => "enhancement",
-                                            _ => "question",
-                                        };
-                                        let mut body = feedback_body();
-                                        if feedback_diag() {
-                                            body.push_str(&format!(
-                                                "\n\n---\nVersion: {}\nPlatform: {}\nLanguage: {}",
-                                                env!("CARGO_PKG_VERSION"),
-                                                crate::platform::name(),
-                                                state.peek().language.clone().unwrap_or_else(|| "system".to_string()),
-                                            ));
-                                        }
-                                        let url = format!(
-                                            "https://github.com/Secure-Your-Soul/FearlessChat/issues/new?title={}&body={}&labels={}",
-                                            url_encode(&subject),
-                                            url_encode(body.trim()),
-                                            label,
-                                        );
-                                        crate::platform::open_external(&url);
-                                        feedback_open.set(false);
-                                    },
-                                    {tid!("feedback-open-github")}
-                                }
-                            }
-                        }
-                    }
-                }
-
-                section { class: "card",
-                    div { class: "section-head",
-                        h2 { class: "section-title", {tid!("db-security")} }
-                    InfoTip { text: tid!("db-security-hint").to_string() }
-                        if db_encrypted() {
-                            span { class: "tag tag-ok", {tid!("db-status-encrypted")} }
-                        } else {
-                            span { class: "tag", {tid!("db-status-plain")} }
-                        }
-                    }
-                    p { class: "muted", {tid!("db-security-hint")} }
-                    form {
-                        class: "form",
-                        onsubmit: move |evt: FormEvent| {
-                            evt.prevent_default();
-                            let pw = db_pw();
-                            let pw2 = db_pw2();
-                            if pw.len() < 8 {
-                                db_msg.set(Some((false, "db-too-short")));
-                                return;
-                            }
-                            if pw != pw2 {
-                                db_msg.set(Some((false, "db-mismatch")));
-                                return;
-                            }
-                            let mut snapshot = state();
-                            // Media wracają do żywego stanu: po ustawieniu hasła
-                            // baza trzyma je w środku, więc pliki na dysku nie są
-                            // już potrzebne (a GC mógłby je skasować, podczas gdy
-                            // stan nadal by się do nich odwoływał).
-                            crate::media::inline_all(&mut snapshot);
-                            match crate::store::set_password(&snapshot, Some(&pw)) {
-                                Ok(()) => {
-                                    let mut state = state;
-                                    state.set(snapshot);
-                                    db_encrypted.set(true);
-                                    db_pw.set(String::new());
-                                    db_pw2.set(String::new());
-                                    db_error.set(None);
-                                    db_msg.set(Some((true, "db-saved")));
-                                }
-                                Err(error) => {
-                                    db_error.set(Some(error));
-                                    db_msg.set(Some((false, "db-failed")));
-                                }
-                            }
-                        },
-                        div { class: "field-row",
-                            input {
-                                class: "input",
-                                r#type: "password",
-                                autocomplete: "new-password",
-                                placeholder: tid!("db-password"),
-                                value: "{db_pw}",
-                                oninput: move |e| db_pw.set(e.value()),
-                            }
-                            input {
-                                class: "input",
-                                r#type: "password",
-                                autocomplete: "new-password",
-                                placeholder: tid!("db-password-confirm"),
-                                value: "{db_pw2}",
-                                oninput: move |e| db_pw2.set(e.value()),
-                            }
-                        }
-                        if let Some((ok, key)) = db_msg() {
-                            div { class: if ok { "ok-note" } else { "error" }, {tid!(key)} }
-                        }
-                        if let Some(error) = db_error() {
-                            div { class: "error", "{error}" }
-                        }
-                        div { class: "actions",
-                            button {
-                                class: "btn btn-soft btn-sm",
-                                r#type: "submit",
-                                if db_encrypted() { {tid!("db-change")} } else { {tid!("db-set")} }
-                            }
-                            if db_encrypted() {
-                                button {
-                                    class: "btn btn-ghost btn-sm",
-                                    r#type: "button",
-                                    onclick: move |_| {
-                                        let snapshot = state();
-                                        match crate::store::set_password(&snapshot, None) {
-                                            Ok(()) => {
-                                                db_encrypted.set(false);
-                                                db_error.set(None);
-                                                db_msg.set(Some((true, "db-removed")));
-                                            }
-                                            Err(error) => {
-                                                db_error.set(Some(error));
-                                                db_msg.set(Some((false, "db-failed")));
-                                            }
-                                        }
-                                    },
-                                    {tid!("db-remove")}
-                                }
-                                button {
-                                    class: "btn btn-ghost btn-sm",
-                                    r#type: "button",
-                                    onclick: move |_| {
-                                        crate::store::lock();
-                                        nav.unlocked.set(false);
-                                    },
-                                    {tid!("db-lock-now")}
-                                }
-                            }
-                        }
-                    }
-                    p { class: "hint", {tid!("db-warn")} }
-                }
 
                 section { class: "card",
                     div { class: "section-head",
@@ -1412,32 +1033,283 @@ pub fn Me() -> Element {
             }
 
             // ---------- O APLIKACJI ----------
+            // ---------- DOSTĘPNOŚĆ ----------
             if show(7) {
                 section { class: "card",
+                    h2 { class: "section-title", {tid!("me-accessibility")} }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-enter-sends")} }
+                            span { class: "row-sub", {tid!("a11y-enter-sends-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.enter_sends.unwrap_or_else(crate::model::enter_sends_default),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.enter_sends = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-read-aloud")} }
+                            span { class: "row-sub", {tid!("a11y-read-aloud-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.read_aloud.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.read_aloud = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-high-contrast")} }
+                            span { class: "row-sub", {tid!("a11y-high-contrast-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.high_contrast.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.high_contrast = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-secure-screen")} }
+                            span { class: "row-sub", {tid!("a11y-secure-screen-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.secure_screen.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.secure_screen = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                    crate::store::apply_secure_screen(e.checked());
+                                }
+                            },
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-notifications")} }
+                            span { class: "row-sub", {tid!("a11y-notifications-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.notifications.unwrap_or(true),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.notifications = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                    if is_android {
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| {
+                                // Powiadomienie testowe przez natywny most (Kotlin).
+                                spawn(async move {
+                                    let _ = document::eval(
+                                        "window.FearlessAndroid && window.FearlessAndroid.testNotify(\"FearlessChat\", \"Test\", \"test\");",
+                                    )
+                                    .await;
+                                });
+                            },
+                            {tid!("notify-test")}
+                        }
+                    }
+                    label { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", {tid!("a11y-large-targets")} }
+                            span { class: "row-sub", {tid!("a11y-large-targets-hint")} }
+                        }
+                        input {
+                            r#type: "checkbox",
+                            class: "switch",
+                            checked: extensions.large_targets.unwrap_or(false),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut extensions = state.peek().extensions();
+                                    extensions.large_targets = Some(e.checked());
+                                    state.write().set_extensions(&extensions);
+                                }
+                            },
+                        }
+                    }
+                }
+
+            }
+
+            if show(8) {
+                section { class: "card",
                     h2 { class: "section-title", {tid!("about-title")} }
-                    p { class: "row-sub", {tid!("about-desc")} }
-                    p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
-                    p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
-                    div { class: "row", style: "gap:8px; margin-top:10px; flex-wrap:wrap;",
+                    div { class: "row", style: "gap:8px; margin-top:4px; flex-wrap:wrap;",
                         a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat", target: "_blank", "GitHub" }
                         a { class: "btn btn-ghost btn-sm", href: "https://github.com/Secure-Your-Soul/FearlessChat/issues", target: "_blank", "Zgłoś problem" }
                     }
+                    p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
+                    p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
+                    p { class: "row-sub", {tid!("about-desc")} }
                 }
             }
 
             // ---------- POMOC ----------
-            if show(8) {
+            if show(9) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("help-title")} }
                     p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
                     p { class: "row-sub", "• Problemy z głosówką? Sprawdź uprawnienia mikrofonu i odtwórz wiadomość ponownie." }
                     p { class: "row-sub", {tid!("help-3")} }
                     p { class: "row-sub", {tid!("help-4")} }
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("feedback-title")} }
+                    }
+                    p { class: "muted", {tid!("feedback-hint")} }
+                    button {
+                        class: "btn btn-soft",
+                        r#type: "button",
+                        onclick: move |_| feedback_open.set(true),
+                        {tid!("feedback-open")}
+                    }
+                }
+
+                if feedback_open() {
+                    Modal {
+                        title: tid!("feedback-title"),
+                        on_close: move |_| feedback_open.set(false),
+                        div { class: "form",
+                            div { class: "field",
+                                span { class: "eyebrow", {tid!("feedback-type")} }
+                                div { class: "chip-row",
+                                    for (value, key) in [("bug", "feedback-type-bug"), ("feature", "feedback-type-feature"), ("other", "feedback-type-other")] {
+                                        button {
+                                            key: "{key}",
+                                            class: if feedback_kind() == value { "filter-chip active" } else { "filter-chip" },
+                                            r#type: "button",
+                                            onclick: move |_| feedback_kind.set(value.to_string()),
+                                            {tid!(key)}
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "field",
+                                label { r#for: "feedback-subject", {tid!("feedback-subject")} }
+                                input {
+                                    id: "feedback-subject",
+                                    class: "input",
+                                    r#type: "text",
+                                    maxlength: "120",
+                                    value: "{feedback_subject}",
+                                    oninput: move |e| feedback_subject.set(e.value()),
+                                }
+                            }
+                            div { class: "field",
+                                label { r#for: "feedback-body", {tid!("feedback-body")} }
+                                textarea {
+                                    id: "feedback-body",
+                                    class: "input textarea",
+                                    rows: "5",
+                                    value: "{feedback_body}",
+                                    oninput: move |e| feedback_body.set(e.value()),
+                                }
+                            }
+                            label { class: "toggle-row",
+                                div { class: "row-main",
+                                    span { class: "row-name", {tid!("feedback-diagnostics")} }
+                                    span { class: "row-sub", {tid!("feedback-diagnostics-hint")} }
+                                }
+                                input {
+                                    r#type: "checkbox",
+                                    class: "switch",
+                                    checked: feedback_diag(),
+                                    onchange: move |e: FormEvent| feedback_diag.set(e.checked()),
+                                }
+                            }
+                            div { class: "form-actions",
+                                button {
+                                    class: "btn btn-ghost",
+                                    r#type: "button",
+                                    onclick: move |_| feedback_open.set(false),
+                                    {tid!("common-cancel")}
+                                }
+                                button {
+                                    class: "btn btn-primary",
+                                    r#type: "button",
+                                    disabled: feedback_subject().trim().is_empty(),
+                                    onclick: move |_| {
+                                        let subject = feedback_subject().trim().to_string();
+                                        if subject.is_empty() {
+                                            return;
+                                        }
+                                        let label = match feedback_kind().as_str() {
+                                            "bug" => "bug",
+                                            "feature" => "enhancement",
+                                            _ => "question",
+                                        };
+                                        let mut body = feedback_body();
+                                        if feedback_diag() {
+                                            body.push_str(&format!(
+                                                "\n\n---\nVersion: {}\nPlatform: {}\nLanguage: {}",
+                                                env!("CARGO_PKG_VERSION"),
+                                                crate::platform::name(),
+                                                state.peek().language.clone().unwrap_or_else(|| "system".to_string()),
+                                            ));
+                                        }
+                                        let url = format!(
+                                            "https://github.com/Secure-Your-Soul/FearlessChat/issues/new?title={}&body={}&labels={}",
+                                            url_encode(&subject),
+                                            url_encode(body.trim()),
+                                            label,
+                                        );
+                                        crate::platform::open_external(&url);
+                                        feedback_open.set(false);
+                                    },
+                                    {tid!("feedback-open-github")}
+                                }
+                            }
+                        }
+                    }
+                }
+
+
                 }
             }
 
             // ---------- DEVELOPER MODE ----------
-            if show(9) {
+            if show(10) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("devmode-title")} }
                     p { class: "muted small", {tid!("devmode-sub")} }
@@ -1464,6 +1336,13 @@ pub fn Me() -> Element {
                             pre { class: "devlog", style: "white-space:pre-wrap; word-break:break-all;", "{identity.id}" }
                         }
                     }
+                }
+            }
+
+            if pin_setup_open() {
+                PinSetupModal {
+                    on_close: move |_| pin_setup_open.set(false),
+                    on_saved: move |_| { pin_setup_open.set(false); pin_msg.set(Some((true, "common-saved"))); },
                 }
             }
 
@@ -1514,6 +1393,90 @@ pub fn Me() -> Element {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+/// Ustawianie PIN-u jak w Matrixie: najpierw wpisz, potem powtórz (ta sama klawiatura).
+#[component]
+fn PinSetupModal(on_close: EventHandler<()>, on_saved: EventHandler<()>) -> Element {
+    let mut state = use_context::<Signal<State>>();
+    let mut step = use_signal(|| 1u8); // 1 = enter, 2 = repeat
+    let mut first = use_signal(String::new);
+    let mut pin = use_signal(String::new);
+    let mut error = use_signal(|| Option::<String>::None);
+
+    let mut press = move |digit: &str| {
+        if pin().chars().count() >= 8 { return; }
+        pin.write().push_str(digit);
+        error.set(None);
+        let entered = pin();
+        if entered.chars().count() >= 4 {
+            // Czekamy na pełną długość? Użytkownik potwierdza przyciskiem OK,
+            // ale też akceptujemy 4-8; dla wygody: auto-przejście dopiero po OK.
+        }
+    };
+
+    let submit = move |_| {
+        let entered = pin();
+        if entered.len() < 4 || !entered.chars().all(|c| c.is_ascii_digit()) {
+            error.set(Some(tid!("app-pin-too-short").to_string()));
+            return;
+        }
+        if step() == 1 {
+            first.set(entered);
+            pin.set(String::new());
+            step.set(2);
+            error.set(None);
+        } else {
+            if entered != first() {
+                error.set(Some(tid!("app-pin-mismatch").to_string()));
+                pin.set(String::new());
+                step.set(1);
+                first.set(String::new());
+                return;
+            }
+            let mut snapshot = state();
+            crate::media::inline_all(&mut snapshot);
+            let mut extensions = snapshot.extensions();
+            extensions.app_pin = Some(crate::store::hash_pin(&entered));
+            extensions.app_pin_len = Some(entered.len());
+            extensions.auto_lock_secs = extensions.auto_lock_secs.or(Some(300));
+            snapshot.set_extensions(&extensions);
+            match crate::store::set_password(&snapshot, Some(&entered)) {
+                Ok(()) => {
+                    let _ = crate::store::save(&snapshot, crate::store::next_save_seq());
+                    state.set(snapshot);
+                    on_saved.call(());
+                }
+                Err(_) => error.set(Some(tid!("db-failed").to_string())),
+            }
+        }
+    };
+
+    let title = if step() == 1 { tid!("app-pin-set") } else { tid!("app-pin-confirm") };
+    rsx! {
+        Modal { title: "{title}", on_close: move |_| on_close.call(()),
+            div { class: "pin-setup",
+                p { class: "muted small",
+                    if step() == 1 { {tid!("lock-sub")} } else { {tid!("app-pin-confirm")} }
+                }
+                div { class: "pin-dots", aria_label: "PIN",
+                    for index in 0..pin().chars().count().max(4) {
+                        span { key: "{index}", class: if index < pin().chars().count() { "pin-dot filled" } else { "pin-dot" } }
+                    }
+                }
+                if let Some(err) = error() {
+                    p { class: "error", "{err}" }
+                }
+                div { class: "pin-pad",
+                    for digit in ["1","2","3","4","5","6","7","8","9"] {
+                        button { key: "{digit}", class: "pin-key", r#type: "button", onclick: move |_| press(digit), "{digit}" }
+                    }
+                    button { class: "pin-key ghost", r#type: "button", aria_label: "Backspace", onclick: move |_| { pin.write().pop(); error.set(None); }, "⌫" }
+                    button { class: "pin-key", r#type: "button", onclick: move |_| press("0"), "0" }
+                    button { class: "pin-key primary", r#type: "button", aria_label: "OK", onclick: submit, "OK" }
                 }
             }
         }

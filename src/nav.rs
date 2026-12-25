@@ -39,11 +39,13 @@ impl Navigation {
     }
 
     pub fn open_chat(&mut self, contact_id: String) {
+        crate::devlog::log(format!("ui: open_chat id={contact_id}"));
         self.tab.set(Tab::Chats);
         self.chat.set(Some(contact_id));
     }
 
     pub fn go(&mut self, tab: Tab) {
+        crate::devlog::log(format!("ui: tab -> {tab:?}"));
         self.chat.set(None);
         if tab != Tab::Discover {
             self.active_service.set(None);
@@ -53,6 +55,7 @@ impl Navigation {
     }
 
     pub fn open_service(&mut self, service: Service) {
+        crate::devlog::log(format!("ui: open_service id={}", service.id()));
         self.chat.set(None);
         self.tab.set(Tab::Discover);
         self.service_tab.set(0);
@@ -60,6 +63,7 @@ impl Navigation {
     }
 
     pub fn close_service(&mut self) {
+        crate::devlog::log("ui: close_service".to_string());
         self.service_tab.set(0);
         self.active_service.set(None);
         self.tab.set(Tab::Discover);

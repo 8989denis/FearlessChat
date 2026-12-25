@@ -237,6 +237,7 @@ settings-account = アカウント
 settings-appearance = 外観
 settings-language = 言語
 settings-privacy = プライバシー
+settings-accessibility = アクセシビリティ
 settings-data = データ
 me-accent = アクセントカラー
 me-accent-hint = すべてのテーマでボタン、バッジ、グラデーションの色を変えます。
