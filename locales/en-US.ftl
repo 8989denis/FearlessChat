@@ -623,3 +623,67 @@ privacy-notifications-hint = Show notifications for new messages.
 privacy-secure-screen = Secure screen
 
 privacy-secure-screen-hint = Block screenshots and app switcher preview.
+
+compression-title = Compression settings
+
+compression-sub = Default for photos: WebP lossless. You can change profile or disable compression.
+
+compression-global-off = Disable compression globally
+
+compression-global-off-hint = All files without compression (no quality loss, no space savings)
+
+compression-images = Photos / GIFs
+
+compression-images-enable = Enable image compression
+
+compression-images-enable-hint = Large images are reduced before sending
+
+compression-video = Video (MP4)
+
+compression-video-hint = Setting saved (video compression: planned)
+
+compression-other = Other files (text, code)
+
+compression-other-hint = Setting saved (zstd for text/code: planned)
+
+compression-profile-lossless = Lossless WebP
+
+compression-profile-webp80 = WebP 80%
+
+compression-profile-avif = AVIF (max)
+
+compression-video-quality = Quality (CRF 18)
+
+compression-video-balanced = Balanced (CRF 28)
+
+compression-video-savings = Savings (CRF 32)
+
+compression-other-zstd = zstd
+
+compression-other-off = Off
+
+security-title = Security
+
+security-app-lock = App lock (PIN)
+
+security-app-lock-hint = PIN and auto-lock. Detailed settings are also in Privacy.
+
+functionality-title = Functionality
+
+about-title = About app
+
+about-desc = FearlessChat — private messenger (Rust + Dioxus + Nym + MLS).
+
+help-title = Help
+
+help-1 = • No messages? Check network status (Nym) and contact address.
+
+help-2 = • Voice note issue? Check microphone permission and try again.
+
+help-3 = • Bug/idea: use “Report bug / idea” or GitHub Issues.
+
+help-4 = • Backup: export database in Data section.
+
+devmode-title = Developer mode
+
+devmode-sub = Diagnostic tools for developers/tests.

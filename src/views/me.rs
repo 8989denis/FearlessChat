@@ -1246,7 +1246,7 @@ pub fn Me() -> Element {
             // ---------- BEZPIECZEŃSTWO ----------
             if show(5) {
                 section { class: "card",
-                    h2 { class: "section-title", "Bezpieczeństwo" }
+                    h2 { class: "section-title", {tid!("security-title")} }
                     label { class: "toggle-row",
                         div { class: "row-main",
                             span { class: "row-name", {tid!("privacy-secure-screen")} }
@@ -1268,8 +1268,8 @@ pub fn Me() -> Element {
                     }
                     div { class: "row row-between", style: "margin-top:12px;",
                         div { class: "row-main",
-                            span { class: "row-name", "Blokada aplikacji (PIN)" }
-                            span { class: "row-sub", "PIN i automatyczna blokada. Szczegółowe ustawienia są też w sekcji Prywatność." }
+                            span { class: "row-name", {tid!("security-app-lock")} }
+                            span { class: "row-sub", {tid!("security-app-lock-hint")} }
                         }
                     }
                 }
@@ -1278,7 +1278,7 @@ pub fn Me() -> Element {
             // ---------- FUNKCJONALNOŚĆ ----------
             if show(6) {
                 section { class: "card",
-                    h2 { class: "section-title", "Funkcjonalność" }
+                    h2 { class: "section-title", {tid!("functionality-title")} }
                     label { class: "toggle-row",
                         div { class: "row-main",
                             span { class: "row-name", {tid!("a11y-enter-sends")} }
@@ -1327,18 +1327,18 @@ pub fn Me() -> Element {
                 }
 
                 section { class: "card",
-                    h2 { class: "section-title", "⚙️ Kompresja" }
-                    p { class: "muted small", "Domyślnie dla zdjęć: WebP lossless." }
+                    h2 { class: "section-title", "⚙️ " {tid!("compression-title")} }
+                    p { class: "muted small", {tid!("compression-sub")} }
                     label { class: "toggle-row",
-                        div { class: "row-main", span { class: "row-name", "Globalnie wyłącz kompresję" } span { class: "row-sub", "Wszystkie pliki bez kompresji" } }
+                        div { class: "row-main", span { class: "row-name", {tid!("compression-global-off")} } span { class: "row-sub", {tid!("compression-global-off-hint")} } }
                         input { r#type: "checkbox", class: "switch", checked: extensions.compression_global_off.unwrap_or(false),
                             onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.compression_global_off = Some(e.checked()); state.write().set_extensions(&ext); } }
                         }
                     }
                     div { style: "height:8px;" }
-                    div { class: "row-name", "📸 Zdjęcia / GIF-y" }
+                    div { class: "row-name", "📸 " {tid!("compression-images")} }
                     label { class: "toggle-row",
-                        div { class: "row-main", span { class: "row-name", "Włącz kompresję zdjęć" } span { class: "row-sub", "WebP lossless / WebP 80% / AVIF" } }
+                        div { class: "row-main", span { class: "row-name", {tid!("compression-images-enable")} } span { class: "row-sub", {tid!("compression-images-enable-hint")} } }
                         input { r#type: "checkbox", class: "switch", checked: extensions.image_compression_enabled.unwrap_or(true),
                             onchange: { let mut state = state; move |e: FormEvent| { let mut ext = state.peek().extensions(); ext.image_compression_enabled = Some(e.checked()); state.write().set_extensions(&ext); } }
                         }
@@ -1346,25 +1346,25 @@ pub fn Me() -> Element {
                     div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
                         {
                             let current = extensions.image_compression_profile.clone().unwrap_or_else(|| "lossless_webp".to_string());
-                            let options = [("lossless_webp","Lossless WebP","0% strat, ~30% mniej"),("webp80","WebP 80%","94% mniej miejsca"),("avif","AVIF (max)",">95% mniej, wolne")];
+                            let options = [("lossless_webp", tid!("compression-profile-lossless").to_string(), "0% strat, ~30% mniej"),("webp80", tid!("compression-profile-webp80").to_string(), "94% mniej miejsca"),("avif", tid!("compression-profile-avif").to_string(), ">95% mniej, wolne")];
                             rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.image_compression_profile=Some(value.clone()); ext.image_compression_enabled=Some(true); state.write().set_extensions(&ext); } }, "{label}" } } }
                         }
                     }
                     div { style: "height:10px;" }
-                    div { class: "row-name", "📹 Wideo (MP4) — ustawienie (planowane)" }
+                    div { class: "row-name", "📹 " {tid!("compression-video")} " — " {tid!("compression-video-hint")} }
                     div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
                         {
                             let current = extensions.video_compression_profile.clone().unwrap_or_else(|| "balanced".to_string());
-                            let options = [("quality","Jakość (CRF 18)","oryginalny rozmiar"),("balanced","Balans (CRF 28)","62% mniej"),("savings","Oszczędność (CRF 32)","77% mniej")];
+                            let options = [("quality", tid!("compression-video-quality").to_string(), "CRF 18"),("balanced", tid!("compression-video-balanced").to_string(), "CRF 28"),("savings", tid!("compression-video-savings").to_string(), "CRF 32")];
                             rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.video_compression_profile=Some(value.clone()); ext.video_compression_enabled=Some(true); state.write().set_extensions(&ext); } }, "{label}" } } }
                         }
                     }
                     div { style: "height:10px;" }
-                    div { class: "row-name", "📄 Inne pliki (tekst/kod) — ustawienie (planowane)" }
+                    div { class: "row-name", "📄 " {tid!("compression-other")} " — " {tid!("compression-other-hint")} }
                     div { class: "row", style: "flex-wrap:wrap; gap:8px; margin-top:8px;",
                         {
                             let current = extensions.other_compression_profile.clone().unwrap_or_else(|| "zstd".to_string());
-                            let options = [("zstd","zstd","90-99% mniej"),("off","Wyłącz","bez kompresji")];
+                            let options = [("zstd", tid!("compression-other-zstd").to_string(), "90-99%"),("off", tid!("compression-other-off").to_string(), "off")];
                             rsx! { for (value,label,hint) in options { button { class: if current == value { "filter-chip active" } else { "filter-chip" }, r#type:"button", title:"{hint}", onclick: { let mut state=state; let value=value.to_string(); move |_| { let mut ext=state.peek().extensions(); ext.other_compression_profile=Some(value.clone()); ext.other_compression_enabled=Some(value!="off"); state.write().set_extensions(&ext); } }, "{label}" } } }
                         }
                     }
@@ -1374,8 +1374,8 @@ pub fn Me() -> Element {
             // ---------- O APLIKACJI ----------
             if show(7) {
                 section { class: "card",
-                    h2 { class: "section-title", "O aplikacji" }
-                    p { class: "row-sub", "FearlessChat — prywatny komunikator (Rust + Dioxus + Nym + MLS)." }
+                    h2 { class: "section-title", {tid!("about-title")} }
+                    p { class: "row-sub", {tid!("about-desc")} }
                     p { class: "row-sub", { format!("Wersja: {}", env!("CARGO_PKG_VERSION")) } }
                     p { class: "row-sub", { format!("Platforma: {}", crate::platform::name()) } }
                     div { class: "row", style: "gap:8px; margin-top:10px; flex-wrap:wrap;",
@@ -1388,19 +1388,19 @@ pub fn Me() -> Element {
             // ---------- POMOC ----------
             if show(8) {
                 section { class: "card",
-                    h2 { class: "section-title", "Pomoc" }
+                    h2 { class: "section-title", {tid!("help-title")} }
                     p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
                     p { class: "row-sub", "• Problemy z głosówką? Sprawdź uprawnienia mikrofonu i odtwórz wiadomość ponownie." }
-                    p { class: "row-sub", "• Błąd/bug: użyj „Zgłoś błąd / pomysł” w Ustawieniach lub na GitHub Issues." }
-                    p { class: "row-sub", "• Backup: zrób eksport bazy w sekcji Dane." }
+                    p { class: "row-sub", {tid!("help-3")} }
+                    p { class: "row-sub", {tid!("help-4")} }
                 }
             }
 
             // ---------- DEVELOPER MODE ----------
             if show(9) {
                 section { class: "card",
-                    h2 { class: "section-title", "Developer mode" }
-                    p { class: "muted small", "Narzędzia diagnostyczne dla deweloperów/testów." }
+                    h2 { class: "section-title", {tid!("devmode-title")} }
+                    p { class: "muted small", {tid!("devmode-sub")} }
                     {crate::devlog::settings_card()}
                 }
             }
