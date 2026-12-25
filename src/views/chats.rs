@@ -155,6 +155,21 @@ fn ChatSection(
     }
 }
 
+/// Usuwa aktualną myśl (tekstową relację) użytkownika.
+fn clear_thought(mut state: Signal<State>, self_id: &str) {
+    let old: Vec<String> = state
+        .peek()
+        .active_stories(self_id)
+        .into_iter()
+        .filter(|s| story_frame(&s.body).is_none())
+        .map(|s| s.id.clone())
+        .collect();
+    for id in old {
+        state.write().remove_story(&id);
+    }
+    let _ = state.read(); // refresh
+}
+
 /// Publikuje myśl: jedna na raz - starsze czysto tekstowe relacje znikają,
 /// a nowa od razu leci do kontaktów.
 fn publish_thought(mut state: Signal<State>, self_id: &str, text: &str) {
@@ -316,7 +331,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
 
     rsx! {
         div { class: "stories-wrap",
-            // Thought bubble: writing happens inside the bubble itself.
+            // Myśl: piszesz w dymku, Enter zapisuje, puste = usuwa.
             if thought_open() {
                 div { class: "thought-pop editing",
                     input {
@@ -325,47 +340,46 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         maxlength: "200",
                         placeholder: tid!("thought-placeholder"),
                         value: "{thought}",
-                        oninput: move |e| thought.set(e.value()),
+                        oninput: {
+                            let mut state = state;
+                            let self_id = self_id_thought.clone();
+                            move |e: FormEvent| {
+                                let v = e.value();
+                                thought.set(v.clone());
+                                // Gdy wyczyszczone do zera - usuń myśl.
+                                if v.trim().is_empty() {
+                                    clear_thought(state, &self_id);
+                                }
+                            }
+                        },
                         onkeydown: {
-                            let state = state;
+                            let mut state = state;
                             let self_id = self_id_thought.clone();
                             move |e: KeyboardEvent| {
-                                if e.key() == Key::Enter && !thought().trim().is_empty() {
-                                    publish_thought(state, &self_id, &thought());
-                                    thought.set(String::new());
+                                if e.key() == Key::Enter {
+                                    let v = thought();
+                                    if v.trim().is_empty() {
+                                        clear_thought(state, &self_id);
+                                    } else {
+                                        publish_thought(state, &self_id, &v);
+                                    }
                                     thought_open.set(false);
                                 }
                             }
                         },
-                    }
-                    button {
-                        class: "thought-action thought-send",
-                        r#type: "button",
-                        aria_label: tid!("thought-send"),
-                        disabled: thought().trim().is_empty(),
-                        onclick: {
-                            let state = state;
+                        onblur: {
+                            let mut state = state;
                             let self_id = self_id_button.clone();
                             move |_| {
-                                if thought().trim().is_empty() {
-                                    return;
+                                let v = thought();
+                                if v.trim().is_empty() {
+                                    clear_thought(state, &self_id);
+                                } else {
+                                    publish_thought(state, &self_id, &v);
                                 }
-                                publish_thought(state, &self_id, &thought());
-                                thought.set(String::new());
                                 thought_open.set(false);
                             }
                         },
-                        {icon("send", 16)}
-                    }
-                    button {
-                        class: "thought-action thought-trash",
-                        r#type: "button",
-                        aria_label: tid!("common-close"),
-                        onclick: move |_| {
-                            thought.set(String::new());
-                            thought_open.set(false);
-                        },
-                        {icon("trash", 16)}
                     }
                 }
             } else {
@@ -1082,15 +1096,7 @@ pub fn Chats() -> Element {
                             {tid!("common-delete")}
                         }
                     }
-                    button {
-                        class: "sheet-row",
-                        r#type: "button",
-                        onclick: move |_| {
-                            sheet_contact.set(None);
-                            confirm_delete.set(false);
-                        },
-                        {tid!("common-cancel")}
-                    }
+
                 }
             }
         }
