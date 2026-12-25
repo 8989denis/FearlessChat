@@ -544,6 +544,9 @@ pub struct Extensions {
     /// Powiadomienia o nowych wiadomościach; None = włączone.
     #[serde(default)]
     pub notifications: Option<bool>,
+    /// Kompresja obrazów: "off", "webp_lossless", "auto". None = webp_lossless.
+    #[serde(default)]
+    pub image_compression: Option<String>,
     /// Materiał powierzchni: None = obecny, "matte" = matowy, "glass" = liquid glass.
     #[serde(default)]
     pub material: Option<String>,

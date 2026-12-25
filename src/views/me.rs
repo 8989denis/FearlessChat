@@ -693,6 +693,29 @@ pub fn Me() -> Element {
                             onchange: move |e: FormEvent| state.write().compact = e.checked(),
                         }
                     }
+                    div { class: "toggle-row",
+                        div { class: "row-main",
+                            span { class: "row-name", "Kompresja obrazów" }
+                            span { class: "row-sub", "Mniejsze pliki przed wysłaniem (domyślnie: WebP lossless)" }
+                        }
+                        select {
+                            class: "input",
+                            style: "max-width: 220px;",
+                            value: extensions.image_compression.clone().unwrap_or_else(|| "webp_lossless".to_string()),
+                            onchange: {
+                                let mut state = state;
+                                move |e: FormEvent| {
+                                    let mut ext = state.peek().extensions();
+                                    let v = e.value();
+                                    ext.image_compression = Some(v);
+                                    state.write().set_extensions(&ext);
+                                }
+                            },
+                            option { value: "webp_lossless", "WebP lossless (domyślnie)" }
+                            option { value: "auto", "Auto (AVIF/WebP/JPEG)" }
+                            option { value: "off", "Wyłącz" }
+                        }
+                    }
                 }
 
                 {crate::devlog::settings_card()}
