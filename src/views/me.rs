@@ -1,5 +1,5 @@
 use crate::clipboard::copy_text;
-use crate::components::{Avatar, Modal, NetPill};
+use crate::components::{Avatar, Modal, NetPill, QRCode};
 use crate::model::{Identity, State, Theme, format_bytes};
 use crate::nav::use_navigation;
 use crate::state::NET_ADDRESS;
@@ -97,11 +97,10 @@ fn category_icon(index: usize) -> Element {
         2 => "M12 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-5 7c0-1.1.9-2 2-2h6a2 2 0 0 1 2 2v1l2 2v3h-4v-3H9v3H5v-3l2-2v-1Z",
         3 => "M4 7h10M4 12h6m4 0 2 2 4-5M4 17h6",
         4 => "M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3Z",
-        5 => "M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2Z",
-        6 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
-        7 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-        8 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
-        9 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
+        5 => "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7",
+        6 => "M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.8-1.7 1.3-1.7 2.7M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        7 => "M12 8h.01M11 12h1v4h1m7-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+        8 => "M8 9l-3 3 3 3M16 9l3 3-3 3M13 8l-2 8",
         _ => "M12 5v14M5 12h14",
     };
     rsx! {
@@ -126,7 +125,6 @@ const SECTIONS: &[&str] = &[
     "settings-accessibility",
     "settings-functionality",
     "settings-privacy",
-    "settings-security",
     "settings-data",
     "settings-help",
     "settings-about",
@@ -148,6 +146,7 @@ pub fn Me() -> Element {
     let mut edit_bio = use_signal(String::new);
     let mut name_inline = use_signal(|| false);
     let mut verify_open = use_signal(|| false);
+    let mut qr_open = use_signal(|| false);
     let mut adding = use_signal(|| false);
     let mut new_name = use_signal(String::new);
     let mut confirm_delete = use_signal(|| Option::<String>::None);
@@ -199,7 +198,7 @@ pub fn Me() -> Element {
 
     // Statystyki liczymy tylko wtedy, gdy sekcja „Dane” jest naprawdę widoczna
     // - jedno przejście po wiadomościach zamiast skanowania ich per kontakt.
-    let (stats, total_bytes) = if section() == 7 {
+    let (stats, total_bytes) = if section() == 6 {
         let by_contact = snapshot.chat_stats_all();
         let stats: Vec<(crate::model::Contact, usize, u64)> = snapshot
             .contacts_for(&identity.id)
@@ -333,9 +332,18 @@ pub fn Me() -> Element {
                             "{identity.name}"
                         }
                     }
-                    span { class: "account-sub", {tid!("me-settings-sub")} }
                 }
                 div { style: "margin-left:auto; display:flex; gap:8px; align-items:center;",
+                    button {
+                        class: "btn btn-ghost btn-sm",
+                        r#type: "button",
+                        aria_label: "QR",
+                        title: "QR",
+                        onclick: move |_| qr_open.set(true),
+                        svg { view_box: "0 0 24 24", width: "18", height: "18", fill: "currentColor",
+                            path { d: "M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10 0h2v2h-2v-2zm2 2h2v2h-2v-2zm-2 2h2v2h-2v-2zm4-4h2v4h-2v-4zm0 6h2v2h-2v-2zm-4 0h2v2h-2v-2z" }
+                        }
+                    }
                     button {
                         class: "btn btn-ghost btn-sm",
                         r#type: "button",
@@ -637,10 +645,132 @@ pub fn Me() -> Element {
 
                 {crate::platform::update_card()}
 
+
             }
 
             // ---------- DANE ----------
-            if show(7) {
+            if show(6) {
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("me-stats")} }
+                        span { class: "tag", "{format_bytes(total_bytes)}" }
+                    }
+                    div { class: "stats-list",
+                        for (contact, count, bytes) in stats {
+                            div { key: "{contact.id}", class: "stats-row",
+                                Avatar { name: contact.name.clone(), seed: contact.seed, size: "sm".to_string() }
+                                div { class: "row-main",
+                                    span { class: "row-name", "{contact.name}" }
+                                    span { class: "row-sub",
+                                        {tid!("me-stats-line", count: count as i64, size: format_bytes(bytes))}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    p { class: "hint", {tid!("me-stats-hint")} }
+                }
+                WalletCard {}
+                section { class: "card",
+                    div { class: "section-head",
+                        h2 { class: "section-title", {tid!("transfer-title")} }
+                    }
+                    p { class: "muted", {tid!("transfer-hint")} }
+                    div { class: "actions",
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| export_all.set(true),
+                            {tid!("transfer-export-all")}
+                        }
+                        button {
+                            class: "btn btn-soft btn-sm",
+                            r#type: "button",
+                            onclick: move |_| import_open.set(true),
+                            {tid!("transfer-import")}
+                        }
+                    }
+                }
+                p { class: "hint center", {tid!("me-about")} }
+            }
+
+            if adding() {
+                Modal {
+                    title: tid!("identity-add-title"),
+                    on_close: move |_| adding.set(false),
+                    form { class: "form", onsubmit: add,
+                        div { class: "field",
+                            label { r#for: "identity-name", {tid!("me-name")} }
+                            input {
+                                id: "identity-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                placeholder: tid!("identity-name-ph"),
+                                value: "{new_name}",
+                                oninput: move |e| new_name.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions",
+                            button {
+                                class: "btn btn-ghost",
+                                r#type: "button",
+                                onclick: move |_| adding.set(false),
+                                {tid!("common-cancel")}
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: new_name().trim().is_empty(),
+                                {tid!("identity-create")}
+                            }
+                        }
+                    }
+                }
+            }
+
+            if edit_open() {
+                Modal {
+                    title: tid!("identity-edit-title"),
+                    on_close: move |_| edit_open.set(false),
+                    form { class: "form", onsubmit: save_edit,
+                        div { class: "field",
+                            label { r#for: "edit-name", {tid!("me-name")} }
+                            input {
+                                id: "edit-name",
+                                class: "input",
+                                r#type: "text",
+                                maxlength: "60",
+                                autocomplete: "off",
+                                value: "{edit_name}",
+                                oninput: move |e| edit_name.set(e.value()),
+                            }
+                        }
+                        div { class: "form-actions between",
+                            button {
+                                class: "btn btn-danger btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    confirm_delete.set(Some(edit_id()));
+                                    edit_open.set(false);
+                                },
+                                {tid!("me-identity-delete")}
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: edit_name().trim().is_empty(),
+                                {tid!("common-save")}
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- BEZPIECZEŃSTWO ----------
+            // ---------- DANE ----------
+            if show(6) {
                 section { class: "card",
                     div { class: "section-head",
                         h2 { class: "section-title", {tid!("me-stats")} }
@@ -1127,7 +1257,7 @@ pub fn Me() -> Element {
                 }
             }
 
-            if show(9) {
+            if show(8) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("about-title")} }
                     p { class: "row-sub", {tid!("about-desc")} }
@@ -1363,7 +1493,7 @@ pub fn Me() -> Element {
             }
 
             // ---------- POMOC ----------
-            if show(8) {
+            if show(7) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("help-title")} }
                     p { class: "row-sub", "• Nie widzisz wiadomości? Sprawdź status sieci (Nym) i czy kontakt ma poprawny adres." }
@@ -1374,11 +1504,50 @@ pub fn Me() -> Element {
             }
 
             // ---------- DEVELOPER MODE ----------
-            if show(10) {
+            if show(9) {
                 section { class: "card",
                     h2 { class: "section-title", {tid!("devmode-title")} }
                     p { class: "muted small", {tid!("devmode-sub")} }
                     {crate::devlog::settings_card()}
+                }
+            }
+
+            if qr_open() {
+                Modal {
+                    title: "QR".to_string(),
+                    on_close: move |_| qr_open.set(false),
+                    div { class: "form", style: "align-items:center; gap:12px;",
+                        QRCode { payload: invite.clone(), size_px: 240, hint: "Kliknij QR, aby skopiować".to_string() }
+                        p { class: "muted small", "Udostępnij ten kod QR, aby ktoś dodał Cię do znajomych." }
+                        div { class: "row", style: "gap:8px; flex-wrap:wrap; justify-content:center;",
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: {
+                                    let value = invite.clone();
+                                    move |_| crate::clipboard::copy_text(&value)
+                                },
+                                "Kopiuj adres"
+                            }
+                            button {
+                                class: "btn btn-soft btn-sm",
+                                r#type: "button",
+                                onclick: move |_| {
+                                    let _ = document::eval(r#"
+                                        (() => { const svg = document.querySelector('.qr-box svg'); if(!svg) return;
+                                          const s = new XMLSerializer().serializeToString(svg);
+                                          const blob = new Blob([s], {type:'image/svg+xml'});
+                                          const a = document.createElement('a');
+                                          a.href = URL.createObjectURL(blob);
+                                          a.download = 'fearlesschat-qr.svg';
+                                          document.body.appendChild(a); a.click(); a.remove();
+                                        })();
+                                    "#);
+                                },
+                                "Zapisz QR"
+                            }
+                        }
+                    }
                 }
             }
 
