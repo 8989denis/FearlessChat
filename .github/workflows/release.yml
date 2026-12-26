@@ -58,7 +58,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: Build web
         run: dx build --platform web --release
       - name: Package
@@ -84,7 +84,7 @@ jobs:
             build-essential pkg-config rpm
       - uses: Swatinem/rust-cache@v2
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: Build bundles
         run: |
           VER="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
@@ -141,7 +141,7 @@ jobs:
       - name: unzip (wymagany przez instalator Dioxus CLI)
         run: choco install unzip -y --no-progress
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: NSIS
         run: choco install nsis -y --no-progress
       - name: Build bundles
@@ -172,8 +172,6 @@ jobs:
         include:
           - target: aarch64-linux-android
             abi: arm64-v8a
-          - target: armv7-linux-androideabi
-            abi: armeabi-v7a
           - target: x86_64-linux-android
             abi: x86_64
     steps:
@@ -200,7 +198,7 @@ jobs:
           sudo apt-get install -y imagemagick
       - uses: Swatinem/rust-cache@v2
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: Build APK
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
@@ -264,7 +262,7 @@ jobs:
             build-essential pkg-config
       - uses: Swatinem/rust-cache@v2
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: Build bundles
         run: |
           dx bundle --platform linux --release \
@@ -298,7 +296,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "$DX_VERSION"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "$DX_VERSION"
       - name: Build app
         run: dx bundle --platform macos --release
       - name: Package
