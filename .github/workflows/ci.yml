@@ -10,16 +10,14 @@ env:
   SQLX_OFFLINE: "true"
 
 jobs:
-  test:
-    name: Testy i podgląd web
+  linux:
+    name: Linux (testy desktop + server)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Toolchain Rusta
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
 
       - name: Zależności systemowe (WebKitGTK dla desktopu)
         run: |
@@ -30,10 +28,9 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
 
-      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
-      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
-      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
       - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
@@ -44,22 +41,46 @@ jobs:
             cp .sqlx-nym/*.json "$dir/.sqlx/"
           done
 
-      - name: Testy
+      - name: Testy desktop
         run: cargo test --features desktop
 
-      # Relay web (feature server): token sesji, nagłówek Origin, koperty.
       - name: Testy relay (server)
         run: cargo test --features server
 
+  web:
+    name: Web (build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain Rusta
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+
+      - name: Cache zapytań sqlx (Nym)
+        shell: bash
+        run: |
+          cargo fetch --locked
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
+
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "v0.7.10"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "v0.7.10"
 
       - name: Build web
         run: dx build --platform web
 
-  # Ta sama aplikacja musi się kompilować i przechodzić testy na Windows.
-  test-windows:
-    name: Testy (Windows)
+  windows:
+    name: Windows (testy)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -69,10 +90,9 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
 
-      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
-      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
-      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
       - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
@@ -83,13 +103,11 @@ jobs:
             cp .sqlx-nym/*.json "$dir/.sqlx/"
           done
 
-      - name: Testy
+      - name: Testy desktop
         run: cargo test --features desktop
 
-  # Kompilacja Androida już na pull requeście - wydanie buduje tylko APK,
-  # więc błąd mobilny wychodził dopiero przy tagu.
-  test-android:
-    name: Kompilacja Android (arm64)
+  android:
+    name: Android (kompilacja arm64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -113,10 +131,9 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
 
-      # Nym kompiluje zapytania sqlx w trakcie builda, a dołączony cache .sqlx
-      # bywa nieaktualny. Wrzucamy nasz cache do katalogów tych crate'ów
-      # w rejestrze Cargo (runner jest jednorazowy) i budujemy w trybie offline.
       - name: Cache zapytań sqlx (Nym)
         shell: bash
         run: |
@@ -128,7 +145,7 @@ jobs:
           done
 
       - name: Dioxus CLI
-        run: curl -sSL https://dioxus.dev/install.sh | sh -s "v0.7.10"
+        run: curl -sSL https://dioxus.dev/install.sh | bash -s -- "v0.7.10"
 
       # Debug, jeden ABI: szybka weryfikacja, że kod mobilny się kompiluje.
       - name: Build APK (debug)
