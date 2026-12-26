@@ -113,7 +113,6 @@ pub fn DevLogCard() -> Element {
 }
 
 /// Compat alias.
-pub fn settings_card() -> Element { rsx! { DevLogCard {} } }
 
 /// Zapis do dziennika i logcatu: `dev_log!("wysłano {} B", len)`.
 #[macro_export]

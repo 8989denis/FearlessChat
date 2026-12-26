@@ -505,16 +505,16 @@ fn pin_locked_out() -> bool {
 #[component]
 fn AppLock() -> Element {
     let state = use_context::<Signal<State>>();
-    let mut nav = use_navigation();
+    let nav = use_navigation();
     let mut pin = use_signal(String::new);
     let mut error = use_signal(|| false);
-    let mut verifying = use_signal(|| false);
+    let verifying = use_signal(|| false);
 
     let verify_pin = move |entered: String| {
         if verifying() || pin_locked_out() {
             return;
         }
-        let mut state = state;
+        let state = state;
         let mut nav = nav;
         let mut pin = pin;
         let mut error = error;

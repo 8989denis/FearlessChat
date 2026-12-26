@@ -3,7 +3,7 @@ use crate::state::{NetStatus, NET_STATUS, STORY_VIEWER};
 use crate::model::{Contact, Delivery, State, StoryMessage, format_time, now};
 use std::collections::HashMap;
 use crate::nav::use_navigation;
-use crate::views::chat_window::{data_url, guess_mime, resize_image, sniff_mime};
+use crate::views::chat_window::{data_url, guess_mime, maybe_compress_image, sniff_mime};
 use crate::views::{AddContactModal, ChatWindow};
 use dioxus::prelude::*;
 use dioxus_i18n::tid;
@@ -217,6 +217,19 @@ fn pos_from_ttl(ttl: u64) -> u64 {
 /// Pasek relacji: jedna obwódka na osobę (własna + znajomi z aktywnymi
 /// relacjami). Klik wchodzi w przegląd relacji tej osoby - segmenty postępu,
 /// poprzednia/następna - jak na Instagramie.
+
+async fn story_body_from_bytes(state: Signal<State>, bytes: Vec<u8>, name: &str, claimed: String) -> Option<String> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mime = sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or_else(|| guess_mime(name, claimed));
+    let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
+    let (bytes, mime) = maybe_compress_image(bytes, &mime, 700_000, 700_000, &comp_mode).await;
+    let url = data_url(&mime, &bytes);
+    Some(if mime.starts_with("video/") { format!("vid:{url}") } else { format!("img:{url}") })
+}
 #[component]
 fn StoriesBar(self_contact: Option<Contact>) -> Element {
     let mut state = use_context::<Signal<State>>();
@@ -242,31 +255,11 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
         spawn(async move {
             let mut story_media = story_media;
             let bytes = crate::views::read_picked_file(path.clone()).await;
-            // Kopia w katalogu aplikacji nie jest już potrzebna.
             let _ = std::fs::remove_file(&path);
-            let Some(bytes) = bytes else {
-                return;
-            };
-            let mut mime = sniff_mime(&bytes)
-                .map(str::to_string)
-                .unwrap_or_else(|| guess_mime(&name, claimed));
-            let mut bytes = bytes;
-            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-            if mime.starts_with("image/")
-                && mime != "image/gif"
-                && bytes.len() > 700_000
-                && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
-            {
-                bytes = small;
-                mime = small_mime;
+            let Some(bytes) = bytes else { return; };
+            if let Some(body) = story_body_from_bytes(state, bytes, &name, claimed).await {
+                story_media.set(Some(body));
             }
-            let url = data_url(&mime, &bytes);
-            let body = if mime.starts_with("video/") {
-                format!("vid:{url}")
-            } else {
-                format!("img:{url}")
-            };
-            story_media.set(Some(body));
         });
     });
 
@@ -356,7 +349,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                     value: "{thought}",
                     autofocus: true,
                     oninput: {
-                        let mut state = state;
+                        let state = state;
                         let self_id = self_id_thought.clone();
                         move |e: FormEvent| {
                             let v = e.value();
@@ -367,7 +360,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         }
                     },
                     onkeydown: {
-                        let mut state = state;
+                        let state = state;
                         let self_id = self_id_thought.clone();
                         move |e: KeyboardEvent| {
                             if e.key() == Key::Enter {
@@ -382,7 +375,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                         }
                     },
                     onblur: {
-                        let mut state = state;
+                        let state = state;
                         let self_id = self_id_button.clone();
                         move |_| {
                             let v = thought();
@@ -425,7 +418,7 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                     let empty = items.is_empty();
                     let shown_name = if is_self { tid!("story-yours").to_string() } else { name.clone() };
                     // Najnowsza myśl (tekst) kontaktu - widoczna nad jego kółkiem.
-                    let latest_thought = items
+                    let _latest_thought = items
                         .last()
                         .filter(|s| story_frame(&s.body).is_none())
                         .map(|s| s.body.clone());
@@ -511,33 +504,12 @@ fn StoriesBar(self_contact: Option<Contact>) -> Element {
                                 spawn(async move {
                                     let mut story_media = story_media;
                                     for file in files {
+                                        let name = file.name();
+                                        let claimed = file.content_type().unwrap_or_default();
                                         if let Ok(bytes) = file.read_bytes().await {
-                                            let mut mime = sniff_mime(&bytes)
-                                                .map(str::to_string)
-                                                .unwrap_or_else(|| {
-                                                    guess_mime(
-                                                        &file.name(),
-                                                        file.content_type().unwrap_or_default(),
-                                                    )
-                                                });
-                                            let mut bytes = bytes.to_vec();
-                                            let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-                                            if mime.starts_with("image/")
-                                                && mime != "image/gif"
-                                                && bytes.len() > 700_000
-                                                && let Some((small, small_mime)) =
-                                                    resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
-                                            {
-                                                bytes = small;
-                                                mime = small_mime;
+                                            if let Some(body) = story_body_from_bytes(state, bytes.to_vec(), &name, claimed).await {
+                                                story_media.set(Some(body));
                                             }
-                                            let url = data_url(&mime, &bytes);
-                                            let body = if mime.starts_with("video/") {
-                                                format!("vid:{url}")
-                                            } else {
-                                                format!("img:{url}")
-                                            };
-                                            story_media.set(Some(body));
                                         }
                                     }
                                 });

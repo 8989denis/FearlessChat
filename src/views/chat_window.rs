@@ -247,7 +247,7 @@ pub fn ChatWindow() -> Element {
     let mut actions_for = use_signal(|| Option::<String>::None);
     let mut attach_sheet = use_signal(|| false);
     let mut poll_open = use_signal(|| false);
-    let mut file_error = use_signal(|| false);
+    let file_error = use_signal(|| false);
     // Przesunięcie palcem po wiadomości w prawo otwiera te same akcje.
     let mut swipe_start = use_signal(|| (0.0f64, 0.0f64));
     let mut swipe_delta = use_signal(|| 0.0f64);
@@ -1513,7 +1513,7 @@ pub fn ChatWindow() -> Element {
                         class: "sheet-row",
                         r#type: "button",
                         onclick: {
-                            let on_send = send;
+                            let _on_send = send;
                             move |_| {
                                 crate::devlog::log("ui: attach_sheet location click".to_string());
                                 attach_sheet.set(false);
@@ -1626,7 +1626,7 @@ pub fn ChatWindow() -> Element {
                                     let mut state = state;
                                     for file in files {
                                         if let Ok(bytes) = file.read_bytes().await {
-                                            let mut mime = sniff_mime(&bytes)
+                                            let mime = sniff_mime(&bytes)
                                                 .map(str::to_string)
                                                 .unwrap_or_else(|| {
                                                     guess_mime(
@@ -1634,19 +1634,11 @@ pub fn ChatWindow() -> Element {
                                                         file.content_type().unwrap_or_default(),
                                                     )
                                                 });
-                                            let mut bytes = bytes.to_vec();
+                                            let bytes = bytes.to_vec();
                                             // Duży obraz tła zmniejszamy - inaczej każdy render
                                             // i każdy zapis bazy dźwiga megabajty.
                                             let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-                                            if mime.starts_with("image/")
-                                                && mime != "image/gif"
-                                                && bytes.len() > 700_000
-                                                && let Some((small, small_mime)) =
-                                                    resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
-                                                {
-                                                    bytes = small;
-                                                    mime = small_mime;
-                                                }
+                                            let (bytes, mime) = maybe_compress_image(bytes, &mime, 700_000, 700_000, &comp_mode).await;
                                             let value = if mime.starts_with("video/") {
                                                 format!("vid:{}", data_url(&mime, &bytes))
                                             } else {
@@ -2148,14 +2140,7 @@ async fn deliver_picked_file(
     let _ = is_self_chat;
     // Obrazy kompresujemy wg ustawienia (domyślnie WebP lossless).
     let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-    let (bytes, mime) = if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > 1_000_000 {
-        match resize_image(bytes.clone(), &mime, 1_500_000, &comp_mode).await {
-            Some((small, small_mime)) => (small, small_mime),
-            None => (bytes, mime),
-        }
-    } else {
-        (bytes, mime)
-    };
+    let (bytes, mime) = maybe_compress_image(bytes, &mime, 1_000_000, 1_500_000, &comp_mode).await;
     send_file_message(state, &cid, bytes, name, mime);
 }
 
@@ -2168,19 +2153,12 @@ async fn apply_picked_wallpaper(state: Signal<State>, cid: String, path: String,
     if bytes.is_empty() {
         return;
     }
-    let mut mime = sniff_mime(&bytes)
+    let mime = sniff_mime(&bytes)
         .map(str::to_string)
         .unwrap_or(declared_mime);
-    let mut bytes = bytes;
+    let bytes = bytes;
     let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-    if mime.starts_with("image/")
-        && mime != "image/gif"
-        && bytes.len() > 700_000
-        && let Some((small, small_mime)) = resize_image(bytes.clone(), &mime, 700_000, &comp_mode).await
-    {
-        bytes = small;
-        mime = small_mime;
-    }
+    let (bytes, mime) = maybe_compress_image(bytes, &mime, 700_000, 700_000, &comp_mode).await;
     let value = if mime.starts_with("video/") {
         format!("vid:{}", data_url(&mime, &bytes))
     } else {
@@ -2538,6 +2516,16 @@ fn image_mime(bytes: &[u8]) -> &'static str {
     }
 }
 
+/// Kompresuje obraz, jeśli ma sens (pomija GIF-y i małe pliki).
+pub(crate) async fn maybe_compress_image(bytes: Vec<u8>, mime: &str, min_bytes: usize, target: usize, mode: &str) -> (Vec<u8>, String) {
+    if mime.starts_with("image/") && mime != "image/gif" && bytes.len() > min_bytes {
+        if let Some((small, small_mime)) = resize_image(bytes.clone(), mime, target, mode).await {
+            return (small, small_mime);
+        }
+    }
+    (bytes, mime.to_string())
+}
+
 /// Zmniejsza obraz w rustowym Web Workerze (WASM) tak, by zmieścił się w
 /// limicie. Gdy worker zawiedzie, wracamy do workera JS z OffscreenCanvas,
 /// żeby użytkownik nigdy nie został bez podglądu.
@@ -2673,18 +2661,10 @@ fn picked_files(
                 .map(str::to_string)
                 .unwrap_or(declared);
             let _ = (&is_self, &mut file_error);
-            let mut bytes = bytes.to_vec();
-            let mut mime = mime;
+            let bytes = bytes.to_vec();
+            let mime = mime;
             let comp_mode = crate::model::image_compression_mode(&state.peek().extensions());
-            if mime.starts_with("image/")
-                && mime != "image/gif"
-                && bytes.len() > 1_000_000
-                && let Some((small, small_mime)) =
-                    resize_image(bytes.clone(), &mime, 1_500_000, &comp_mode).await
-            {
-                bytes = small;
-                mime = small_mime;
-            }
+            let (bytes, mime) = maybe_compress_image(bytes, &mime, 1_000_000, 1_500_000, &comp_mode).await;
             send_file_message(state, &contact_id, bytes, name, mime);
         }
     });
@@ -2822,7 +2802,7 @@ fn Composer(
     let mut draft = use_signal(String::new);
     let mut emoji_open = use_signal(|| false);
     let mut attach_sheet = attach_sheet;
-    let mut poll_open = poll_open;
+    let _poll_open = poll_open;
     let mut file_error = use_signal(|| false);
     let mut recording = use_signal(|| false);
     let can_send = !draft().trim().is_empty();

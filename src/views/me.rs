@@ -151,12 +151,7 @@ pub fn Me() -> Element {
     let mut adding = use_signal(|| false);
     let mut new_name = use_signal(String::new);
     let mut confirm_delete = use_signal(|| Option::<String>::None);
-    let mut nav = use_navigation();
-    let mut db_pw = use_signal(String::new);
-    let mut db_pw2 = use_signal(String::new);
-    let mut db_msg = use_signal(|| Option::<(bool, &'static str)>::None);
-    let mut db_error = use_signal(|| Option::<String>::None);
-    let mut db_encrypted = use_signal(crate::store::is_encrypted);
+    let nav = use_navigation();
     let mut export_all = use_signal(|| false);
     let mut import_open = use_signal(|| false);
     // Blokada aplikacji PIN-em = hasło szyfrujące bazę.
@@ -341,45 +336,20 @@ pub fn Me() -> Element {
                             class: "attach-input",
                             r#type: "file",
                             accept: "image/*,video/*",
-                            onchange: move |evt: FormEvent| {
-                                let files = evt.files();
-                                spawn(async move {
-                                    for file in files {
-                                        let name = file.name();
-                                        let declared = crate::views::chat_window::guess_mime(
-                                            &name,
-                                            file.content_type().unwrap_or_default(),
-                                        );
-                                        let Ok(bytes) = file.read_bytes().await else { continue; };
-                                        let mut mime = crate::views::chat_window::sniff_mime(&bytes)
-                                            .map(str::to_string)
-                                            .unwrap_or(declared);
-                                        let mut bytes = bytes.to_vec();
-                                        let compress_avatar = state.peek().extensions().avatar_compression_enabled.unwrap_or(true);
-                                        if mime.starts_with("image/") && compress_avatar {
-                                            if let Some((small, small_mime)) = crate::views::chat_window::resize_image(
-                                                bytes.clone(),
-                                                &mime,
-                                                400_000,
-                                                "webp_lossless",
-                                            )
-                                            .await
-                                            {
-                                                bytes = small;
-                                                mime = small_mime;
-                                            }
-                                        }
-                                        if bytes.len() > 3_000_000 {
-                                            continue;
-                                        }
-                                        let url = crate::views::chat_window::data_url(&mime, &bytes);
-                                        let Some(id) = state.peek().active_identity_id().cloned() else { return; };
-                                        let mut ext = state.peek().extensions();
-                                        ext.identity_avatars.insert(id, url);
-                                        state.write().set_extensions(&ext);
-                                    }
-                                });
-                            },
+                        onchange: move |evt: FormEvent| {
+                            let files = evt.files();
+                            spawn(async move {
+                                for file in files {
+                                    let name = file.name();
+                                    let declared = crate::views::chat_window::guess_mime(
+                                        &name,
+                                        file.content_type().unwrap_or_default(),
+                                    );
+                                    let Ok(bytes) = file.read_bytes().await else { continue; };
+                                    apply_avatar_bytes(state, bytes.to_vec(), &name, declared).await;
+                                }
+                            });
+                        },
                         }
                     }
                     if !my_avatar.is_empty() {
@@ -1556,6 +1526,40 @@ pub fn Me() -> Element {
             }
         }
     }
+}
+
+async fn apply_avatar_bytes(mut state: Signal<State>, bytes: Vec<u8>, name: &str, claimed_mime: String) {
+    if bytes.is_empty() {
+        return;
+    }
+    let mut mime = crate::views::chat_window::sniff_mime(&bytes)
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::views::chat_window::guess_mime(name, claimed_mime));
+    let mut bytes = bytes;
+    let compress_avatar = state
+        .peek()
+        .extensions()
+        .avatar_compression_enabled
+        .unwrap_or(true);
+    if mime.starts_with("image/") && compress_avatar {
+        if let Some((small, small_mime)) =
+            crate::views::chat_window::resize_image(bytes.clone(), &mime, 400_000, "webp_lossless")
+                .await
+        {
+            bytes = small;
+            mime = small_mime;
+        }
+    }
+    if bytes.len() > 3_000_000 {
+        return;
+    }
+    let url = crate::views::chat_window::data_url(&mime, &bytes);
+    let Some(id) = state.peek().active_identity_id().cloned() else {
+        return;
+    };
+    let mut ext = state.peek().extensions();
+    ext.identity_avatars.insert(id, url);
+    state.write().set_extensions(&ext);
 }
 /// Ustawianie PIN-u jak w Matrixie: najpierw wpisz, potem powtórz (ta sama klawiatura).
 #[component]

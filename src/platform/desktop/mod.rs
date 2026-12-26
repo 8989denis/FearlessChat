@@ -12,7 +12,9 @@ pub fn notify(title: &str, body: &str) {
     // robimy je w tle, żeby aplikacja się nie zacinała.
     dioxus::prelude::spawn(async move {
         #[cfg(feature = "native")]
-        tokio::task::spawn_blocking(move || post(&title, &body));
+        let _ = tokio::task::spawn_blocking(move || post(&title, &body)).await;
+        #[cfg(not(feature = "native"))]
+        let _ = (title, body);
     });
 }
 

@@ -1,4 +1,4 @@
-use crate::components::{Avatar, Modal, NetPill, QRCode, VerifiedBadge};
+use crate::components::{Avatar, Modal, NetPill, VerifiedBadge};
 use crate::model::{Contact, State, short_address};
 use crate::nav::{Tab, use_navigation};
 use crate::state::NET_ADDRESS;
@@ -27,7 +27,7 @@ pub fn Contacts() -> Element {
     } else {
         snapshot.mixnet_address.clone().unwrap_or_default()
     };
-    let invite = if address.is_empty() {
+    let _invite = if address.is_empty() {
         String::new()
     } else {
         format!("souls://chat/{address}")
