@@ -118,7 +118,6 @@ jobs:
     needs: version
     if: needs.version.outputs.build == '1'
     runs-on: windows-latest
-    # Zablokowane przez zależność Nyma (sqlx query cache) - wydanie idzie dalej.
     continue-on-error: true
     env:
       # sqlx::query! w nym-credential-storage: offline dane z paczki.
@@ -130,6 +129,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Cache zapytań sqlx (Nym)
+        shell: bash
+        run: |
+          cargo fetch --locked
+          shopt -s nullglob
+          for dir in "$HOME"/.cargo/registry/src/*/nym-*; do
+            mkdir -p "$dir/.sqlx"
+            cp .sqlx-nym/*.json "$dir/.sqlx/"
+          done
       - name: unzip (wymagany przez instalator Dioxus CLI)
         run: choco install unzip -y --no-progress
       - name: Dioxus CLI
